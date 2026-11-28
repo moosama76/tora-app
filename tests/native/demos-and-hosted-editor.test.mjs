@@ -65,7 +65,7 @@ async function startStaticDir(dir, prefix = '') {
   };
 }
 
-test('local editor exposes all 3 Tora demos from intake, header menu, and direct ?project URLs', async t => {
+test('local editor exposes all 4 Tora demos from intake, header menu, and direct ?project URLs', async t => {
   const root = await mkdtemp(resolve('reports/demo-editor-local-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const server = await createEditorServer({store: new ProjectStore(root), port: 0});
@@ -84,15 +84,15 @@ test('local editor exposes all 3 Tora demos from intake, header menu, and direct
   const page = await browser.newPage({viewport: {width: 1366, height: 860}});
   page.on('pageerror', err => errors.push(err.message));
 
-  // 1. Open intake (/?view=new) and click Traffic Tycoon demo card
+  // 1. Open intake (/?view=new) and click Sky Blaster 3D demo card
   await page.goto(`${origin}/?view=new`, {waitUntil: 'networkidle'});
-  await page.waitForSelector('.tora-demo-card[data-demo-id="traffic-tycoon"]');
+  await page.waitForSelector('.tora-demo-card[data-demo-id="sky-blaster"]');
   const demoCards = await page.locator('.tora-demo-card').count();
-  assert.equal(demoCards, 3);
-  await page.click('.tora-demo-card[data-demo-id="traffic-tycoon"]');
-  await page.waitForURL(/\?project=traffic-tycoon/);
+  assert.equal(demoCards, DEMO_PROJECTS.length);
+  await page.click('.tora-demo-card[data-demo-id="sky-blaster"]');
+  await page.waitForURL(/\?project=sky-blaster/);
   await page.waitForSelector('#review-before-toggle:not([disabled])');
-  assert.match(await page.textContent('#review-title'), /Traffic Tycoon/i);
+  assert.match(await page.textContent('#review-title'), /Sky Blaster/i);
 
   // 2. Switch to Mini Golf from the header Demos menu
   await page.waitForSelector('#review-demos:not([hidden])');
@@ -111,7 +111,7 @@ test('local editor exposes all 3 Tora demos from intake, header menu, and direct
   assert.deepEqual(errors, []);
 });
 
-test('hosted static editor serves all 3 demos via ?project and Demos menu with exports', async t => {
+test('hosted static editor serves all 4 demos via ?project and Demos menu with exports', async t => {
   const pagesDir = resolve('dist/pages-editor');
   const exists = await stat(resolve(pagesDir, 'demos.json')).then(() => true, () => false);
   if (!exists) {
@@ -131,6 +131,7 @@ test('hosted static editor serves all 3 demos via ?project and Demos menu with e
     ['tiny-harvest', 'tiny-harvest', /Tiny Harvest/i],
     ['traffic-tycoon', 'traffic-tycoon', /Traffic Tycoon/i],
     ['mini-golf', 'mini-golf', /Mini Golf/i],
+    ['sky-blaster', 'sky-blaster', /Sky Blaster/i],
     ['tiny-harvest-win-cta', 'tiny-harvest', /Tiny Harvest/i],
   ]) {
     await page.goto(`${host.origin}/tora/editor/?project=${queryId}`, {waitUntil: 'networkidle'});

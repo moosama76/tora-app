@@ -7,8 +7,8 @@ import {assertStorePath} from './store-path.mjs';
 
 const digest=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
 export const VERIFICATION_CACHE_VERSION='tora-verify-cache-1';
-export function buildCacheKey({project,target,runtimeHash}){
- return digest(canonical({format:'tora-build-cache-1',revisionId:project.revisionId,contentHash:digest('tora-v2-hash/1\ndocument-content\n'+canonical(projectContent(project))),target,runtimeHash,assetHashes:project.assets.map(asset=>asset.hash).sort()}));
+export function buildCacheKey({project,target,runtimeHash,fitPolicyKey='standard',deliveredAssetHashes=project.assets.map(asset=>asset.hash)}){
+ return digest(canonical({format:'tora-build-cache-2',revisionId:project.revisionId,contentHash:digest('tora-v2-hash/1\ndocument-content\n'+canonical(projectContent(project))),target,runtimeHash,fitPolicyKey,deliveredAssetHashes}));
 }
 export class NativeBuildCache{
  constructor({maxEntries=16}={}){

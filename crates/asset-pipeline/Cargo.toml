@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+data-encoding = "=2.11.1"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 sha2 = "=0.11.1"
 serde = { version = "=1.0.229", features = ["derive"] }

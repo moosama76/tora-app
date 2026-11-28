@@ -1,0 +1,42 @@
+[
+  {
+    "slug": "starter-kit-fps",
+    "pageUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+    "license": "CC0-1.0",
+    "author": "Kenney",
+    "sha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a"
+  },
+  {
+    "slug": "ui-pack-sci-fi",
+    "pageUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+    "license": "CC0-1.0",
+    "author": "Kenney",
+    "bytes": 768505,
+    "sha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af"
+  },
+  {
+    "slug": "sci-fi-sounds",
+    "pageUrl": "https://kenney.nl/assets/sci-fi-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney",
+    "bytes": 5875104,
+    "sha256": "sha256:119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04"
+  },
+  {
+    "slug": "game-icons",
+    "pageUrl": "https://kenney.nl/assets/game-icons",
+    "license": "CC0-1.0",
+    "author": "Kenney",
+    "bytes": 1045980,
+    "sha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e"
+  },
+  {
+    "slug": "5-chiptunes-action",
+    "file": "5 Action Chiptunes By Juhani Junkala.zip",
+    "pageUrl": "https://opengameart.org/content/5-chiptunes-action",
+    "license": "CC0-1.0",
+    "author": "Juhani Junkala (SubspaceAudio)",
+    "bytes": 49639688,
+    "sha256": "sha256:ea189990c0fb9a700187ccc740eda72400341a082305a163867467d96346460d"
+  }
+]

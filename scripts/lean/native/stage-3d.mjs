@@ -1,9 +1,12 @@
 /* global atob,document,Image */
+import {parseGlb, cloneModelTemplate, createModelAnimator} from './glb-loader.mjs';
 import {
   Scene, Color, PerspectiveCamera, WebGLRenderer, BufferGeometry, Float32BufferAttribute,
   Mesh, InstancedMesh, Matrix4, MeshLambertMaterial, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group,
   BoxGeometry, CylinderGeometry, SphereGeometry, RingGeometry, CircleGeometry, Shape, Path,
   ShapeGeometry, Texture, SRGBColorSpace, Vector3, Vector2, Plane, Raycaster, PCFSoftShadowMap, DoubleSide,
+  NoColorSpace, NoToneMapping, ACESFilmicToneMapping, NeutralToneMapping, DataTexture,
+  EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping,
 } from 'three';
 
 function decodeToraMesh(base64) {
@@ -225,10 +228,63 @@ function waveFlagGeometry(geometry, rest, time) {
   geometry.computeVertexNormals();
 }
 
+function studioEnvironment(renderer) {
+  const w = 64, h = 32, pixels = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const elevation = y / (h - 1);
+    for (let x = 0; x < w; x++) {
+      const u = x / w, i = (y * w + x) * 4;
+      const key = Math.exp(-((u - 0.35) ** 2 / 0.012 + (elevation - 0.7) ** 2 / 0.018));
+      const rim = Math.exp(-((u - 0.79) ** 2 / 0.004 + (elevation - 0.58) ** 2 / 0.055));
+      pixels[i] = Math.min(255, 21 + elevation * 90 + key * 180 + rim * 125);
+      pixels[i + 1] = Math.min(255, 22 + elevation * 105 + key * 158 + rim * 145);
+      pixels[i + 2] = Math.min(255, 24 + elevation * 127 + key * 128 + rim * 180);
+      pixels[i + 3] = 255;
+    }
+  }
+  const texture = new DataTexture(pixels, w, h);
+  texture.mapping = EquirectangularReflectionMapping;
+  texture.needsUpdate = true;
+  const generator = new PMREMGenerator(renderer);
+  try { return generator.fromEquirectangular(texture); }
+  finally { generator.dispose(); texture.dispose(); }
+}
+
 /** Manages one Three.js WebGL2 offscreen canvas per active native.stage3d.v1 component. */
-export function createStage3dManager(project, assetsMap, onTextureReady) {
+export function createStage3dManager(project, assetsMap, onTextureReady, overrides = new Map()) {
   const meshCache = new Map();
-  const textureCache = new Map();
+  const textureCache = new Map(), modelCache = new Map();
+  const sharedGeometry = new Set(), sharedMaterials = new Set();
+  let environment;
+
+  function dirtyTextures() {
+    for (const stage of stages.values()) stage.textureDirty = true;
+    onTextureReady?.();
+  }
+
+  function getModel(asset) {
+    if (!modelCache.has(asset.hash ?? asset.id)) {
+      const bytes = Uint8Array.from(atob(asset.data), char => char.charCodeAt(0));
+      const model = parseGlb(bytes, dirtyTextures);
+      for (const geometry of model.geometries) sharedGeometry.add(geometry);
+      for (const material of model.materials) sharedMaterials.add(material);
+      modelCache.set(asset.hash ?? asset.id, model);
+    }
+    return modelCache.get(asset.hash ?? asset.id);
+  }
+
+  function disposeTree(root) {
+    const geometry = new Set(), materials = new Set();
+    root.traverse(obj => {
+      if (obj.geometry && !sharedGeometry.has(obj.geometry)) geometry.add(obj.geometry);
+      if (obj.material) for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (!sharedMaterials.has(mat)) materials.add(mat);
+      }
+    });
+    for (const geo of geometry) geo.dispose();
+    for (const mat of materials) mat.dispose();
+  }
+
   const stages = new Map();
   let sharedGlCanvas, sharedRenderer, sharedCacheCanvas, sharedCacheCtx, sharedStageId;
 
@@ -270,17 +326,23 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     if (!asset || asset.mime !== 'model/tora-mesh' || !asset.data) return undefined;
     const geo = decodeToraMesh(asset.data);
     meshCache.set(assetId, geo);
+    sharedGeometry.add(geo);
     return geo;
   }
 
-  function getTexture(assetId) {
+  function getTexture(assetId, usage) {
     if (!assetId) return undefined;
-    if (textureCache.has(assetId)) return textureCache.get(assetId);
+    const key = (usage ?? 'stage') + ':' + assetId;
+    if (textureCache.has(key)) return textureCache.get(key);
     const asset = assetsMap.get(assetId);
     if (!asset || !asset.mime.startsWith('image/') || !asset.data) return undefined;
     const img = new Image();
     const tex = new Texture(img);
-    tex.colorSpace = SRGBColorSpace;
+    tex.colorSpace = usage === 'normalMap' ? NoColorSpace : SRGBColorSpace;
+    if (usage) {
+      tex.flipY = false;
+      tex.wrapS = tex.wrapT = RepeatWrapping;
+    }
     const markLoaded = notify => {
       tex.needsUpdate = true;
       for (const entry of stages.values()) {
@@ -299,7 +361,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       }
       if (notify) onTextureReady?.();
     };
-    textureCache.set(assetId, tex);
+    textureCache.set(key, tex);
     img.onload = () => markLoaded(true);
     img.src = 'data:' + asset.mime + ';base64,' + asset.data;
     if (img.complete && img.naturalWidth) markLoaded(false);
@@ -319,11 +381,17 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     sun.position.set(p.sunX ?? -9, p.sunY ?? 18, p.sunZ ?? 8);
     scene.add(sun);
 
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -16;
+    sun.shadow.camera.right = sun.shadow.camera.top = 16;
+    sun.shadow.camera.far = 100;
+    sun.shadow.camera.updateProjectionMatrix();
+
     const sharedTex = getTexture(stageComp.assetSlots?.[0]?.assetId);
     const nodes = new Map();
     const dynamicNodes = new Map();
     const wavingFlags = [];
     const confettiSystems = [];
+    const modelBindings = new Map();
 
     function tagSubtree(rootObj, rootId, sourceId, cameraAttached) {
       rootObj.traverse(node => {
@@ -347,7 +415,59 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
         if (mp.useTexture && sharedTex && !texReady) mat.userData.pendingTex = {tex: sharedTex, color: '#ffffff'};
         return mat;
       };
-      if (mp.primitive === 'group') {
+      if (mp.primitive === 'model' || (mp.primitive === 'mesh' && !mp.waveFlag)) {
+        obj = new Group();
+        let child, cachedSlots, cachedParams;
+        const animBehavior = (project.gameplay ?? []).find(b => b.kind === 'animate-3d' && b.componentId === (comp.prototypeId ?? comp.id));
+        const binding = {
+          sourceId,
+          animator: null,
+          modelBounds: null,
+          startDefaultAnimation() {
+            if (!binding.animator || !animBehavior) return;
+            const ap = animBehavior.parameters;
+            if (ap.autoplay !== false) {
+              binding.animator.play(ap.clipName || '', {loop: ap.loop ?? 'repeat', speed: ap.speed ?? 1, fadeSeconds: 0, restart: true, startTime: ap.startTime ?? 0});
+            }
+          },
+          update(params) {
+            const runtime = overrides.get(comp.id)?.slots, prototype = overrides.get(comp.prototypeId)?.slots;
+            const slot = id => runtime?.[id] ?? prototype?.[id] ?? comp.assetSlots?.find(s => s.slotId === id)?.assetId;
+            const slots = ['source', 'texture', 'normalMap', 'emissiveMap'].map(slot);
+            const fields = ['subNode','materialMode','overrideMaterialName','opacity','tintColor','roughnessScale',
+              'metalnessScale','castShadow','receiveShadow','normalizeSize','pivotMode','color','useTexture'];
+            if (cachedSlots && slots.every((id, i) => id === cachedSlots[i]) &&
+                fields.every(key => params[key] === cachedParams[key])) return false;
+            const asset = assetsMap.get(slots[0]);
+            if (child) { obj.remove(child); disposeTree(child); }
+            binding.animator = null;
+            binding.modelBounds = null;
+            if (asset?.mime === 'model/gltf-binary') {
+              const external = {};
+              for (const [i, key] of ['texture','normalMap','emissiveMap'].entries()) {
+                if (slots[i + 1]) external[key] = getTexture(slots[i + 1], key);
+              }
+              child = cloneModelTemplate(getModel(asset), params, external);
+              binding.modelBounds = child.userData?.modelBounds ?? null;
+              binding.animator = createModelAnimator(child);
+              binding.startDefaultAnimation();
+            } else {
+              child = new Mesh(getMeshGeometry(slots[0]) ?? new BoxGeometry(1, 1, 1), makeMat());
+              child.castShadow = !!params.castShadow;
+              child.receiveShadow = !!params.receiveShadow;
+              if (slots[1]) child.material.map = getTexture(slots[1]);
+              else if (params.color && !params.useTexture) child.material.color.set(params.color);
+            }
+            obj.add(child);
+            tagSubtree(child, rootId, sourceId, cameraAttached);
+            cachedSlots = slots;
+            cachedParams = {...params};
+            return true;
+          },
+        };
+        binding.update(mp);
+        modelBindings.set(comp.id, binding);
+      } else if (mp.primitive === 'group') {
         obj = new Group();
       } else if (mp.primitive === 'fairway') {
         obj = buildFairwayGroup(mp, sharedTex, getMeshGeometry(comp.assetSlots?.[0]?.assetId));
@@ -454,6 +574,8 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       dynamicNodes,
       nodeEntries,
       createMeshObject,
+      modelBindings,
+      sun,
       wavingFlags,
       confettiSystems,
       guideGroup,
@@ -461,6 +583,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       compiled: false,
       lastRenderMs: 0,
       textureDirty: true,
+      animDirty: false,
       skyColor: p.skyColor || '#b8e2ed',
       lastWaveAt: -1,
       lastRenderedTime: -1,
@@ -510,7 +633,18 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
         raycaster.near = 0.05;
         raycaster.far = maxDistance;
         raycaster.setFromCamera(ndc, camera);
-        const hits = raycaster.intersectObjects(scene.children, true);
+        const candidates = [];
+        for (const obj of entry.nodes.values()) {
+          if (!obj.visible || obj.userData?.cameraAttached) continue;
+          const rid = obj.userData?.toraRootId, sid = obj.userData?.toraSourceId;
+          if (rid && (isTarget(rid, sid) || isOccluder(rid, sid))) candidates.push(obj);
+        }
+        for (const obj of entry.dynamicNodes.values()) {
+          if (!obj.visible || obj.userData?.cameraAttached) continue;
+          const rid = obj.userData?.toraRootId, sid = obj.userData?.toraSourceId;
+          if (rid && (isTarget(rid, sid) || isOccluder(rid, sid))) candidates.push(obj);
+        }
+        const hits = raycaster.intersectObjects(candidates.length ? candidates : scene.children, true);
         const seen = new Set();
         for (const hit of hits) {
           let hidden = false;
@@ -546,7 +680,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     return stages.get(stageComp.id) ?? buildStage(stageComp);
   }
 
-  function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700}) {
+  function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight}) {
     const entry = getStage(stageComp);
     const waveTime = ambientTime ?? time;
     const p = propsOf(stageComp);
@@ -561,6 +695,8 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     for (const [dynId, dynObj] of entry.dynamicNodes) {
       if (!liveIds.has(dynId)) {
         dynObj.parent?.remove(dynObj);
+        disposeTree(dynObj);
+        entry.modelBindings.delete(dynId);
         entry.dynamicNodes.delete(dynId);
       }
     }
@@ -576,6 +712,21 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       entry.dynamicNodes.set(comp.id, obj);
     }
 
+    const portrait = worldHeight >= worldWidth;
+    const dt = entry.lastTime < 0 || waveTime < entry.lastTime ? 0 : Math.min(0.05, waveTime - entry.lastTime);
+    const heightExpand = Math.max(1, worldHeight / Math.max(1, designHeight ?? worldHeight));
+    const expandFov = baseFov => heightExpand > 1.001
+      ? Math.min(135, 2 * Math.atan(Math.tan((baseFov * Math.PI) / 360) * heightExpand) * (180 / Math.PI))
+      : baseFov;
+    const camAspect = worldWidth / Math.max(1, worldHeight);
+    const camFov = fpsPose
+      ? expandFov(portrait ? (p.cameraFov ?? 68) : (p.landscapeCameraFov ?? 54))
+      : expandFov(portrait ? (p.cameraFov ?? 39) : (p.landscapeCameraFov ?? 22.6199));
+    if (entry.recoil > 0) {
+      entry.recoil = dt > 0 ? (entry.recoil * Math.exp(-10 * dt)) : entry.recoil;
+      if (entry.recoil < 0.002) entry.recoil = 0;
+    }
+
     // Sync mesh3d node transforms, visibility & colors from live parameters + 3D physics + drop shadows
     const allNodes = [
       ...entry.nodeEntries,
@@ -585,6 +736,10 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     for (const {id, obj, comp} of allNodes) {
       const mp = propsOf(comp);
       obj.visible = mp.visible !== false;
+      if (entry.modelBindings.get(id)?.update(mp)) {
+        entry.textureDirty = true;
+        entry.compiled = false;
+      }
       if (!mp.useTexture && obj.isMesh && obj.material?.color && mp.color) {
         obj.material.color.set(mp.color);
       }
@@ -610,13 +765,20 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
         const s = 1 + lift * 0.4;
         obj.scale.set(s, s, s);
         obj.visible = !target.captured && mp.visible !== false;
+      } else if (mp.attachToCamera) {
+        const refTan = Math.tan(((p.cameraFov ?? 68) * Math.PI) / 360), curTan = Math.tan((camFov * Math.PI) / 360);
+        const r = curTan / Math.max(0.05, refTan), s = Math.min(1, r), sy = Math.min(1.15, r) * (camAspect > 1.3 ? 1.12 : 1);
+        const sx = sy * Math.min(3.55, camAspect / (390 / 700)), rec = entry.recoil ?? 0;
+        obj.position.set((mp.x ?? 0) * sx, (mp.y ?? 0) * sy + rec * 0.085 * s, (mp.z ?? 0) + rec * 0.3 * s);
+        obj.rotation.set((mp.rx ?? 0) + rec * 0.34, (mp.ry ?? 0) + (camAspect > 1.1 ? 0.1 : 0), (mp.rz ?? 0) - rec * 0.09);
+        obj.scale.set((mp.sx ?? 1) * s, (mp.sy ?? 1) * s, (mp.sz ?? 1) * s);
       } else {
         obj.position.set(mp.x ?? 0, mp.y ?? 0, mp.z ?? 0);
         obj.rotation.set(mp.rx ?? 0, mp.ry ?? 0, mp.rz ?? 0);
         obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
       }
       if (fpsPose || entry.dynamicNodes.size > 0) {
-        poseParts += `${id}:${obj.visible ? 1 : 0},${obj.position.x.toFixed(3)},${obj.position.y.toFixed(3)},${obj.position.z.toFixed(3)},${obj.rotation.y.toFixed(3)},${mp.color ?? ''}|`;
+        poseParts += `${id}:${+obj.visible},${obj.position.x * 1e2 | 0},${obj.position.y * 1e2 | 0},${obj.position.z * 1e2 | 0},${obj.rotation.x * 1e2 | 0},${obj.rotation.y * 1e2 | 0}|`;
       }
     }
 
@@ -647,17 +809,15 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     }
 
     // Camera pose: first-person FPS controller or smooth tracking / golf framing
-    const portrait = worldHeight >= worldWidth;
-    const dt = entry.lastTime < 0 || waveTime < entry.lastTime ? 0 : Math.min(0.05, waveTime - entry.lastTime);
-    entry.camera.aspect = worldWidth / Math.max(1, worldHeight);
+    entry.camera.aspect = camAspect;
     let victorySway = false;
     if (fpsPose) {
       entry.lastTime = waveTime;
       entry.camera.rotation.order = 'YXZ';
       entry.camera.position.set(fpsPose.x, fpsPose.y + (fpsPose.bob ?? 0), fpsPose.z);
       entry.camera.rotation.set(fpsPose.pitch, fpsPose.yaw, 0);
-      entry.camera.fov = portrait ? (p.cameraFov ?? 68) : (p.landscapeCameraFov ?? 54);
-      poseParts += `cam:${entry.camera.position.x.toFixed(3)},${entry.camera.position.y.toFixed(3)},${entry.camera.position.z.toFixed(3)},${fpsPose.yaw.toFixed(4)},${fpsPose.pitch.toFixed(4)},${entry.camera.fov.toFixed(2)}`;
+      entry.camera.fov = camFov;
+      poseParts += `c:${entry.camera.position.x * 1e2 | 0},${entry.camera.position.y * 1e2 | 0},${entry.camera.position.z * 1e2 | 0},${fpsPose.yaw * 1e3 | 0},${fpsPose.pitch * 1e3 | 0},${camFov * 1e2 | 0},${camAspect * 1e3 | 0},${(entry.recoil ?? 0) * 1e3 | 0}`;
     } else {
       const followBody = p.followTargetId ? bodies3d?.get(p.followTargetId) : undefined;
       const targetZ = followBody ? followBody.z * (p.followZFactor ?? 0.12) : (p.lookAtZ ?? 0);
@@ -674,9 +834,10 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
         const baseZ = (portrait ? (p.cameraZ ?? 21) : (p.landscapeCameraZ ?? 18)) + swayZ;
         const y = dt === 0 ? baseY : entry.camera.position.y + (baseY - entry.camera.position.y) * (1 - Math.exp(-6 * dt));
         entry.camera.position.set(baseX, y, baseZ + entry.focusZ);
-        entry.camera.fov = portrait ? (p.cameraFov ?? 39) : (p.landscapeCameraFov ?? 22.6199);
+        entry.camera.fov = camFov;
         entry.camera.lookAt(p.lookAtX ?? 0, p.lookAtY ?? 0.15, entry.focusZ);
       }
+      poseParts += `a:${camAspect * 1e3 | 0},${camFov * 1e2 | 0}`;
     }
     entry.camera.updateProjectionMatrix();
     entry.camera.updateMatrixWorld(true);
@@ -689,22 +850,37 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       worldWidth: options.worldWidth ?? stageWidth,
       worldHeight: options.worldHeight ?? stageHeight,
     });
-    const {bodies3d} = options;
-
-    // Render into offscreen WebGL2 buffer & composite onto main Canvas2D stage
-    if (pixelWidth < 2 || pixelHeight < 2) {
-      ctx2d.fillStyle = entry.skyColor;
-      ctx2d.fillRect(0, 0, stageWidth, stageHeight);
-      return entry;
-    }
-    const renderer = ensureRenderer();
+    const {bodies3d} = options, drawX = options.drawX ?? 0, drawY = options.drawY ?? 0;
+    Object.assign(entry, {lastX: drawX, lastY: drawY, lastWidth: stageWidth, lastHeight: stageHeight, lastDesignH: options.designHeight ?? stageHeight, isFullBleed: Boolean(options.fullBleed)});
+    const renderer = pixelWidth >= 2 && pixelHeight >= 2 ? ensureRenderer() : null;
     if (!renderer || renderer.getContext?.()?.isContextLost?.()) {
       ctx2d.fillStyle = entry.skyColor;
-      ctx2d.fillRect(0, 0, stageWidth, stageHeight);
+      ctx2d.fillRect(drawX, drawY, stageWidth, stageHeight);
       return entry;
     }
     const maxDim = Math.max(pixelWidth, pixelHeight, 1);
-    const maxTarget = 520;
+    const p = options.propsOf(stageComp);
+    const toneMapping = {none: NoToneMapping, neutral: NeutralToneMapping, aces: ACESFilmicToneMapping}[p.toneMapping] ?? NoToneMapping;
+    renderer.toneMapping = toneMapping;
+    const shadows = !!p.shadowsEnabled, size = Number(p.shadowMapSize ?? 512);
+    renderer.shadowMap.enabled = shadows;
+    entry.sun.castShadow = shadows;
+    if (entry.sun.shadow.mapSize.x !== size) {
+      entry.sun.shadow.mapSize.set(size, size);
+      entry.sun.shadow.map?.dispose();
+      entry.sun.shadow.map = null;
+    }
+    const intensity = p.envIntensity ?? 0.8;
+    if (entry.textureDirty || !entry.compiled) {
+      entry.usesPbr = false;
+      entry.scene.traverse(o => { if (o.material?.isMeshStandardMaterial) entry.usesPbr = true; });
+    }
+    if (entry.usesPbr && intensity > 0) environment ??= studioEnvironment(renderer);
+    entry.scene.environment = entry.usesPbr && intensity > 0 ? environment?.texture : null;
+    entry.scene.environmentIntensity = intensity;
+    const lightingKey = [toneMapping, shadows, size, intensity].join('/');
+    if (entry.lightingKey !== lightingKey) { entry.textureDirty = true; entry.lightingKey = lightingKey; }
+    const maxTarget = p.renderMaxDim ?? 520;
     const cap = maxDim > maxTarget ? maxTarget / maxDim : 1;
     const rw = Math.max(2, Math.round(pixelWidth * cap));
     const rh = Math.max(2, Math.round(pixelHeight * cap));
@@ -750,7 +926,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     const swayDirty = victorySway && Math.abs(waveTime - entry.lastRenderedTime) >= 0.032;
     const bodyDirty = hasMovingBody && entry.lastRenderedTime !== waveTime;
     const poseDirty = poseParts !== entry.lastPoseSig;
-    const didRender = resized || sharedStageId !== stageComp.id || entry.guideDirty || entry.textureDirty || entry.lastRenderedTime < 0 || entry.lastRenderedW !== rw || entry.lastRenderedH !== rh || flagDirty || swayDirty || bodyDirty || poseDirty;
+    const didRender = resized || sharedStageId !== stageComp.id || entry.guideDirty || entry.textureDirty || entry.animDirty || entry.lastRenderedTime < 0 || entry.lastRenderedW !== rw || entry.lastRenderedH !== rh || flagDirty || swayDirty || bodyDirty || poseDirty;
     if (didRender) {
       if (entry.wavingFlags.length > 0 && entry.lastFlagStep !== flagStep) {
         for (const flag of entry.wavingFlags) waveFlagGeometry(flag.geo, flag.rest, flagStep / 20);
@@ -768,19 +944,27 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
       entry.lastPoseSig = poseParts;
       entry.guideDirty = false;
       entry.textureDirty = false;
+      entry.animDirty = false;
     }
-    entry.lastWidth = stageWidth;
-    entry.lastHeight = stageHeight;
     if (sharedCacheCanvas.width > 0 && sharedCacheCanvas.height > 0) {
-      ctx2d.drawImage(sharedCacheCanvas, 0, 0, stageWidth, stageHeight);
+      ctx2d.drawImage(sharedCacheCanvas, drawX, drawY, stageWidth, stageHeight);
     }
     return entry;
   }
 
   function reset() {
     for (const entry of stages.values()) {
-      for (const dynObj of entry.dynamicNodes.values()) dynObj.parent?.remove(dynObj);
+      for (const [id, dynObj] of entry.dynamicNodes) {
+        dynObj.parent?.remove(dynObj);
+        disposeTree(dynObj);
+        entry.modelBindings.delete(id);
+      }
       entry.dynamicNodes.clear();
+      for (const binding of entry.modelBindings.values()) {
+        binding.animator?.reset();
+        binding.startDefaultAnimation();
+      }
+      entry.animDirty = true;
       entry.focusZ = 0;
       entry.lastTime = -1;
       entry.lastRenderedTime = -1;
@@ -793,15 +977,18 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
 
   function dispose() {
     for (const entry of stages.values()) {
-      entry.scene.traverse(o => {
-        if (o.isMesh) {
-          if (o.geometry && !Array.from(meshCache.values()).includes(o.geometry)) o.geometry.dispose();
-          if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
-        }
-      });
+      disposeTree(entry.scene);
+      entry.sun.shadow.dispose();
     }
-    for (const geo of meshCache.values()) geo.dispose();
+    for (const geo of sharedGeometry) geo.dispose();
+    for (const mat of sharedMaterials) mat.dispose();
     for (const tex of textureCache.values()) tex.dispose();
+    for (const model of modelCache.values()) for (const tex of model.textures.values()) tex.dispose();
+    sharedMaterials.clear();
+    sharedGeometry.clear();
+    modelCache.clear();
+    environment?.dispose();
+    environment = undefined;
     stages.clear();
     meshCache.clear();
     textureCache.clear();
@@ -814,5 +1001,56 @@ export function createStage3dManager(project, assetsMap, onTextureReady) {
     sharedStageId = undefined;
   }
 
-  return {getStage, syncStage, renderStage, reset, dispose};
+  function stepAnimations(dt, onAnimEnd) {
+    for (const entry of stages.values()) {
+      for (const [id, binding] of entry.modelBindings) {
+        if (!binding.animator) continue;
+        if (binding.animator.step(dt, clipName => onAnimEnd?.(id, binding.sourceId ?? id, clipName))) {
+          entry.animDirty = true;
+        }
+      }
+    }
+  }
+
+  function playModelAnimation(componentId, opts = {}) {
+    let matched = false;
+    for (const entry of stages.values()) {
+      for (const [id, binding] of entry.modelBindings) {
+        if (id !== componentId && binding.sourceId !== componentId) continue;
+        if (binding.animator?.play(opts.clipName || '', opts)) {
+          entry.animDirty = true;
+          matched = true;
+        }
+      }
+    }
+    return matched;
+  }
+
+  function modelBoundsFor(componentId) {
+    for (const entry of stages.values()) {
+      const binding = entry.modelBindings.get(componentId);
+      if (binding?.modelBounds) return binding.modelBounds;
+    }
+    return null;
+  }
+
+  function modelStatus() {
+    const total = {texturesPending: 0, textureErrors: 0, animations: {}};
+    for (const model of modelCache.values()) {
+      const status = model.imageStatus();
+      total.texturesPending += status.texturesPending;
+      total.textureErrors += status.textureErrors;
+    }
+    for (const entry of stages.values()) {
+      for (const [id, binding] of entry.modelBindings) {
+        if (binding.animator) total.animations[id] = binding.animator.snapshot();
+      }
+    }
+    return total;
+  }
+  function triggerRecoil(stageId) {
+    const entry = stages.get(stageId);
+    if (entry) entry.recoil = 1;
+  }
+  return {getStage, syncStage, renderStage, reset, dispose, stepAnimations, playModelAnimation, modelBoundsFor, modelStatus, triggerRecoil};
 }

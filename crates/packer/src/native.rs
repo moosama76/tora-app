@@ -361,10 +361,8 @@ pub fn inspect_for_profile(bytes: &[u8], profile_id: &str) -> Result<ArtifactFac
                 referenced_images += 1;
             }
             "image/jpeg" => {
-                if !bytes.starts_with(&[0xff, 0xd8, 0xff]) || !bytes.ends_with(&[0xff, 0xd9]) {
-                    return Err(error("E_ARTIFACT_RESOURCE", "Invalid embedded JPEG"));
-                }
-                decoded_bytes += bytes.len() as u64;
+                let (w, h) = asset_pipeline::embedded_jpeg_dimensions(&bytes)?;
+                decoded_bytes += u64::from(w) * u64::from(h) * 4;
                 referenced_images += 1;
             }
             "audio/wav" => {
@@ -377,8 +375,18 @@ pub fn inspect_for_profile(bytes: &[u8], profile_id: &str) -> Result<ArtifactFac
             }
             "model/tora-mesh" => {
                 validate_tora_mesh(&bytes)?;
+                decoded_bytes += (bytes.len() - 16) as u64;
+            }
+            "model/gltf-binary" => {
+                let facts = asset_pipeline::model3d::validate_embedded_glb(&bytes)
+                    .map_err(|e| error("E_ARTIFACT_RESOURCE", e))?;
+                decoded_bytes += facts.decoded_texture_bytes + facts.geometry_buffer_bytes;
+                referenced_images += facts.texture_count as usize;
             }
             _ => return Err(error("E_ARTIFACT_RESOURCE", "Unsupported native asset")),
+        }
+        if decoded_bytes > 48 * 1024 * 1024 {
+            return Err(error("E_ARTIFACT_RESOURCE", "Decoded textures and geometry exceed 48 MiB"));
         }
         asset.as_object_mut().unwrap().remove("data");
     }
@@ -520,5 +528,42 @@ mod tests {
         let mismatch =
             inspect_for_profile(unity.as_bytes(), "applovin-growth-playable").unwrap_err();
         assert_eq!(mismatch.code, "E_ARTIFACT_TRUSTED_STRUCTURE");
+    }
+    #[test]
+    fn native_embedded_glb_is_validated_and_tampered_glb_is_rejected() {
+        let obj = b"o cube\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n";
+        let glb = asset_pipeline::model3d::optimize_model_bytes(
+            obj,
+            "model/obj",
+            &asset_pipeline::model3d::OptimizeModelOptions::default(),
+        )
+        .unwrap()
+        .bytes;
+        let encoded = BASE64.encode(&glb);
+        let mut value = project();
+        value["assets"] = json!([{
+            "id": "prop_cube",
+            "hash": format!("sha256:{}", asset_pipeline::hash(&glb)),
+            "mime": "model/gltf-binary",
+            "bytes": glb.len(),
+            "rights": "fixture",
+            "provenance": "fixture",
+            "data": encoded
+        }]);
+        let html = artifact_for(value.clone(), "meta-audience-playable", SCRIPT_3D);
+        let facts = inspect_for_profile(html.as_bytes(), "meta-audience-playable").unwrap();
+        assert_eq!(facts.renderer.as_deref(), Some("tora-native-webgl2-3d"));
+        assert!(facts.decoded_bytes > 0);
+
+        let bad_glb = b"glTF\x02\0\0\0\x14\0\0\0\0\0\0\0JSON";
+        value["assets"][0]["data"] = BASE64.encode(bad_glb).into();
+        value["assets"][0]["bytes"] = bad_glb.len().into();
+        value["assets"][0]["hash"] = format!("sha256:{}", asset_pipeline::hash(bad_glb)).into();
+        let err = inspect_for_profile(
+            artifact_for(value, "meta-audience-playable", SCRIPT_3D).as_bytes(),
+            "meta-audience-playable",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "E_ARTIFACT_RESOURCE");
     }
 }

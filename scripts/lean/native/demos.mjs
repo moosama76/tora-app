@@ -8,10 +8,14 @@ import {NativeReview} from './review.mjs';
 import {NativeAgentTools} from './agent-tools.mjs';
 import {createHarvestConcept} from './author-harvest.mjs';
 import {authorProjectThroughService} from './author-primitive-proofs.mjs';
+import {authorSkyBlasterThroughService} from './author-fps.mjs';
+import {closeSharedBrowser} from './browser-pool.mjs';
 import {networkTargetIds} from './network-targets.mjs';
 
 export const DEMO_ALIASES=Object.freeze({
  'tiny-harvest-win-cta':'tiny-harvest',
+ 'cyber-arena':'sky-blaster',
+ 'fps-arena':'sky-blaster',
 });
 
 export const DEMO_PROJECTS=Object.freeze([
@@ -38,6 +42,14 @@ export const DEMO_PROJECTS=Object.freeze([
   tagline:'Drag to aim in 3D, bank off cedar rails, time the moving gate, and launch the ramp.',
   defaultOrientation:'portrait',
   previewBackground:'#b8e2ed',
+ }),
+ Object.freeze({
+  id:'sky-blaster',
+  name:'Sky Blaster 3D',
+  genre:'3D WebGL2 FPS',
+  tagline:'Aim, lock on, and clear flying security bots across twilight floating sky islands.',
+  defaultOrientation:'portrait',
+  previewBackground:'#241c4a',
  }),
 ]);
 
@@ -90,6 +102,8 @@ export async function materializeDemo(service,rawId,{overwrite=false}={}){
   await authorProjectThroughService(service,'traffic',id);
  }else if(id==='mini-golf'){
   await authorProjectThroughService(service,'golf',id);
+ }else if(id==='sky-blaster'){
+  await authorSkyBlasterThroughService(service,id);
  }
  return {
   id,projectId:id,name:meta.name,genre:meta.genre,tagline:meta.tagline,
@@ -129,7 +143,9 @@ export async function buildDemoSeed(rawId,rootDir=resolve(import.meta.dirname,'.
    rev.bundle(meta.id),
   ]);
   const unity=await service.export(meta.id,{revisionId:doc.revisionId,target:'unity-ads-ua-playable'});
+  await closeSharedBrowser();
   const applovin=await service.export(meta.id,{revisionId:doc.revisionId,target:'applovin-growth-playable'});
+  await closeSharedBrowser();
   const standalone=await service.export(meta.id,{revisionId:doc.revisionId,target:'standalone-browser-draft'});
   const networkArtifacts={};for(const target of networkTargetIds){const artifact=await service.build(meta.id,doc.project,target);networkArtifacts[target]={html:artifact.html,...(artifact.archiveBase64?{archiveBase64:artifact.archiveBase64,archiveFilename:artifact.archiveFilename}:{}),manifest:artifact.manifest};}
   const cleanMetadata={
@@ -156,6 +172,7 @@ export async function buildDemoSeed(rawId,rootDir=resolve(import.meta.dirname,'.
    bundleText:bundle.text??JSON.stringify(bundle),
   };
  }finally{
+  await closeSharedBrowser();
   await rm(tmpDir,{recursive:true,force:true});
  }
 }

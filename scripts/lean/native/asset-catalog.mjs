@@ -4,11 +4,11 @@ import {readFile,stat} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
 import {fileURLToPath,URL} from 'node:url';
 import {safeFile} from './assets.mjs';
-import {validateMp3,validateToraMesh} from './media-validate.mjs';
+import {validateGlbHeader,validateMp3,validateToraMesh} from './media-validate.mjs';
 
 const workspaceRoot=fileURLToPath(new URL('../../../',import.meta.url));
 const planPacks=['kenney-harvest','kenney-space-salvage','kenney-sports','kenney-racing','tora-golf','tora-traffic'];
-const mediaMimes=new Set(['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh']);
+const mediaMimes=new Set(['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary']);
 const assetSources=new Set(['studio-assets','hybrid-free','free-licensed']);
 const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
 
@@ -53,6 +53,7 @@ export function inspectMedia(bytes,mime){
  else if(mime==='audio/wav')Object.assign(result,wavMetadata(bytes));
  else if(mime==='audio/mpeg')Object.assign(result,validateMp3(bytes));
  else if(mime==='model/tora-mesh')Object.assign(result,validateToraMesh(bytes));
+ else if(mime==='model/gltf-binary')Object.assign(result,validateGlbHeader(bytes));
  return result;
 }
 function mediaKind(mime){
@@ -87,7 +88,7 @@ export class AssetCatalog{
   this.root=resolve(root);this.catalogPath=catalogPath;this.packNames=packNames;this.entries=new Map();this.loaded=false;
  }
  async addFile({source,file,packRoot}){
-  const inferred={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.wav':'audio/wav','.mp3':'audio/mpeg','.t3d':'model/tora-mesh'}[extname(file.file??'').toLowerCase()];file={...file,mime:file.mime??inferred};
+  const inferred={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.wav':'audio/wav','.mp3':'audio/mpeg','.t3d':'model/tora-mesh','.glb':'model/gltf-binary'}[extname(file.file??'').toLowerCase()];file={...file,mime:file.mime??inferred};
   if(!mediaMimes.has(file.mime)||!file.file||!file.sha256&&!file.sourceHash)return;
   let absolutePath;
   try{absolutePath=contained(this.root,packRoot?resolve(packRoot,file.file):file.file);}catch{return;}

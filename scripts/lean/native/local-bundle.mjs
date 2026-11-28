@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 import {assertStorePath} from './store-path.mjs';
 import {mkdir,mkdtemp,writeFile,readFile,rename,rm,rmdir,access} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -5,7 +6,8 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {randomUUID,createHash} from 'node:crypto';
 import {projectBundle,readProjectBundle} from './project-bundle.mjs';
-import {lowerAssets,registerSource} from './assets.mjs';
+import {lowerAssets,storeVerifiedDeliveryAsset} from './assets.mjs';
+import {saveRevisionLineage} from './asset-lineage.mjs';
 import {resolveNativeTool} from './native-bin.mjs';
 import {IS_SOURCE_CHECKOUT,PACKAGE_ROOT} from '../runtime-paths.mjs';
 const run=promisify(execFile);
@@ -16,7 +18,7 @@ export async function importProjectFile(service,text,{copy=false}={}){
  const decodeImage=async(bytes,mime)=>{let tool=resolveNativeTool('inspect');if(!tool&&IS_SOURCE_CHECKOUT){await run('cargo',['build','--locked','-p','playable-cli'],{cwd:PACKAGE_ROOT});tool=resolveNativeTool('inspect');}if(!tool)throw Error('E_NATIVE_BIN_UNAVAILABLE');await writeFile(resolve(stage,'image'),bytes);const result=JSON.parse((await run(tool.command,[...tool.prefixArgs,stage,'image'],{timeout:10000})).stdout)[0];if(result.source_mime!==mime)throw Error('E_NATIVE_ASSET_MIME');};
  const bundle=await readProjectBundle(text,{decodeImage});if(copy)bundle.project.projectId=bundle.project.projectId.slice(0,32)+'-import-'+randomUUID().slice(0,8);const id=bundle.project.projectId,target=resolve(service.store.root,id);
  const journal=resolve(service.history.directory,createHash('sha256').update(service.store.root+'\0'+id).digest('hex')+'.json');try{await access(journal);throw Error('E_PROJECT_EXISTS');}catch(e){if(e.code!=='ENOENT')throw e;}
- const folder=resolve(stage,id);await mkdir(folder);await mkdir(resolve(folder,'revisions'));await writeFile(resolve(folder,'workspace.json'),JSON.stringify({format:'tora-local-workspace-1',id,kind:'native-scene',status:'DRAFT',activeRevision:'initial'}));for(const asset of bundle.project.assets)await registerSource(folder,{id:asset.id,mime:asset.mime,rights:asset.rights,data:bundle.assets[asset.hash]});await writeFile(resolve(folder,'project.json'),JSON.stringify(bundle.project));
+ const folder=resolve(stage,id);await mkdir(folder);await mkdir(resolve(folder,'revisions'));await writeFile(resolve(folder,'workspace.json'),JSON.stringify({format:'tora-local-workspace-1',id,kind:'native-scene',status:'DRAFT',activeRevision:'initial'}));for(const asset of bundle.project.assets)await storeVerifiedDeliveryAsset(folder,{...asset,bytes:Buffer.from(bundle.assets[asset.hash],'base64'),expectedHash:asset.hash});await saveRevisionLineage(folder,bundle.project,null);await writeFile(resolve(folder,'project.json'),JSON.stringify(bundle.project));
  // Reserving the ID prevents concurrent creators from being overwritten.
  try{await mkdir(target);reserved=target;}catch(e){if(e.code==='EEXIST')throw Error('E_PROJECT_EXISTS',{cause:e});throw e;}await rename(folder,target);reserved=undefined;return {status:'IMPORTED',projectId:id,accepted:false};
  }finally{if(reserved)await rmdir(reserved);await rm(stage,{recursive:true,force:true});}

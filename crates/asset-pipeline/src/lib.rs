@@ -1,6 +1,7 @@
 //! Bounded, deterministic, single-worker PNG/JPEG tooling. No network or runtime decoder.
 mod compression;
 mod prep;
+pub mod model3d;
 pub use compression::{
     CompressionPolicy, SearchRecord, SearchReport, SearchTimings, encode_exact_png,
     policy_descriptor, search_atlas,
@@ -90,6 +91,10 @@ struct Decoded {
 /// Read a bounded regular file beneath a local project root, without image decoding.
 /// Also used to diagnose referenced media that this image-only pipeline cannot process.
 pub fn read_source(root: &Path, path: &str) -> Result<Vec<u8>> {
+    read_source_with_limit(root, path, MAX_FILE)
+}
+
+pub fn read_source_with_limit(root: &Path, path: &str, max_bytes: u64) -> Result<Vec<u8>> {
     if path.is_empty()
         || path.contains(['\\', ':', '%', '\0'])
         || Path::new(path)
@@ -119,14 +124,14 @@ pub fn read_source(root: &Path, path: &str) -> Result<Vec<u8>> {
     }
     let file = fs::File::open(canonical).map_err(|e| err("E_ASSET_READ", e))?;
     let meta = file.metadata().map_err(|e| err("E_ASSET_READ", e))?;
-    if !meta.is_file() || meta.len() > MAX_FILE {
-        return Err(err("E_ASSET_TOO_LARGE", "not a regular file or >8MiB"));
+    if !meta.is_file() || meta.len() > max_bytes {
+        return Err(err("E_ASSET_TOO_LARGE", "not a regular file or exceeds source byte limit"));
     }
     let mut data = Vec::new();
-    file.take(MAX_FILE + 1)
+    file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut data)
         .map_err(|e| err("E_ASSET_READ", e))?;
-    if data.len() as u64 > MAX_FILE {
+    if data.len() as u64 > max_bytes {
         return Err(err("E_ASSET_TOO_LARGE", path));
     }
     Ok(data)
@@ -390,6 +395,16 @@ pub fn decode_embedded_png(bytes: &[u8]) -> Result<RgbaImage> {
         .map_err(decode_error)?
         .into_rgba8())
 }
+/// Read JPEG dimensions without allocating its decoded pixels.
+pub fn embedded_jpeg_dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
+    if !bytes.starts_with(&[0xff, 0xd8, 0xff]) || !bytes.ends_with(&[0xff, 0xd9]) {
+        return Err(err("E_ARTIFACT_RESOURCE", "Invalid embedded JPEG"));
+    }
+    ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg)
+        .into_dimensions()
+        .map_err(|e| err("E_ARTIFACT_RESOURCE", e))
+}
+
 pub fn validate_embedded_png(bytes: &[u8]) -> Result<(u32, u32)> {
     Ok(decode_embedded_png(bytes)?.dimensions())
 }

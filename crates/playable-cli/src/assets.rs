@@ -1,7 +1,11 @@
 use crate::CommandOutput;
 use asset_pipeline::{
-    OptimizeOptions, PrepOptions, Request, inspect, optimize_image_bytes, prep_image_bytes,
-    read_source,
+    OptimizeOptions, PrepOptions, Request, inspect,
+    model3d::{
+        MODEL_MAX_SOURCE_BYTES, OptimizeModelOptions, PrepModelOptions, optimize_model_bytes,
+        prep_model_bundle, validate_glb_with_limit,
+    },
+    optimize_image_bytes, prep_image_bytes, read_source, read_source_with_limit,
 };
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -38,8 +42,11 @@ pub fn dispatch(arguments: &[String]) -> Result<CommandOutput, String> {
         Some("inspect") => dispatch_inspect(arguments),
         Some("optimize") => dispatch_optimize(arguments),
         Some("prep") => dispatch_prep(arguments),
+        Some("inspect-3d") => dispatch_inspect_3d(arguments),
+        Some("optimize-3d") => dispatch_optimize_3d(arguments),
+        Some("prep-3d") => dispatch_prep_3d(arguments),
         _ => Err(
-            "Usage: playable assets inspect <directory> <relative-image-path>...\n       playable assets optimize <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep <directory> <input-rel> <output-dir-rel> <options-json>"
+            "Usage: playable assets inspect <directory> <relative-image-path>...\n       playable assets optimize <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep <directory> <input-rel> <output-dir-rel> <options-json>\n       playable assets inspect-3d <directory> <input-rel>\n       playable assets optimize-3d <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep-3d <directory> <input-rel> <output-dir-rel> <options-json>"
                 .into(),
         ),
     }
@@ -116,6 +123,89 @@ fn dispatch_prep(arguments: &[String]) -> Result<CommandOutput, String> {
     )))
 }
 
+fn model_mime_for_rel(rel: &str, bytes: &[u8]) -> Result<&'static str, String> {
+    if bytes.len() >= 12 && &bytes[..4] == b"glTF" {
+        return Ok("model/gltf-binary");
+    }
+    let lower = rel.to_ascii_lowercase();
+    if lower.ends_with(".glb") {
+        Ok("model/gltf-binary")
+    } else if lower.ends_with(".gltf") {
+        Ok("model/gltf+json")
+    } else if lower.ends_with(".obj") {
+        Ok("model/obj")
+    } else {
+        Err("E_NATIVE_ASSET_MIME: expected .glb, .gltf, or .obj".into())
+    }
+}
+
+fn dispatch_inspect_3d(arguments: &[String]) -> Result<CommandOutput, String> {
+    if arguments.len() != 4 {
+        return Err("Usage: playable assets inspect-3d <directory> <input-rel>".into());
+    }
+    let root = Path::new(&arguments[2]);
+    let bytes = read_source_with_limit(root, &arguments[3], MODEL_MAX_SOURCE_BYTES)
+        .map_err(|e| e.to_string())?;
+    let facts =
+        validate_glb_with_limit(&bytes, MODEL_MAX_SOURCE_BYTES as usize).map_err(|e| e.to_string())?;
+    Ok(CommandOutput::success(format!(
+        "{}\n",
+        serde_json::to_string(&facts).map_err(|e| e.to_string())?
+    )))
+}
+
+fn dispatch_optimize_3d(arguments: &[String]) -> Result<CommandOutput, String> {
+    if arguments.len() != 6 {
+        return Err(
+            "Usage: playable assets optimize-3d <directory> <input-rel> <output-rel> <options-json>"
+                .into(),
+        );
+    }
+    let root = Path::new(&arguments[2]);
+    let options: OptimizeModelOptions =
+        serde_json::from_str(&arguments[5]).map_err(|e| format!("E_ASSET_REQUEST: {e}"))?;
+    let bytes = read_source_with_limit(root, &arguments[3], MODEL_MAX_SOURCE_BYTES)
+        .map_err(|e| e.to_string())?;
+    let mime = model_mime_for_rel(&arguments[3], &bytes)?;
+    let output_path = safe_relative_output(root, &arguments[4])?;
+    let optimized = optimize_model_bytes(&bytes, mime, &options).map_err(|e| e.to_string())?;
+    if let Some(parent) = output_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("E_ASSET_WRITE: {e}"))?;
+    }
+    fs::write(&output_path, &optimized.bytes).map_err(|e| format!("E_ASSET_WRITE: {e}"))?;
+    Ok(CommandOutput::success(format!(
+        "{}\n",
+        serde_json::to_string(&optimized).map_err(|e| e.to_string())?
+    )))
+}
+
+fn dispatch_prep_3d(arguments: &[String]) -> Result<CommandOutput, String> {
+    if arguments.len() != 6 {
+        return Err(
+            "Usage: playable assets prep-3d <directory> <input-rel> <output-dir-rel> <options-json>"
+                .into(),
+        );
+    }
+    let root = Path::new(&arguments[2]);
+    let options: PrepModelOptions =
+        serde_json::from_str(&arguments[5]).map_err(|e| format!("E_ASSET_REQUEST: {e}"))?;
+    let out_dir = safe_relative_output(root, &arguments[4])?;
+    let report = prep_model_bundle(root, &arguments[3], &options).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&out_dir).map_err(|e| format!("E_ASSET_WRITE: {e}"))?;
+    if let Some(master) = &report.master {
+        let target = safe_relative_output(&out_dir, &master.file)?;
+        fs::write(&target, &master.bytes).map_err(|e| format!("E_ASSET_WRITE: {e}"))?;
+    }
+    for item in &report.outputs {
+        let target = safe_relative_output(&out_dir, &item.file)?;
+        fs::write(&target, &item.bytes).map_err(|e| format!("E_ASSET_WRITE: {e}"))?;
+    }
+    Ok(CommandOutput::success(format!(
+        "{}\n",
+        serde_json::to_string(&report).map_err(|e| e.to_string())?
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::dispatch;
@@ -179,6 +269,96 @@ mod tests {
             "prep",
             tmp.to_str().unwrap(),
             "cat_0.png",
+            "../escape",
+            "{}",
+        ]))
+        .err()
+        .unwrap();
+        assert!(err.contains("E_ASSET_PATH"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn model3d_cli_prep_optimize_and_inspect_roundtrip_and_block_traversal() {
+        let tmp = std::env::temp_dir().join(format!("playable-cli-model3d-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native/ding-dang-assets/cat_0.png");
+        fs::copy(&fixture, tmp.join("albedo.png")).unwrap();
+        fs::write(
+            tmp.join("kit.mtl"),
+            "newmtl shared_mat\nKd 1.0 1.0 1.0\nmap_Kd albedo.png\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("kit.obj"),
+            "mtllib kit.mtl\n\
+             usemtl shared_mat\n\
+             o turret_base\n\
+             v 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\n\
+             vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n\
+             vn 0 1 0\n\
+             f 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n\
+             o turret_barrel\n\
+             v 0 1 0\nv 0.5 1 0\nv 0.5 1 2\nv 0 1 2\n\
+             f 5/1/1 6/2/1 7/3/1\nf 5/1/1 7/3/1 8/4/1\n",
+        )
+        .unwrap();
+
+        let prep = dispatch(&args(&[
+            "assets",
+            "prep-3d",
+            tmp.to_str().unwrap(),
+            "kit.obj",
+            "out",
+            r#"{"outputPrefix":"turret","emitLosslessMaster":true,"maxTextureSide":128}"#,
+        ]))
+        .unwrap();
+        assert_eq!(prep.exit_code, 0);
+        let prep_json: serde_json::Value = serde_json::from_str(&prep.stdout).unwrap();
+        assert!(tmp.join("out/turret.glb").is_file());
+        assert!(tmp.join("out/turret.master.glb").is_file());
+        let sub_nodes: Vec<&str> = prep_json["outputs"][0]["subNodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(sub_nodes.contains(&"turret_base"));
+        assert!(sub_nodes.contains(&"turret_barrel"));
+        assert!(prep_json["dependencies"].as_array().unwrap().len() >= 2);
+
+        let inspected = dispatch(&args(&[
+            "assets",
+            "inspect-3d",
+            tmp.to_str().unwrap(),
+            "out/turret.glb",
+        ]))
+        .unwrap();
+        assert_eq!(inspected.exit_code, 0);
+        let facts: serde_json::Value = serde_json::from_str(&inspected.stdout).unwrap();
+        assert_eq!(facts["triangles"].as_u64().unwrap(), 4);
+        assert_eq!(facts["textureCount"].as_u64().unwrap(), 1);
+
+        let opt = dispatch(&args(&[
+            "assets",
+            "optimize-3d",
+            tmp.to_str().unwrap(),
+            "out/turret.master.glb",
+            "out/turret_small.glb",
+            r#"{"mode":"auto","maxTextureSide":64,"preserveNamedNodes":true}"#,
+        ]))
+        .unwrap();
+        assert_eq!(opt.exit_code, 0);
+        assert!(tmp.join("out/turret_small.glb").is_file());
+
+        let err = dispatch(&args(&[
+            "assets",
+            "prep-3d",
+            tmp.to_str().unwrap(),
+            "kit.obj",
             "../escape",
             "{}",
         ]))

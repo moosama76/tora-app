@@ -1,0 +1,391 @@
+{
+  "format": "tora-native-3d-asset-plan-1",
+  "source": {
+    "id": "kenney-starter-kit-fps",
+    "author": "Kenney",
+    "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "styleFamily": "kenney-starter-kit-fps-scifi",
+    "attributionRequired": false,
+    "packs": [
+      {
+        "id": "kenney-starter-kit-fps",
+        "url": "https://github.com/KenneyNL/Starter-Kit-FPS",
+        "sha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+        "licenseFile": "assets/tora-fps/licenses/starter-kit-fps.txt"
+      },
+      {
+        "id": "ui-pack-sci-fi",
+        "url": "https://kenney.nl/assets/ui-pack-sci-fi",
+        "sha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+        "licenseFile": "assets/tora-fps/licenses/ui-pack-sci-fi.txt"
+      },
+      {
+        "id": "game-icons",
+        "url": "https://kenney.nl/assets/game-icons",
+        "sha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+        "licenseFile": "assets/tora-fps/licenses/game-icons.txt"
+      }
+    ]
+  },
+  "visualDirection": "Twilight-violet cyber-sky floating arena from Kenney Starter-Kit-FPS (CC0) paired with Kenney UI Pack Sci-Fi blade-header HUD panels, cyan/red sci-fi reticles, an icon-only circular fire trigger, twin-barrel FPS blaster viewmodel, and additive plasma spark VFX.",
+  "files": [
+    {
+      "id": "fps.model.blaster",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/blaster-repeater.glb",
+      "bytes": 23060,
+      "sha256": "sha256:202b08fe043572e5cd54e173eae58b3f612503849c5a3d2dcbfe2eb037d81f35",
+      "triangles": 700,
+      "subNodes": [
+        "blaster-repeater",
+        "Group"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/blaster-repeater.glb",
+        "sourceSha256": "sha256:e76220e5ad3877d879e70fe21bd5bc76a5988b8682aa5f7976739e71caf70e05"
+      }
+    },
+    {
+      "id": "fps.model.enemy",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/enemy-flying.glb",
+      "bytes": 21144,
+      "sha256": "sha256:a99aebf0ec27f82f48acb860949d058aac40258392875e920a234f09ae119d3a",
+      "triangles": 542,
+      "subNodes": [
+        "root",
+        "torso",
+        "antenna",
+        "blaster-left",
+        "blaster-right"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/enemy-flying.glb",
+        "sourceSha256": "sha256:e4868f6d8cac2a8f728430229789206841ca64727d94de2d808b468e4f182f8c"
+      }
+    },
+    {
+      "id": "fps.model.island",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/platform-large-grass.glb",
+      "bytes": 10652,
+      "sha256": "sha256:31f229046e9ab1357e6ea1c5c4c217a06b405e9cc8cad2ad31fb0bbaba920c49",
+      "triangles": 179,
+      "subNodes": [
+        "platform-large-grass"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/platform-large-grass.glb",
+        "sourceSha256": "sha256:19ee4b9e745f757d87d584094433e3f4d86be958bcd7eeba586874f088d2697b"
+      }
+    },
+    {
+      "id": "fps.model.pad",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/platform.glb",
+      "bytes": 10604,
+      "sha256": "sha256:491a0356762c4b7ebb4b5387cfe0fcb00cf079125c1656fd32439211bea3b05b",
+      "triangles": 179,
+      "subNodes": [
+        "platform-falling"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/platform.glb",
+        "sourceSha256": "sha256:6eac72ffbda64b4414833eb49d3b160fddf169c2caccca237a07e15a20731764"
+      }
+    },
+    {
+      "id": "fps.model.wall.high",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/wall-high.glb",
+      "bytes": 11776,
+      "sha256": "sha256:bfba60b04df0a708b1d8163181442be9fc7fbd2d4191e9dea54efdfa85fe4f2e",
+      "triangles": 208,
+      "subNodes": [
+        "wall-high"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/wall-high.glb",
+        "sourceSha256": "sha256:946a0f875bd515323afd883553729a29ac764b405e382bf9a30d6527dac74589"
+      }
+    },
+    {
+      "id": "fps.model.wall.low",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/wall-low.glb",
+      "bytes": 10836,
+      "sha256": "sha256:a0f957a05b6e0c771861a84710788201fb33ee66159c63f5b4fa24fcc764529d",
+      "triangles": 178,
+      "subNodes": [
+        "wall-low"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/wall-low.glb",
+        "sourceSha256": "sha256:c42c89dead3835fde97d1ede232bf1a69d297cd41e1d6bfe7e25c87b233a2ec0"
+      }
+    },
+    {
+      "id": "fps.model.cloud",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/cloud.glb",
+      "bytes": 8764,
+      "sha256": "sha256:15997d20fdbe0ae5f8f214bafbc7e9ddf222e43afa03e8923fe98101614eb572",
+      "triangles": 204,
+      "subNodes": [
+        "cube"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/cloud.glb",
+        "sourceSha256": "sha256:4c667239958ae8950b6bc2f55bdb59814b24fc9f6d8531eb09411150e09c87f2"
+      }
+    },
+    {
+      "id": "fps.model.grass",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/grass.glb",
+      "bytes": 7136,
+      "sha256": "sha256:e3303ff95b716a7b44be952e28f2c10020f309dbddcd38b532e1d9fb9f2b0d36",
+      "triangles": 72,
+      "subNodes": [
+        "grass"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/grass.glb",
+        "sourceSha256": "sha256:8e11283ca11894860a4dcb8f523165eda5de39f68fda43d892efc3a3d3eb567e"
+      }
+    },
+    {
+      "id": "fps.model.grass.sm",
+      "mime": "model/gltf-binary",
+      "file": "assets/tora-fps/3d/grass-small.glb",
+      "bytes": 7148,
+      "sha256": "sha256:eb14bc2131394ffa6bc33cd8bbb03c989230fbd9773f31b3c1acbf59928ee4a8",
+      "triangles": 72,
+      "subNodes": [
+        "grass-small"
+      ],
+      "sourcePack": "kenney-starter-kit-fps",
+      "sourceUrl": "https://github.com/KenneyNL/Starter-Kit-FPS",
+      "archiveSha256": "sha256:8eb66b9adeb175dece533063e3a64463aaf85fdab598ea32a1c8483c09d4969a",
+      "processing": {
+        "kind": "glb-prep-3d",
+        "sourceFile": "Starter-Kit-FPS-main/models/grass-small.glb",
+        "sourceSha256": "sha256:8dfe00761fa833daab3192148b9b3d573f2a10aa2eff2c01a8a386dd304e7fda"
+      }
+    },
+    {
+      "id": "fps.ui.hud",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/hud-panel.png",
+      "bytes": 2044,
+      "sha256": "sha256:d298a1c58cceef14d40174a3c1d76ad946ab98d72c92820b3c28c91922935f6c",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:fa00e10a71c95e37889d46d791a29f61811c79531ab81a146bf08d254d9eb5a2"
+      }
+    },
+    {
+      "id": "fps.ui.win",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/win-panel.png",
+      "bytes": 2053,
+      "sha256": "sha256:29cbf3bf2caebb80e9fc34a2a678c4e620ef83494f6472d4db778d0b260dc96a",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Green/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:5490f738d7bf4bf474be3891b0e4fa3e65dfa1ed504adde5966e57607129b4b0"
+      }
+    },
+    {
+      "id": "fps.ui.timeout",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/timeout-panel.png",
+      "bytes": 2058,
+      "sha256": "sha256:93da91e7993e4c749b3e9faa30b731586fd05cefdbbee3724f3e1a40c60bb893",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Red/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:dc29695dbbf7d976825847d5327df4fdff6aa5c29e72769a4370adc3523f994c"
+      }
+    },
+    {
+      "id": "fps.ui.bar.track",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/bar-track.png",
+      "bytes": 1243,
+      "sha256": "sha256:ce521e4e999c0e5b2d89268ef1be6c1ca2c82aee0a0f1b3da85dc73e19d8142d",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/bar_shadow_round_outline_large.png",
+        "sourceSha256": "sha256:478f2ac0aed05dc58644910cc1d7a495580a3a41f7cd98f7d816fbe3edda7e3f"
+      }
+    },
+    {
+      "id": "fps.ui.bar.fill",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/bar-cyan.png",
+      "bytes": 1798,
+      "sha256": "sha256:1f3a2df1d60f3049a485a22cc7e5b95cbd7ff5fe1807af3ac4a4168091c751f2",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/bar_round_gloss_large.png",
+        "sourceSha256": "sha256:af13ccda23a736cdf18049cbe05586178e7cde8fddb5617bcf19cd5b10fcc3b9"
+      }
+    },
+    {
+      "id": "fps.ui.badge",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/badge-frame.png",
+      "bytes": 1602,
+      "sha256": "sha256:3c41da46d2fffc0af8e13ce412b7d903825d2c334f1ceb0efe8356e345a64e3f",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/panel_glass_notches.png",
+        "sourceSha256": "sha256:3e8dd90c8e44f1c1729ce8d304656c64c8b467985584f9a9394f5631a204f51a"
+      }
+    },
+    {
+      "id": "fps.icon.crosshair",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/crosshair.png",
+      "bytes": 1918,
+      "sha256": "sha256:d59c8b49d9171e06ed4d0155a13aed35389cc3d2ce09c89c218cc53a80649bd3",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/crosshair_color_a.png",
+        "sourceSha256": "sha256:672c13dd3d1243fbd93060a23534a7b7c791fa879a281a1c4d9688c027de07cf"
+      }
+    },
+    {
+      "id": "fps.icon.hit",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/hit-lock.png",
+      "bytes": 1866,
+      "sha256": "sha256:56260b64ec684052baae5ea873b998cfc0d76907b91f86f2d8073a20fa901dfa",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Red/Double/crosshair_color_b.png",
+        "sourceSha256": "sha256:fe22f2cbc7d71e0791ba87c8bb9984217aec361e9010a0b9c77fcad0db9bdade"
+      }
+    },
+    {
+      "id": "fps.icon.burst",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/muzzle-burst.png",
+      "bytes": 617,
+      "sha256": "sha256:e5a01e50347ea733d3250763b099c0d16aeefd01e1408244bce9d24af28e44c0",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Yellow/Double/crosshair_color_c.png",
+        "sourceSha256": "sha256:14460a96b418db2bba1314f113d1843fb10bf0f4a9ad89b8b20f85f48d5ab856"
+      }
+    },
+    {
+      "id": "fps.icon.fire",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/icon-fire.png",
+      "bytes": 1283,
+      "sha256": "sha256:165614b58cd34fa8130c9479e1ec68253aea452043480cc0138403dfab536c1a",
+      "sourcePack": "game-icons",
+      "sourceUrl": "https://kenney.nl/assets/game-icons",
+      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "game-icons/PNG/White/2x/target.png",
+        "sourceSha256": "sha256:afd40325569fa91bfc690856dc4c70901bbd7c2e27dedc9fe3847258c61bbc81"
+      }
+    },
+    {
+      "id": "fps.icon.medal",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/icon-medal.png",
+      "bytes": 911,
+      "sha256": "sha256:8cc4f212481b2cf5da328b925b7172e020e4065a2ed6aae41defa523e36dc781",
+      "sourcePack": "game-icons",
+      "sourceUrl": "https://kenney.nl/assets/game-icons",
+      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "game-icons/PNG/White/2x/medal1.png",
+        "sourceSha256": "sha256:1fc2223c740227f97094a3ed8512b00f26ef58b60830ee1f6cb415dca2a90bf2"
+      }
+    },
+    {
+      "id": "fps.icon.warning",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/icon-warning.png",
+      "bytes": 931,
+      "sha256": "sha256:dece546e3f3ebdf1aa4e5612399ff06bd4e8818b1959a69b49f1d5b27a9cd3e4",
+      "sourcePack": "game-icons",
+      "sourceUrl": "https://kenney.nl/assets/game-icons",
+      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "game-icons/PNG/White/2x/warning.png",
+        "sourceSha256": "sha256:dcd64b5bbf8073c222581e7da1ce74ad29d64762345ff5825300b823b3fba8f5"
+      }
+    }
+  ]
+}

@@ -33,7 +33,7 @@ export function platformTarget(platform=process.platform,arch=process.arch){
 
 function unifiedPrefix(kind){
  if(kind==='cli')return [];
- if(kind==='inspect'||kind==='optimize'||kind==='prep')return ['assets',kind];
+ if(['inspect','optimize','prep','inspect-3d','optimize-3d','prep-3d'].includes(kind))return ['assets',kind];
  throw Error('E_NATIVE_BIN_KIND');
 }
 

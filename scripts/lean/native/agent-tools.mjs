@@ -5,7 +5,7 @@ import {resolve,dirname,basename} from 'node:path';
 import {ProjectStore} from '../project-store.mjs';
 import {EditorState} from '../editor-state.mjs';
 import {NativeService} from './service.mjs';
-import {runtimeBundle} from './compiler.mjs';
+import {runtimeBundle,runtime3dBundle,projectUses3d} from './compiler.mjs';
 import {exportProjectFile,importProjectPath} from './local-bundle.mjs';
 import {playableHTML} from './html.mjs';
 import {registerSource} from './assets.mjs';
@@ -66,14 +66,14 @@ export function buildInspectTree(projectId,current,sceneId){
    for(const c of childrenOf(parentKey)){
     const p=c.parameters??{},parts=[`${'  '.repeat(depth)}${c.id} [${shortContract(c.contract)}]`];
     if(c.contract==='native.mesh3d.v1'){
+     if(p.subNode)parts.push(`subNode:${p.subNode}`);
      parts.push(`${p.primitive??'box'}@(${round1(p.x??0)},${round1(p.y??0)},${round1(p.z??0)})`);
     }else{
      const t=c.transform??[1,0,0,1,0,0],tx=round1(t[4]),ty=round1(t[5]),w=round1(p.width??0),h=round1(p.height??0);
      if(tx!==0||ty!==0)parts.push(`@(${tx},${ty})`);
      if(w!==0||h!==0)parts.push(`${w}x${h}`);
     }
-    const assetId=c.assetSlots?.[0]?.assetId;
-    if(assetId)parts.push(`a:${assetId}`);
+    for(const slot of c.assetSlots??[])parts.push(`${slot.slotId==='source'?'a':slot.slotId}:${slot.assetId}`);
     if(typeof p.text==='string'){const clean=p.text.replace(/\s+/g,' ');parts.push(`"${clean.length>24?clean.slice(0,23)+'…':clean}"`);}
     if(p.visible===false)parts.push('hidden');
     if(c.prototype)parts.push('proto');
@@ -213,15 +213,15 @@ export class NativeAgentTools{
  }
  if(command==='history'){check(input.expected,'E_AGENT_EXPECTED');const r=await this.service.navigate(id,{expected:input.expected,action:input.action});return {status:'SAVED',expected:identity(r)};}
  if(command==='export'||command==='render'||command==='qa'){
-  if(command==='qa'){const output=input.output!==undefined?resolve(input.output):undefined;return bounded(await this.service.runQa(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(output?{outputDir:output}:{}),...(input.motionFilmstrip!==undefined?{motionFilmstrip:input.motionFilmstrip}:{}),...(input.recordVideo!==undefined?{recordVideo:input.recordVideo}:{})}),65536);}
+  if(command==='qa'){const output=input.output!==undefined?resolve(input.output):undefined;return bounded(await this.service.runQa(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(output?{outputDir:output}:{}),...(input.motionFilmstrip!==undefined?{motionFilmstrip:input.motionFilmstrip}:{}),...(input.recordVideo!==undefined?{recordVideo:input.recordVideo}:{}),...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})}),65536);}
   if(command==='export'&&input.targets!==undefined){
    check(input.format===undefined&&input.output===undefined&&input.target===undefined,'E_AGENT_ARGUMENT');
    check(typeof input.outputDir==='string'&&input.outputDir.length>0,'E_AGENT_OUTPUT');
-   return bounded(await this.service.exportBatch(id,{revisionId:current.revisionId,targets:input.targets,outputDir:input.outputDir}),16384);
+   return bounded(await this.service.exportBatch(id,{revisionId:current.revisionId,targets:input.targets,outputDir:input.outputDir,...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})}),16384);
   }
   check(typeof input.output==='string'&&input.output.length>0,'E_AGENT_OUTPUT');const output=resolve(input.output);let html,archiveBytes,artifactHash,sceneId,manifest;
-  if(command==='render'){sceneId=input.sceneId??current.project.base.startScene;check(current.project.scenes.some(scene=>scene.id===sceneId),'E_AGENT_UNKNOWN_SCENE');const render=await this.service.render(id,current.revisionId);html=playableHTML({...current.project,assets:render.assets},await runtimeBundle(),{edit:true,sceneId});const {hash}=await import('./compiler.mjs');artifactHash=hash(html);}else{const artifact=await this.service.export(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft'});html=artifact.html;archiveBytes=artifact.archiveBytes;artifactHash=artifact.manifest.artifactHash;manifest=artifact.manifest;if(artifact.archiveBytes){check(output.toLowerCase().endsWith('.zip'),'E_AGENT_OUTPUT');if((input.target??'') === 'mintegral-appgrowth-zip')check(basename(output)===`${id}.zip`,'E_AGENT_OUTPUT');}}
-  await mkdir(dirname(output),{recursive:true});await writeFile(output,archiveBytes??html);return bounded({status:command==='render'?'RENDER_READY':'EXPORTED',projectId:id,expected:identity(current),output,artifactHash,target:command==='render'?'editor-preview':input.target??'standalone-browser-draft',...(manifest?{bytes:manifest.bytes,packaging:manifest.packaging}:{}),...(sceneId?{sceneId,edit:true}:{})},4096);
+  if(command==='render'){sceneId=input.sceneId??current.project.base.startScene;check(current.project.scenes.some(scene=>scene.id===sceneId),'E_AGENT_UNKNOWN_SCENE');const render=await this.service.render(id,current.revisionId);html=playableHTML({...current.project,assets:render.assets},projectUses3d(current.project)?await runtime3dBundle():await runtimeBundle(),{edit:true,sceneId});const {hash}=await import('./compiler.mjs');artifactHash=hash(html);}else{const artifact=await this.service.export(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})});html=artifact.html;archiveBytes=artifact.archiveBytes;artifactHash=artifact.manifest.artifactHash;manifest=artifact.manifest;if(artifact.archiveBytes){check(output.toLowerCase().endsWith('.zip'),'E_AGENT_OUTPUT');if((input.target??'') === 'mintegral-appgrowth-zip')check(basename(output)===`${id}.zip`,'E_AGENT_OUTPUT');}}
+  await mkdir(dirname(output),{recursive:true});await writeFile(output,archiveBytes??html);return bounded({status:command==='render'?'RENDER_READY':'EXPORTED',projectId:id,expected:identity(current),output,artifactHash,target:command==='render'?'editor-preview':input.target??'standalone-browser-draft',...(manifest?{bytes:manifest.bytes,packaging:manifest.packaging,...(manifest.budgetOptimization?{fitTargetBudget:true}:{})}:{}),...(sceneId?{sceneId,edit:true}:{})},4096);
  }
  throw Error('E_AGENT_COMMAND');
  }

@@ -15,20 +15,18 @@ import {NativeReview} from './review.mjs';
 import {reviewRoutingFlags} from './review-resolver.mjs';
 import {ReviewIntake} from './review-intake.mjs';
 import {targets} from './network-targets.mjs';
-import {readOriginal,readUploadFile} from './assets.mjs';
 import {AssetCatalog} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
-import {prepAssets,resolvePreparedProvenance} from './asset-prep.mjs';
-import {mapWithConcurrency} from './concurrency.mjs';
+import {prepAssets} from './asset-prep.mjs';
 import {closeSharedBrowser,getSharedBrowser} from './browser-pool.mjs';
 import {PACKAGE_ROOT,defaultStoreRoot,resolveWorkspaceRoot} from '../runtime-paths.mjs';
 
 const string={type:'string'},boolean={type:'boolean'},integer={type:'integer'},strings={type:'array',items:string};
 const expected={type:'object',properties:{revisionId:string,contentHash:string},required:['revisionId','contentHash'],additionalProperties:false};
-const assetSchema={type:'object',properties:{id:string,mime:{type:'string',enum:['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh']},data:string,sourceHash:string,rights:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['id','mime','rights'],additionalProperties:false};
+const assetSchema={type:'object',properties:{id:string,mime:{type:'string',enum:['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary','model/gltf+json','model/obj']},data:string,sourceHash:string,useOriginal:boolean,maxTextureSide:integer,preserveGeometry:boolean,targetTriangles:integer,rights:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['id','mime','rights'],additionalProperties:false};
 const sliceGridSchema={type:'object',properties:{cols:integer,rows:integer,margin:integer,spacing:integer,trimCells:boolean,skipEmpty:boolean,maxFrames:integer,outputMode:{type:'string',enum:['frames','strip']}},required:['cols','rows'],additionalProperties:false};
-const prepItemSchema={type:'object',properties:{filePath:string,sourceId:string,outputPrefix:string,rights:string,styleFamily:string,crop:{type:'array',items:integer},trim:boolean,alphaThreshold:integer,paddingPx:integer,resize:{type:'array',items:integer},maxSide:integer,allowDeform:boolean,sliceGrid:sliceGridSchema},additionalProperties:false};
+const prepItemSchema={type:'object',properties:{filePath:string,sourceId:string,outputPrefix:string,rights:string,styleFamily:string,mode:{type:'string',enum:['auto','lossless','none']},maxTextureSide:integer,preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,preserveNodes:strings,targetTriangles:integer,targetBytes:integer,targetHeightMeters:{type:'number'},pivotMode:{type:'string',enum:['preserve','center','bottom-center']},upAxis:{type:'string',enum:['auto','y','z']},crop:{type:'array',items:integer},trim:boolean,alphaThreshold:integer,paddingPx:integer,resize:{type:'array',items:integer},maxSide:integer,allowDeform:boolean,sliceGrid:sliceGridSchema},additionalProperties:false};
 const stageCc0ItemSchema={type:'object',properties:{sourceId:string,assetId:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['sourceId'],additionalProperties:false};
 
 export const tools=[];
@@ -42,12 +40,12 @@ define('edit','Preview and commit native operations against expected revision. S
 define('list_assets','Search verified local and cached CC0 assets with dimensions and style families. Set includeRemote:true to also search allowlisted Kenney/OpenGameArt CC0 packs.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:string,includeRemote:boolean,limit:integer},[],true);
 define('fetch_cc0_pack','Fetch, license-verify, and cache one allowlisted Kenney or OpenGameArt CC0 pack into the active workspace cache.',{sourceUrl:string,packId:string,fileFilter:string},['sourceUrl']);
 define('stage_cc0_assets','Stage up to 32 verified local or cached remote CC0 assets into a project in one atomic revision with server-enforced provenance and single visual style family.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
-define('prep_assets','Faithfully prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
-define('upload_asset','Upload and optimize PNG/JPEG/WAV/MP3 up to 8 MiB, or register a Tora mesh. Supply base64 data, a workspace filePath, or sourceHash from a retained original. Auto is default; lossless/none and preserveResolution are optional.',{id:string,expected,filePath:string,asset:assetSchema},['id','expected','asset']);
+define('prep_assets','Prepare directory-based OBJ/glTF/GLB models with local dependencies, or prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
+define('upload_asset','Upload images, audio and 3D models. Local GLB, OBJ and glTF file paths support 32 MiB. Use prep_assets for multi-file models. Supply base64 data, a workspace filePath, or sourceHash from a retained original. Auto is default; lossless/none and preserveResolution are optional.',{id:string,expected,filePath:string,asset:assetSchema},['id','expected','asset']);
 define('upload_assets','Batch upload and optimize up to 32 PNG/JPEG/WAV/MP3/mesh assets in one atomic revision. Prefer workspace filePath (avoids the 12 MiB MCP frame limit) or supply base64 data / retained sourceHash.',{id:string,expected,items:{type:'array',items:{type:'object',properties:{filePath:string,asset:assetSchema},required:['asset'],additionalProperties:false}}},['id','expected','items']);
 define('render','Write an HTML scene preview to output. Open it in a browser for visual inspection; this tool does not capture screenshots.',{id:string,revisionId:string,sceneId:string,output:string},['id','output']);
-define('qa','Run deterministic static, acoustic, four-viewport layout, primary-interaction, and motion filmstrip QA on a native revision. Pass recordVideo:true for an opt-in WebM clip. A pass is engineering verification, not creative, device, or network acceptance.',{id:string,revisionId:string,output:string,target:{type:'string',enum:[...targets]},motionFilmstrip:boolean,recordVideo:boolean},['id']);
-define('export','Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a batch of targets to outputDir, or an editable project bundle. Network exports must pass Creative QA; project format exports the current working head. Passing QA is not visual, device, or network approval.',{id:string,revisionId:string,output:string,format:{type:'string',enum:['project']},target:{type:'string',enum:[...targets]},targets:{type:'array',items:{type:'string',enum:[...targets]}},outputDir:string},['id']);
+define('qa','Run deterministic static, acoustic, four-viewport layout, primary-interaction, and motion filmstrip QA on a native revision. Pass recordVideo:true for an opt-in WebM clip or fitTargetBudget:true to verify a target-fitted export variant. A pass is engineering verification, not creative, device, or network acceptance.',{id:string,revisionId:string,output:string,target:{type:'string',enum:[...targets]},motionFilmstrip:boolean,recordVideo:boolean,fitTargetBudget:boolean},['id']);
+define('export','Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a batch of targets to outputDir, or an editable project bundle. Set fitTargetBudget:true to opt in to deterministic export-time budget fitting without mutating stored revisions. Network exports must pass Creative QA on the exact delivered artifact; project format exports the current working head. Passing QA is not visual, device, or network approval.',{id:string,revisionId:string,output:string,format:{type:'string',enum:['project']},target:{type:'string',enum:[...targets]},targets:{type:'array',items:{type:'string',enum:[...targets]}},outputDir:string,fitTargetBudget:boolean},['id']);
 define('history','Save, undo or redo against expected revision.',{id:string,expected,action:{type:'string',enum:['save','undo','redo']}},['id','expected','action']);
 define('review_claim','Claim an editor review request and read its authorized fields. Inspect the baseline and follow the selected scope.',{id:string,requestId:string},['id','requestId']);
 define('review_propose','Submit one creative revision against the claimed review request. For a note list, key changes by scoped note ID and then by authorized field ID. For older single-note requests, key changes directly by field ID. Each unique proposalId (UUID) counts as one pass. Wait for creator review before another proposal.',{id:string,requestId:string,proposalId:string,changes:{type:'object'},summary:string},['id','requestId','proposalId','changes','summary']);
@@ -61,6 +59,7 @@ function valid(value,schema){
  if(schema.type==='object'){if(!value||typeof value!=='object'||Array.isArray(value))return false;if(schema.required?.some(k=>!Object.hasOwn(value,k)))return false;if(schema.additionalProperties===false&&Object.keys(value).some(k=>!Object.hasOwn(schema.properties,k)))return false;return Object.entries(schema.properties??{}).every(([k,s])=>!Object.hasOwn(value,k)||valid(value[k],s));}
  if(schema.type==='array')return Array.isArray(value)&&value.every(v=>valid(v,schema.items));
  if(schema.type==='integer')return Number.isInteger(value);
+ if(schema.type==='number')return typeof value==='number'&&Number.isFinite(value);
  return typeof value===schema.type&&(!schema.enum||schema.enum.includes(value));
 }
 
@@ -183,41 +182,18 @@ export function createMcpServer({
   if(name==='tora_intake_build')return intakes.build(args.id,args.concept?{concept:args.concept}:{});
   if(name==='tora_upload_asset'){
    const current=await service.read(args.id);if(current.revisionId!==args.expected.revisionId||current.contentHash!==args.expected.contentHash)throw Error('E_NATIVE_STALE');
-   const asset={...args.asset},sources=[Boolean(args.filePath),Boolean(asset.data),Boolean(asset.sourceHash)];if(sources.filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
-   let provenance;
-   if(args.filePath){
-    const bytes=await readUploadFile(ws,args.filePath);
-    const prepared=await resolvePreparedProvenance(ws,args.filePath,bytes);
-    if(prepared){
-     provenance=prepared.provenance;
-     if(prepared.rights&&!prepared.provenance.includes('"studio-original"'))asset.rights=prepared.rights;
-    }
-    asset.data=bytes.toString('base64');
-   }
-   if(asset.sourceHash){asset.data=(await readOriginal(resolve(store.root,args.id),asset.sourceHash)).toString('base64');delete asset.sourceHash;}
-   const r=await service.upload(args.id,{...args,asset,...(provenance?{provenance}:{})});return {status:'UPLOADED',asset:r.asset,expected:{revisionId:r.revisionId,contentHash:r.contentHash}};
+   const asset={...args.asset};
+   if([args.filePath,asset.data,asset.sourceHash,asset.useOriginal].filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
+   const r=await service.upload(args.id,{expected:args.expected,asset},{workspaceRoot:ws,filePaths:[args.filePath]});
+   return {status:'UPLOADED',asset:r.asset,expected:{revisionId:r.revisionId,contentHash:r.contentHash}};
   }
   if(name==='tora_upload_assets'){
    if(!Array.isArray(args.items)||args.items.length<1||args.items.length>32)throw Error('E_MCP_ARGUMENT');
-   const current=await service.read(args.id);if(current.revisionId!==args.expected.revisionId||current.contentHash!==args.expected.contentHash)throw Error('E_NATIVE_STALE');
    for(const item of args.items){
-    const sources=[Boolean(item.filePath),Boolean(item.asset?.data),Boolean(item.asset?.sourceHash)];
-    if(sources.filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
+    if([item.filePath,item.asset?.data,item.asset?.sourceHash,item.asset?.useOriginal].filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
    }
-   const assets=await mapWithConcurrency(args.items,4,async item=>{
-    const asset={...item.asset};
-    if(item.filePath){
-     const bytes=await readUploadFile(ws,item.filePath);
-     const prepared=await resolvePreparedProvenance(ws,item.filePath,bytes);
-     if(prepared){
-      asset.provenance=prepared.provenance;
-      if(prepared.rights&&!prepared.provenance.includes('"studio-original"'))asset.rights=prepared.rights;
-     }
-     asset.data=bytes.toString('base64');
-    }
-    return asset;
-   });
-   const r=await service.uploadBatch(args.id,{expected:args.expected,assets});
+   const assets=args.items.map(item=>item.asset);
+   const r=await service.uploadBatch(args.id,{expected:args.expected,assets},{workspaceRoot:ws,filePaths:args.items.map(item=>item.filePath)});
    return {status:'UPLOADED',assets:r.assets,expected:{revisionId:r.revisionId,contentHash:r.contentHash}};
   }
   if(name==='tora_export'&&args.format==='project'&&args.revisionId)throw Error('E_MCP_PROJECT_EXPORT_HEAD_ONLY');

@@ -75,11 +75,11 @@ underscores, dots, and hyphens, start with a letter, and contain at most 96 char
 | `POST /api/projects/:id/transactions` | Build and atomically commit the exact previewed transaction |
 | `POST /api/projects/:id/history` | `{expected:{revisionId,contentHash},action:"save"\|"undo"\|"redo"}` |
 | `POST /api/projects/:id/accept` | Explicit `{revisionId,contentHash}` approval; no automatic acceptance |
-| `POST /api/projects/:id/export` | Explicit `{revisionId,target}` for standalone or any of the seven network profiles → HTML and manifest, plus `archiveBase64`/`archiveFilename` for ZIP targets |
+| `POST /api/projects/:id/export` | Explicit `{revisionId,target,fitTargetBudget?}` for standalone or any of the seven network profiles → HTML and manifest (with byte budget ledger and delivered `assetHashes`), plus `archiveBase64`/`archiveFilename` for ZIP targets. Set `fitTargetBudget:true` to opt in to deterministic export-time fitting without mutating stored revisions |
 | `POST /api/review-intakes/:id/submit` | `{}` or `{mode:"auto"\|"byok"\|"mcp"}`. A verified Gemini/OpenAI/Anthropic connection starts an asynchronous BYOK build; otherwise the existing `$0` MCP handoff is queued. |
 | `POST /api/review-intakes/:id/cancel` | `{}` aborts the active BYOK build and preserves its uploads and partial draft. |
 | `POST /api/review-intakes/:id/retry` | `{}` resumes a failed/cancelled BYOK build without re-uploading assets. |
-| `POST /api/projects/:id/assets` | `{expected,asset:{id,mime,data,rights,optimize?,preserveResolution?}}`; raw base64 up to 8 MiB, non-destructive optimization, real delivery decode validation, then one revision. A retained `sourceHash` may replace `data` when re-optimizing an existing asset |
+| `POST /api/projects/:id/assets` | `{expected,asset:{id,mime,data,rights,optimize?,preserveResolution?,maxTextureSide?,preserveGeometry?,useOriginal?}}`; raw base64 up to 8 MiB (local MCP `filePath` supports up to 32 MiB for `.glb`/`.gltf`/`.obj`), non-destructive optimization, per-revision lineage tracking, real delivery decode validation, then one revision. `useOriginal:true` or a retained `sourceHash` may replace `data` when re-optimizing an existing asset |
 | `GET /api/projects/:id/assets/:assetId` | Asset hash, MIME, byte count, rights declaration, and provenance |
 | `GET /api/projects/:id/render?revision=ID` | Verified, lowered asset bytes and artifact identity for editor rendering |
 

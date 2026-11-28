@@ -6,6 +6,7 @@ import {canonical,projectContent} from '../../../packages/creative-project/src/c
 import {createHash} from 'node:crypto';
 import {validateDocument} from './document.mjs';
 import {acceptsTargetBytes,assertNetworkTarget} from './network-targets.mjs';
+import {exportBudget} from './export-budget.mjs';
 import {createZip} from './zip.mjs';
 import {IS_SOURCE_CHECKOUT} from '../runtime-paths.mjs';
 export const hash=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
@@ -40,7 +41,7 @@ export async function reviewRuntimeBundle(){
  return reviewBundle??=(IS_SOURCE_CHECKOUT?await compileLiveRuntime({include3d:true,includeReview:true}):await readVerifiedTrustedBundle('review-runtime'));
 }
 export const projectUses3d=project=>Boolean(project?.components?.some(c=>c.contract==='native.stage3d.v1'));
-export async function compileNative(project,{assets=project.assets,target='standalone-browser-draft'}={}){
+export async function compileNative(project,{assets=project.assets,target='standalone-browser-draft',optimizationReport,headroom=1,sourceContentHash}={}){
  validateDocument(project);const networkTarget=assertNetworkTarget(target);if(networkTarget.requiresStoreUrl&&!project.base.storeUrl)throw Error('E_NATIVE_STORE');const is3d=projectUses3d(project),trustedName=is3d?'native-3d':'native';
  let runtime;
  if(IS_SOURCE_CHECKOUT){
@@ -56,6 +57,11 @@ export async function compileNative(project,{assets=project.assets,target='stand
   const id=project.projectId,entries=target==='mintegral-appgrowth-zip'?[{name:`${id}/${id}.html`,bytes:htmlBytes}]:[{name:'index.html',bytes:htmlBytes},...(target==='tiktok-ads-playable'?[{name:'config.json',bytes:Buffer.from('{"Playable_orientation":0}')}]:[])];
   archiveBytes=createZip(entries);archiveFilename=target==='mintegral-appgrowth-zip'?`${id}.zip`:`${id}-${networkTarget.filenameSuffix}.zip`;
  }
- const payload=archiveBytes??htmlBytes;if(!acceptsTargetBytes(networkTarget,payload.length))throw Error('E_UPLOAD_SIZE');
- const artifactHash=hash(payload);return {html,...(archiveBytes?{archiveBytes,archiveBase64:archiveBytes.toString('base64'),archiveFilename}:{}),manifest:{format:'tora-native-artifact-1',sourceRevision:project.revisionId,sourceContentHash:hash('tora-v2-hash/1\ndocument-content\n'+canonical(projectContent(project))),runtimeVersion:'1.0.0',runtimeHash:hash(runtime),artifactHash,assetHashes:project.assets.map(a=>a.hash),target,accepted:false,bytes:payload.length,packaging:networkTarget.packaging,...(archiveBytes?{archiveHash:artifactHash,archiveFilename,htmlBytes:htmlBytes.length}:{}),checks:['native-document-validation',...(target==='standalone-browser-draft'?[]:['trusted-runtime','inline-assets',...(archiveBytes?['deterministic-zip']:[])])],status:target==='standalone-browser-draft'?'DRAFT':'ASSEMBLED_UNVERIFIED',networkAcceptance:false}};
+ const payload=archiveBytes??htmlBytes,budget=exportBudget(project,assets,runtime,networkTarget,htmlBytes.length,payload.length);
+ if(!acceptsTargetBytes(networkTarget,payload.length)||(networkTarget.maxBytes!==null&&payload.length>Math.floor(networkTarget.maxBytes*headroom))){
+  const error=Error('E_UPLOAD_SIZE');
+  error.detail={budget,target,canFitTargetBudget:budget.perAsset.some(row=>row.unused||row.mime==='model/gltf-binary'||row.mime.startsWith('image/'))};
+  throw error;
+ }
+ const artifactHash=hash(payload);return {html,...(archiveBytes?{archiveBytes,archiveBase64:archiveBytes.toString('base64'),archiveFilename}:{}),manifest:{format:'tora-native-artifact-1',sourceRevision:project.revisionId,sourceContentHash:sourceContentHash??hash('tora-v2-hash/1\ndocument-content\n'+canonical(projectContent(project))),runtimeVersion:'1.0.0',runtimeHash:hash(runtime),artifactHash,assetHashes:assets.map(a=>a.hash),budget,...(optimizationReport?{budgetOptimization:optimizationReport}:{}),target,accepted:false,bytes:payload.length,packaging:networkTarget.packaging,...(archiveBytes?{archiveHash:artifactHash,archiveFilename,htmlBytes:htmlBytes.length}:{}),checks:['native-document-validation',...(target==='standalone-browser-draft'?[]:['trusted-runtime','inline-assets',...(archiveBytes?['deterministic-zip']:[])])],status:target==='standalone-browser-draft'?'DRAFT':'ASSEMBLED_UNVERIFIED',networkAcceptance:false}};
 }

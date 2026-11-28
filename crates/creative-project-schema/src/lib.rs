@@ -385,6 +385,18 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
     let variables = map("variables");
     let behaviors = map("gameplay");
     let event_defs = map("events");
+    let valid_slot = |component: &Value, slot: &str, asset: &Value| {
+        let mime = s(asset, "mime");
+        if s(component, "contract") != "native.mesh3d.v1" {
+            return slot == "source" && mime.starts_with("image/");
+        }
+        match slot {
+            "source" => mime == "model/gltf-binary"
+                || (mime == "model/tora-mesh" && s(&component["parameters"], "primitive") != "model"),
+            "texture" | "normalMap" | "emissiveMap" => mime.starts_with("image/"),
+            _ => false,
+        }
+    };
     let assets = map("assets");
     require(
         scenes.contains_key(s(&v["base"], "startScene")),
@@ -416,23 +428,30 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             )?;
             edges.insert(s(c, "id").to_owned(), vec![id.to_owned()]);
         }
+        let mut slots = BTreeSet::new();
+        let contract = s(c, "contract");
         for slot in arr(c, "assetSlots") {
-            require(
-                assets.contains_key(s(slot, "assetId")),
-                "E_NATIVE_REFERENCE",
-            )?;
+            let slot_id = s(slot, "slotId");
+            let asset = assets.get(s(slot, "assetId"))
+                .ok_or_else(|| fail("E_NATIVE_REFERENCE", "asset slot"))?;
+            require(slots.insert(slot_id), "E_NATIVE_ASSET")?;
+            if matches!(contract, "native.mesh3d.v1" | "native.stage3d.v1" | "native.image.v1" | "native.sprite.v1" | "native.walk-sprite.v1") {
+                require(valid_slot(c, slot_id, asset), "E_NATIVE_ASSET_MIME")?;
+            }
+        }
+        if contract == "native.mesh3d.v1" && matches!(s(&c["parameters"], "primitive"), "mesh" | "model") {
+            require(slots.contains("source"), "E_NATIVE_ASSET")?;
         }
         if s(c, "contract") == "native.text.v1" {
             let text = s(&c["parameters"], "text");
             for part in text.split("{{").skip(1) {
-                if let Some((id, _)) = part.split_once("}}") {
-                    if !id.is_empty()
-                        && id.chars().all(|c| {
-                            c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c)
-                        })
-                    {
-                        require(variables.contains_key(id), "E_NATIVE_REFERENCE")?;
-                    }
+                if let Some((id, _)) = part.split_once("}}")
+                    && !id.is_empty()
+                    && id.chars().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c)
+                    })
+                {
+                    require(variables.contains_key(id), "E_NATIVE_REFERENCE")?;
                 }
             }
         }
@@ -648,7 +667,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 }
             }
         }
-        if s(b, "kind") == "steer-3d" {
+        if ["steer-3d", "animate-3d"].contains(&s(b, "kind")) {
             require(
                 s(objects[s(b, "componentId")], "contract") == "native.mesh3d.v1",
                 "E_NATIVE_PHYSICS",
@@ -949,31 +968,25 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     }
                     if s(a, "key") == "text" {
                         for part in s(a, "value").split("{{").skip(1) {
-                            if let Some((id, _)) = part.split_once("}}") {
-                                if !id.is_empty()
-                                    && id.chars().all(|c| {
-                                        c.is_ascii_lowercase()
-                                            || c.is_ascii_digit()
-                                            || "_.-".contains(c)
-                                    })
-                                {
-                                    require(variables.contains_key(id), "E_NATIVE_REFERENCE")?;
-                                }
+                            if let Some((id, _)) = part.split_once("}}")
+                                && !id.is_empty()
+                                && id.chars().all(|c| {
+                                    c.is_ascii_lowercase()
+                                        || c.is_ascii_digit()
+                                        || "_.-".contains(c)
+                                })
+                            {
+                                require(variables.contains_key(id), "E_NATIVE_REFERENCE")?;
                             }
                         }
                     }
                 }
                 if kind == "setAsset" {
                     require(
-                        [
-                            "native.image.v1",
-                            "native.sprite.v1",
-                            "native.walk-sprite.v1",
-                        ]
-                        .contains(&s(component, "contract"))
-                            && assets
-                                .get(s(a, "assetId"))
-                                .is_some_and(|asset| s(asset, "mime").starts_with("image/")),
+                        matches!(s(component, "contract"), "native.image.v1" | "native.sprite.v1" | "native.walk-sprite.v1" | "native.mesh3d.v1")
+                        && assets.get(s(a, "assetId")).is_some_and(|asset| {
+                            valid_slot(component, a["slotId"].as_str().unwrap_or("source"), asset)
+                        }),
                         "E_NATIVE_ASSET",
                     )?;
                 }
@@ -1040,6 +1053,14 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                         o["prototype"] == true && s(o, "contract") == "native.mesh3d.v1"
                     }),
                     "E_NATIVE_PROTOTYPE",
+                )?;
+            }
+            if kind == "playModelAnimation" {
+                require(
+                    objects
+                        .get(s(a, "componentId"))
+                        .is_some_and(|o| s(o, "contract") == "native.mesh3d.v1"),
+                    "E_NATIVE_ACTION",
                 )?;
             }
             if kind == "random" {

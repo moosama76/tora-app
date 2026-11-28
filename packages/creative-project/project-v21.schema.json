@@ -1508,6 +1508,33 @@
                     "minimum": 0,
                     "maximum": 1
                   },
+                  "shadowsEnabled": {
+                    "type": "boolean"
+                  },
+                  "shadowMapSize": {
+                    "enum": [
+                      "256",
+                      "512",
+                      "1024"
+                    ]
+                  },
+                  "toneMapping": {
+                    "enum": [
+                      "none",
+                      "neutral",
+                      "aces"
+                    ]
+                  },
+                  "envIntensity": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "renderMaxDim": {
+                    "type": "integer",
+                    "minimum": 320,
+                    "maximum": 1024
+                  },
                   "skyColor": {
                     "type": "string",
                     "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
@@ -1743,9 +1770,58 @@
                     "minimum": 0,
                     "maximum": 1
                   },
+                  "subNode": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "materialMode": {
+                    "enum": [
+                      "asset",
+                      "lambert",
+                      "standard",
+                      "unlit"
+                    ]
+                  },
+                  "overrideMaterialName": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "tintColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "roughnessScale": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "metalnessScale": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "castShadow": {
+                    "type": "boolean"
+                  },
+                  "receiveShadow": {
+                    "type": "boolean"
+                  },
+                  "normalizeSize": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "pivotMode": {
+                    "enum": [
+                      "origin",
+                      "center",
+                      "bottom-center"
+                    ]
+                  },
                   "primitive": {
                     "enum": [
                       "group",
+                      "model",
                       "mesh",
                       "box",
                       "sphere",
@@ -1891,7 +1967,12 @@
                   "additionalProperties": false,
                   "properties": {
                     "slotId": {
-                      "const": "source"
+                      "enum": [
+                        "source",
+                        "texture",
+                        "normalMap",
+                        "emissiveMap"
+                      ]
                     },
                     "assetId": {
                       "type": "string",
@@ -1903,7 +1984,7 @@
                     "assetId"
                   ]
                 },
-                "maxItems": 1
+                "maxItems": 4
               },
               "prototype": {
                 "type": "boolean"
@@ -4252,6 +4333,9 @@
                     "type": "number",
                     "minimum": 0.05,
                     "maximum": 2
+                  },
+                  "fitColliderFromModel": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -4268,6 +4352,69 @@
                   "ramp",
                   "restSpeed",
                   "restDelaySeconds"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "animate-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clipName": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "loop": {
+                    "enum": [
+                      "repeat",
+                      "once",
+                      "pingpong"
+                    ]
+                  },
+                  "speed": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4
+                  },
+                  "autoplay": {
+                    "type": "boolean"
+                  },
+                  "fadeSeconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "startTime": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60
+                  }
+                },
+                "required": [
+                  "loop",
+                  "speed",
+                  "autoplay"
                 ]
               }
             },
@@ -5455,6 +5602,32 @@
                 "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
               },
               "kind": {
+                "const": "modelAnimationEnd"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "clipName": {
+                "type": "string",
+                "maxLength": 96
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
                 "const": "sceneEnter"
               },
               "sceneId": {
@@ -5615,6 +5788,14 @@
                     "assetId": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "slotId": {
+                      "enum": [
+                        "source",
+                        "texture",
+                        "normalMap",
+                        "emissiveMap"
+                      ]
                     }
                   },
                   "required": [
@@ -6566,6 +6747,20 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
                     },
+                    "fromComponentId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "fromTeam": {
+                      "enum": [
+                        "any",
+                        "neutral",
+                        "player",
+                        "enemy",
+                        "hazard",
+                        "pickup"
+                      ]
+                    },
                     "x": {
                       "type": "number",
                       "minimum": -500,
@@ -6580,6 +6775,21 @@
                       "type": "number",
                       "minimum": -500,
                       "maximum": 500
+                    },
+                    "offsetX": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
+                    },
+                    "offsetY": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
+                    },
+                    "offsetZ": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
                     },
                     "jitterX": {
                       "type": "number",
@@ -6599,10 +6809,49 @@
                   },
                   "required": [
                     "kind",
-                    "prototypeId",
-                    "x",
-                    "y",
-                    "z"
+                    "prototypeId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "playModelAnimation"
+                    },
+                    "componentId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "clipName": {
+                      "type": "string",
+                      "maxLength": 96
+                    },
+                    "loop": {
+                      "enum": [
+                        "repeat",
+                        "once",
+                        "pingpong"
+                      ]
+                    },
+                    "speed": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "fadeSeconds": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 2
+                    },
+                    "restart": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "componentId",
+                    "clipName"
                   ]
                 },
                 {
@@ -6707,7 +6956,8 @@
               "image/jpeg",
               "audio/wav",
               "audio/mpeg",
-              "model/tora-mesh"
+              "model/tora-mesh",
+              "model/gltf-binary"
             ]
           },
           "bytes": {

@@ -103,8 +103,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
- const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),fpsStates=new Map();let aiming3d,activeLook,stage3dMgr;
- if(project.components.some(c=>c.contract==='native.stage3d.v1'))stage3dMgr=createStage3dManager(project,assets,()=>{if(!destroyed)Promise.resolve().then(()=>{if(!destroyed)render();});});
+ const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),fpsStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,stage3dMgr;
+ if(project.components.some(c=>c.contract==='native.stage3d.v1'))stage3dMgr=createStage3dManager(project,assets,()=>{if(!destroyed)Promise.resolve().then(()=>{if(!destroyed)render();});},overrides);
  /* 3d:end */
  const object=id=>runtimeNodes.get(id)??byId.get(id),behaviorOn=(kind,id)=>project.gameplay.find(b=>b.kind===kind&&b.componentId===id);
  const stopAudio=()=>{audioEpoch++;loopingAudio.clear();pendingLoopAudio.clear();audioCooldowns.clear();audioPitchCounts.clear();for(const source of audioSources)try{source.stop();}catch{/* A completed voice may already be stopped. */}audioSources.clear();audioVoices.clear();};
@@ -119,7 +119,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const finishPointer=e=>{if(pendingStore?.pointerId===e.pointerId)pendingStore=undefined;for(const press of pressStates.values())if(press.pointerId===e.pointerId&&press.held){press.held=false;press.releasedAt=time;}const owned=cancelDrag(e.pointerId);if(pressPointerId===e.pointerId){pressed=undefined;pressPointerId=undefined;return true;}return owned;};
  const despawn=id=>{if(!id)return;if(drag&&runtimeNodes.get(drag.targetId)?.instanceId===id)cancelDrag(undefined,false);if(aiming&&runtimeNodes.get(aiming.targetId)?.instanceId===id)cancelAim();const removed=[];dropOccupancy.release(id);gestureTweens.cancel(id);maskStates.delete(id);pathFollowers.delete(id);instanceEngine.remove(id);instances=instances.filter(i=>i.id!==id);for(const [key,c]of runtimeNodes)if(c.instanceId===id){removed.push(key);dropOccupancy.release(key);gestureTweens.cancel(key);runtimeNodes.delete(key);overrides.delete(key);spriteMotion.delete(key);physicsBodies.delete(key);oscillations.delete(key);meterStates.delete(key);for(const network of pathNetworks.values())network.removeAgent(key);for(const timerKey of timers.keys())if(timerKey.endsWith(':'+key))timers.delete(timerKey);}animations=animations.filter(a=>!removed.includes(a.targetId));};
  const prototypeOwner=c=>{while(c){if(c.prototype)return c.id;c=object(c.parentId);}return undefined;};
- const state=()=>({viewport:viewport(),components:Object.fromEntries([...overrides].map(([id,value])=>[id,{...value,parameters:{...value.parameters}}])),mode:edit?'edit':'play',scene,variables:{...variables},time,instances:instances.map(i=>({id:i.id,prototypeId:i.prototypeId,x:i.transform[4],y:i.transform[5],...instanceEngine.snapshot(i.id)})),particles:particles.length,animations:animations.length,contacts:contacts.size,spriteFrames:Object.fromEntries([...spriteMotion].map(([key,value])=>[key,value.frame??0])),input:{dragging:Boolean(drag),pointerId:drag?.pointerId??gestureInput?.pointerId??null,pressed:pressed??null,holding:Boolean(gestureInput?.holds.length),occupancy:dropOccupancy.snapshot(),joysticks:Object.fromEntries([...joysticks].map(([id,j])=>[id,{active:j.pointerId!==null,x:j.nx,y:j.ny,magnitude:j.magnitude,angle:j.angle}]))},feedback:{presses:pressStates.size,floatingTexts:floatingTexts.length,flashes:screenFlashes.length,shaking:Boolean(shake),tutorialHands:activeTutorialHands},match:{boards:Object.fromEntries([...matchBoards].map(([id,board])=>[id,board.snapshot()])),selected:matchSelected??null,cells:[...matchCells].map(([id,cell])=>({id,...cell}))},physics:physicsSnapshot(),/* 3d:start */physics3d:physics3dSnapshot(),/* 3d:end */paths:Object.fromEntries([...pathNetworks].map(([id,network])=>[id,network.snapshot()])),canvas:{masks:Object.fromEntries([...maskStates].map(([id,mask])=>[id,{progress:mask.progress}])),strokes:Object.fromEntries([...strokeStates].map(([id,store])=>[id,store.strokes.length])),walls:strokeWallBodies.length,joints:activeJoints.filter(joint=>!joint.broken).length},audio:{state:audio?.state??'locked',voices:audioSources.size,blocked:blockedAudio},network:{target:network,ready:networkReady,visible:networkVisible,started,closed,hostVolume},diagnostics:[...diagnostics]});
+ const state=()=>({viewport:viewport(),components:Object.fromEntries([...overrides].map(([id,value])=>[id,{...value,parameters:{...value.parameters}}])),mode:edit?'edit':'play',scene,variables:{...variables},time,instances:instances.map(i=>({id:i.id,prototypeId:i.prototypeId,x:i.transform[4],y:i.transform[5],...instanceEngine.snapshot(i.id)})),particles:particles.length,animations:animations.length,contacts:contacts.size,spriteFrames:Object.fromEntries([...spriteMotion].map(([key,value])=>[key,value.frame??0])),input:{dragging:Boolean(drag),pointerId:drag?.pointerId??gestureInput?.pointerId??null,pressed:pressed??null,holding:Boolean(gestureInput?.holds.length),occupancy:dropOccupancy.snapshot(),joysticks:Object.fromEntries([...joysticks].map(([id,j])=>[id,{active:j.pointerId!==null,x:j.nx,y:j.ny,magnitude:j.magnitude,angle:j.angle}]))},feedback:{presses:pressStates.size,floatingTexts:floatingTexts.length,flashes:screenFlashes.length,shaking:Boolean(shake),tutorialHands:activeTutorialHands},match:{boards:Object.fromEntries([...matchBoards].map(([id,board])=>[id,board.snapshot()])),selected:matchSelected??null,cells:[...matchCells].map(([id,cell])=>({id,...cell}))},physics:physicsSnapshot(),/* 3d:start */physics3d:physics3dSnapshot(),model3d:stage3dMgr?.modelStatus(),/* 3d:end */paths:Object.fromEntries([...pathNetworks].map(([id,network])=>[id,network.snapshot()])),canvas:{masks:Object.fromEntries([...maskStates].map(([id,mask])=>[id,{progress:mask.progress}])),strokes:Object.fromEntries([...strokeStates].map(([id,store])=>[id,store.strokes.length])),walls:strokeWallBodies.length,joints:activeJoints.filter(joint=>!joint.broken).length},audio:{state:audio?.state??'locked',voices:audioSources.size,blocked:blockedAudio},network:{target:network,ready:networkReady,visible:networkVisible,started,closed,hostVolume},diagnostics:[...diagnostics]});
  const running=()=>!edit&&!paused&&!document.hidden&&networkReady&&networkVisible&&started&&!closed;
  const cancelInput=()=>{pendingStore=undefined;cancelAim();/* 3d:start */cancelAim3d();cancelLook3d();/* 3d:end */cancelJoysticks();cancelDrag();gestureInput=undefined;hoverDrop=undefined;continuousInput=undefined;for(const store of strokeStates.values())store.cancel();gestureTweens.clear();matchGesture=undefined;for(const board of matchBoards.values())board.cancelSelection();if(matchBoards.size)matchSelected=undefined;pressed=undefined;pressPointerId=undefined;pressStates.clear();};
  const diagnose=message=>{halted=true;diagnostics.push(message);diagnostics=diagnostics.slice(-16);queue=[];};
@@ -369,7 +369,17 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  function body3dState(c,behavior){
   let body=bodies3d.get(c.id);if(body)return body;
   const p=props(c),stageComp=findStage3dOf(c);
-  body={id:c.id,sourceId:behavior.componentId,stageId:stageComp?.id,x:p.x??0,y:p.y??0,z:p.z??0,vx:0,vy:0,vz:0,spin:0,atRest:true,captured:false,captureElapsed:0,airborne:false,restElapsed:0,movingTime:0,lastSafe:{x:p.x??0,y:p.y??0,z:p.z??0},...behavior.parameters};
+  const fitted={};
+  if(behavior.parameters.fitColliderFromModel&&stageComp&&stage3dMgr){
+   stage3dMgr.getStage(stageComp);
+   const mb=stage3dMgr.modelBoundsFor(c.id);
+   if(mb){
+    const hx=Math.max(.02,mb.width*Math.abs(p.sx??1)*.5);
+    const hz=Math.max(.02,mb.depth*Math.abs(p.sz??1)*.5);
+    fitted.hx=hx;fitted.hz=hz;fitted.radius=Math.max(.02,Math.max(hx,hz));
+   }
+  }
+  body={id:c.id,sourceId:behavior.componentId,stageId:stageComp?.id,x:p.x??0,y:p.y??0,z:p.z??0,vx:0,vy:0,vz:0,spin:0,atRest:true,captured:false,captureElapsed:0,airborne:false,restElapsed:0,movingTime:0,lastSafe:{x:p.x??0,y:p.y??0,z:p.z??0},...behavior.parameters,...fitted};
   bodies3d.set(c.id,body);return body;
  }
  function collect3d(){
@@ -405,6 +415,9 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }});
   for(const body of bodies)if(body.captured)body.captureElapsed=(body.captureElapsed??0)+dt;
   tickFps3d(dt,walls);
+  stage3dMgr.stepAnimations(dt,(compId,sourceId,clipName)=>{
+   emit({kind:'modelAnimationEnd',componentId:sourceId,...(compId!==sourceId?{selfInstanceId:compId,instanceId:compId}:{}),clipName});
+  });
  }
  function ensureFpsState(behavior){
   let st=fpsStates.get(behavior.componentId);
@@ -459,19 +472,59 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    for(const c of targetsFor(source)){
     if(!visible(c))continue;
     const stageComp=findStage3dOf(c),fps=stageComp?fpsStates.get(stageComp.id):undefined;if(!fps)continue;
-    const mp=props(c),cx=mp.x??0,cz=mp.z??0,dx=fps.x-cx,dz=fps.z-cz,dist=Math.hypot(dx,dz),stop=p.stopDistance??2.5;
-    let nx=cx,nz=cz;
-    if(p.mode==='chase-camera'&&dist>stop&&dist>1e-4){const step=Math.min(dist-stop,p.speed*dt);nx+=dx/dist*step;nz+=dz/dist*step;}
+    const mp=props(c),cx=mp.x??0,cy=mp.y??0,cz=mp.z??0,dx=fps.x-cx,dz=fps.z-cz,dist=Math.hypot(dx,dz),stop=p.stopDistance??2.5;
+    let nx=cx,ny=cy,nz=cz;
+    const homingBolt=p.mode==='chase-camera'&&stop<=.5;
+    if(p.mode==='chase-camera'&&dist>stop&&dist>1e-4){const step=Math.min(dist-stop,p.speed*dt);nx+=dx/dist*step;nz+=dz/dist*step;if(homingBolt)ny+=(fps.y-.14-cy)*(step/dist);}
     else if(p.mode==='strafe-camera'&&dist>1e-4){const tx=-dz/dist,tz=dx/dist;nx+=tx*p.speed*dt;nz+=tz*p.speed*dt;}
     else if(p.mode==='patrol'){nx+=Math.cos(time*1.5)*p.speed*dt;}
-    const stageWalls=walls.filter(w=>w.stageId===stageComp.id&&w.id!==c.id);
-    const resolved=resolveWallSlide3d(nx,nz,.45,stageWalls,p.boundsX??12,p.boundsZ??12);
+    const stageWalls=homingBolt?[]:walls.filter(w=>w.stageId===stageComp.id&&w.id!==c.id);
+    const resolved=homingBolt?{x:nx,z:nz}:resolveWallSlide3d(nx,nz,.45,stageWalls,p.boundsX??12,p.boundsZ??12);
     const o=overrides.get(c.id)??{transform:[...c.transform],parameters:{}};
-    o.parameters.x=resolved.x;o.parameters.z=resolved.z;
+    o.parameters.x=resolved.x;if(homingBolt)o.parameters.y=ny;o.parameters.z=resolved.z;
     if(p.faceCamera!==false)o.parameters.ry=Math.atan2(fps.x-resolved.x,fps.z-resolved.z);
     overrides.set(c.id,o);
    }
   }
+ }
+ function worldPose3d(c){
+  const chain=[];for(let cur=c;cur&&cur.contract==='native.mesh3d.v1';cur=object(cur.parentId))chain.push(cur);
+  let x=0,y=0,z=0,ry=0;
+  for(let i=chain.length-1;i>=0;i--){
+   const n=chain[i],b=bodies3d.get(n.id),mp=props(n);
+   const lx=b?b.x:(mp.x??0),ly=b?(b.y??mp.y??0):(mp.y??0),lz=b?b.z:(mp.z??0);
+   const co=Math.cos(ry),si=Math.sin(ry);
+   x+=lx*co+lz*si;y+=ly;z+=-lx*si+lz*co;ry+=mp.ry??0;
+  }
+  return {x,y,z,ry};
+ }
+ let emitter3dCursor=0;
+ function spawnAction3d(a){
+  const count=Math.max(1,Math.min(16,Math.floor(a.count??1)));
+  if(a.fromComponentId!==undefined||a.fromTeam!==undefined){
+   let emitters=[];
+   if(a.fromComponentId!==undefined){
+    const src=byId.get(a.fromComponentId);
+    if(src&&src.sceneId===scene)emitters=targetsFor(src).filter(n=>visible(n)&&(instanceState(n)?.hp??1)>0);
+   }else{
+    const seen=new Set();
+    for(const n of [...project.components,...instances]){
+     if(n.contract!=='native.mesh3d.v1'||n.sceneId!==scene||n.prototype||seen.has(n.id)||!visible(n))continue;
+     const st=instanceState(n);
+     if(st&&st.hp>0&&(a.fromTeam==='any'||st.team===a.fromTeam)){seen.add(n.id);emitters.push(n);}
+    }
+   }
+   if(!emitters.length)return;
+   const ox=a.offsetX??0,oy=a.offsetY??0,oz=a.offsetZ??0;
+   for(let i=0;i<count;i++){
+    const em=emitters[(emitter3dCursor++)%emitters.length],pose=worldPose3d(em);
+    const co=Math.cos(pose.ry),si=Math.sin(pose.ry);
+    const jx=a.jitterX?(instanceEngine.rng.next()*2-1)*a.jitterX:0,jz=a.jitterZ?(instanceEngine.rng.next()*2-1)*a.jitterZ:0;
+    spawnPrototype3d(a.prototypeId,pose.x+ox*co+oz*si+jx,pose.y+oy,pose.z-ox*si+oz*co+jz);
+   }
+   return;
+  }
+  for(let index=0;index<count;index++){const jx=a.jitterX?(instanceEngine.rng.next()*2-1)*a.jitterX:0,jz=a.jitterZ?(instanceEngine.rng.next()*2-1)*a.jitterZ:0;spawnPrototype3d(a.prototypeId,a.x+jx,a.y,a.z+jz);}
  }
  function spawnPrototype3d(prototypeId,x,y,z){
   if(instances.length>=128){diagnose('Instance budget exhausted');return;}
@@ -484,12 +537,19 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  function performRaycast3d(a){
   if(!stage3dMgr)return;
   const stageComp=byId.get(a.stageId);if(!stageComp||stageComp.sceneId!==scene)return;
+  stage3dMgr.triggerRecoil?.(stageComp.id);
   const p=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
-  const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
+  const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
+  const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:p.width*sx,worldHeight:useBleed?prev.lastHeight:p.height*sy,designHeight:useBleed?prev.lastDesignH:p.height*sy});
   let ndcX=0,ndcY=0;
   if(a.mode==='pointer'){
-   const local=point(inverseMatrix(m),lastPointer.x,lastPointer.y);
-   ndcX=local.x/Math.max(1,p.width)*2-1;ndcY=1-local.y/Math.max(1,p.height)*2;
+   if(useBleed){
+    ndcX=(lastPointer.x-prev.lastX)/Math.max(1,prev.lastWidth)*2-1;
+    ndcY=1-(lastPointer.y-prev.lastY)/Math.max(1,prev.lastHeight)*2;
+   }else{
+    const local=point(inverseMatrix(m),lastPointer.x,lastPointer.y);
+    ndcX=local.x/Math.max(1,p.width)*2-1;ndcY=1-local.y/Math.max(1,p.height)*2;
+   }
   }
   const occluders=new Set(project.gameplay.filter(b=>b.kind==='physics-3d'&&b.parameters.mode!=='dynamic').map(b=>b.componentId));
   const team=a.targetTeam??'any';
@@ -509,14 +569,20 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const entry=stage3dMgr.getStage(stageComp);if(!entry||!entry.lastWidth||!entry.lastHeight)return null;
   const body=bodies3d.get(c.id),p=props(c);
   const local=entry.project({x:body?body.x:(p.x??0),y:body?body.y:(p.y??0),z:body?body.z:(p.z??0)},entry.lastWidth,entry.lastHeight);
-  return point(world(stageComp),local.x,local.y);
+  return entry.isFullBleed?{x:entry.lastX+local.x,y:entry.lastY+local.y}:point(world(stageComp),local.x,local.y);
  }
  function aim3dVelocity(){
   if(!aiming3d||!stage3dMgr)return {vx:0,vz:0,power:0,pull:0};
   const stageComp=byId.get(aiming3d.stageId),entry=stage3dMgr.getStage(stageComp),body=bodies3d.get(aiming3d.targetId),bp=aiming3d.behavior.parameters;
   if(!entry||!body||!entry.lastWidth||!entry.lastHeight)return {vx:0,vz:0,power:0,pull:0};
-  const inv=inverseMatrix(world(stageComp));
-  const sLocal=point(inv,aiming3d.start.x,aiming3d.start.y),cLocal=point(inv,aiming3d.current.x,aiming3d.current.y);
+  let sLocal,cLocal;
+  if(entry.isFullBleed){
+   sLocal={x:aiming3d.start.x-entry.lastX,y:aiming3d.start.y-entry.lastY};
+   cLocal={x:aiming3d.current.x-entry.lastX,y:aiming3d.current.y-entry.lastY};
+  }else{
+   const inv=inverseMatrix(world(stageComp));
+   sLocal=point(inv,aiming3d.start.x,aiming3d.start.y);cLocal=point(inv,aiming3d.current.x,aiming3d.current.y);
+  }
   const pull=Math.hypot(aiming3d.current.x-aiming3d.start.x,aiming3d.current.y-aiming3d.start.y);
   const a=entry.unproject(sLocal.x,sLocal.y,entry.lastWidth,entry.lastHeight,body.y);
   const b=entry.unproject(cLocal.x,cLocal.y,entry.lastWidth,entry.lastHeight,body.y);
@@ -547,7 +613,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   };
  }
  /* 3d:end */
- function reset(){lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
+ function reset(){lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
  function flushPendingMusic(){
   if(!audio||audio.state!=='running'||!pendingLoopAudio.size)return;
   const queued=[...pendingLoopAudio.values()];
@@ -676,13 +742,20 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const root=cloneNode(proto,undefined);root.transform[4]=x;root.transform[5]=y;if(path){root.pathStartNode=path.startNode;root.pathTargetNode=path.targetNode;root.parentId=project.gameplay.find(b=>b.id===path.networkBehaviorId)?.componentId;}instances.push(root);initializeInstanceState(root);initializeDropOccupancy(root);if(path)syncPaths(0,false);return root;
  }
  function action(a,event,bindingCondition){if(++frameActions>1024){diagnose('Action budget exhausted');return;}if(a.kind==='add'||a.kind==='set'){const old=variables[a.variableId],value=a.kind==='add'?old+a.value:a.value;if(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>1e12)){diagnose('Variable range exceeded');return;}variables[a.variableId]=value;if(old!==value)emit({kind:'variableChange',variableId:a.variableId,instanceId:event.instanceId});}
+ /* 3d:start */
+ else if(a.kind==='setAsset'&&object(a.componentId)?.contract==='native.mesh3d.v1'){
+  const c=object(a.componentId),o=overrides.get(c.id)??{transform:[...c.transform],parameters:{}};
+  (o.slots??={})[a.slotId??'source']=a.assetId;overrides.set(c.id,o);
+ }
+ /* 3d:end */
  else if(a.kind==='setComponent'||a.kind==='setAsset'){const c=object(a.componentId);if(!c)return;const o=overrides.get(c.id)??{transform:[...c.transform],parameters:{}};if(a.kind==='setComponent')o.parameters[a.key]=a.valueVariableId?variables[a.valueVariableId]:a.value;else o.assetId=a.assetId;overrides.set(c.id,o);if(a.kind==='setComponent'&&a.key==='visible'&&a.value===false){dropOccupancy.release(c.id);gestureTweens.cancel(c.id);}}
  else if(a.kind==='resetMatch'){resetMatch(a.componentId);resetBoards(a.componentId);}
  else if(a.kind==='clearStrokes'){strokeStates.get(a.componentId)?.clear();strokeWallBodies=strokeWallBodies.filter(wall=>wall.owner!==a.componentId);}
  else if(a.kind==='resetMask'){const c=object(a.componentId),behavior=behaviorOn('erase-mask',a.componentId);if(c&&behavior)maskState(c,behavior).reset();}
  /* 3d:start */
  else if(a.kind==='raycast3d'){performRaycast3d(a);}
- else if(a.kind==='spawnAt3d'){const count=Math.max(1,Math.min(16,Math.floor(a.count??1)));for(let index=0;index<count;index++){const jx=a.jitterX?(instanceEngine.rng.next()*2-1)*a.jitterX:0,jz=a.jitterZ?(instanceEngine.rng.next()*2-1)*a.jitterZ:0;spawnPrototype3d(a.prototypeId,a.x+jx,a.y,a.z+jz);}}
+ else if(a.kind==='spawnAt3d'){spawnAction3d(a);}
+ else if(a.kind==='playModelAnimation'){stage3dMgr?.playModelAnimation(a.componentId,a);}
  /* 3d:end */
  else if(a.kind==='copyMatchAsset'){
   const last=matchBoards.get(a.boardId)?.snapshot().lastMatch,target=byId.get(a.componentId),sample=last&&matchArtwork.get(a.boardId)?.get(last.group)?.children.find(child=>child.contract==='native.image.v1');
@@ -789,7 +862,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    particles.push({...position,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:p.lifetime??.7,gravity:p.gravity??250,color:p.color,shape:p.shape??'circle'});
   }
  }
- function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;if(next==='__restart')reset();else if(next!==scene){const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});}}}if(queue.length)diagnose('Event/action budget exhausted');}
+ function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;if(next==='__restart')reset();else if(next!==scene){const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});}}}if(queue.length)diagnose('Event/action budget exhausted');}
  function world(c){return multiplyMatrix(c.parentId?world(object(c.parentId)):identityMatrix(),transform(c));}
  const point=(m,x,y)=>({x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5]});
  function geometry(c,m){const p=props(c),corners=[[0,0],[p.width,0],[p.width,p.height],[0,p.height]].map(([x,y])=>point(m,x,y));return {left:Math.min(...corners.map(p=>p.x)),right:Math.max(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),bottom:Math.max(...corners.map(p=>p.y))};}
@@ -819,7 +892,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  if(shake){shake.elapsed+=dt;if(shake.elapsed>=shake.seconds)shake=undefined;}
  for(const flash of screenFlashes)flash.elapsed+=dt;screenFlashes=screenFlashes.filter(flash=>flash.elapsed<flash.seconds);
  for(const floating of floatingTexts)floating.elapsed+=dt;floatingTexts=floatingTexts.filter(floating=>floating.elapsed<floating.seconds);
- for(const [id,board]of matchBoards)if(byId.get(id).sceneId===scene&&visible(byId.get(id)))board.tick(dt);for(const b of project.gameplay){const source=byId.get(b.componentId);if(source.sceneId!==scene)continue;const targets=prototypeOwner(source)?[...runtimeNodes.values()].filter(i=>i.prototypeId===source.id):[source];for(const c of targets){const key=b.id+':'+c.id;if(b.kind==='motion'){const old=overrides.get(c.id)??{transform:[...c.transform],parameters:{}},v=old.velocity??{x:b.parameters.vx,y:b.parameters.vy};v.y+=b.parameters.gravity*dt;old.transform[4]+=v.x*dt;old.transform[5]+=v.y*dt;old.velocity=v;overrides.set(c.id,old);if(c.prototypeId)c.transform=old.transform;const location=world(c);if(location[5]>stage.height||location[4]<-300||location[4]>stage.width+300){if(!old.exited){old.exited=true;emit({kind:'boundaryExit',componentId:source.id,instanceId:c.instanceId});}}}else if(b.kind==='timer'){const t=(timers.get(key)??0)+dt;timers.set(key,t);if(t>=b.parameters.seconds&&t-dt<b.parameters.seconds){emit({kind:'timer',behaviorId:b.id,componentId:source.id});if(b.parameters.repeat)timers.set(key,t-b.parameters.seconds);}}}}
+ for(const [id,board]of matchBoards)if(byId.get(id).sceneId===scene&&visible(byId.get(id)))board.tick(dt);for(const b of project.gameplay){const source=byId.get(b.componentId);if(source.sceneId!==scene)continue;const targets=prototypeOwner(source)?[...runtimeNodes.values()].filter(i=>i.prototypeId===source.id):[source];for(const c of targets){const key=b.id+':'+c.id;if(b.kind==='motion'){const old=overrides.get(c.id)??{transform:[...c.transform],parameters:{}},v=old.velocity??{x:b.parameters.vx,y:b.parameters.vy};v.y+=b.parameters.gravity*dt;old.transform[4]+=v.x*dt;old.transform[5]+=v.y*dt;old.velocity=v;overrides.set(c.id,old);if(c.prototypeId)c.transform=old.transform;const location=world(c);if(location[5]>stage.height||location[4]<-300||location[4]>stage.width+300){if(!old.exited){old.exited=true;emit({kind:'boundaryExit',componentId:source.id,instanceId:c.instanceId});}}}else if(b.kind==='timer'){const t=(timers.get(key)??0)+dt;timers.set(key,t);if(t>=b.parameters.seconds&&t-dt<b.parameters.seconds){emit({kind:'timer',behaviorId:b.id,componentId:source.id,...(c.instanceId?{instanceId:c.instanceId,selfInstanceId:c.instanceId}:{})});if(b.parameters.repeat)timers.set(key,t-b.parameters.seconds);}}}}
  tickPhysics(dt);/* 3d:start */tick3d(dt);/* 3d:end */syncPaths(dt);tickMetersAndCamera(dt);
  const colliders=[];for(const b of project.gameplay.filter(b=>b.kind==='collider')){const c=byId.get(b.componentId);if(c.sceneId!==scene)continue;for(const target of prototypeOwner(c)?[...runtimeNodes.values()].filter(i=>i.prototypeId===c.id):[c])if(visible(target)){if(colliders.length>=256){diagnose('Collider budget exhausted');break;}colliders.push({b,c:target,box:geometry(target,world(target)),polygon:collisionPolygon(target,b.parameters.shape)});}}
  const next=new Set(),nextPairs=new Map(),contactEvent=(kind,x,y)=>{if((x.c.prototypeId??x.c.id)===(y.c.prototypeId??y.c.id)&&x.c.id>y.c.id)return;emit({...instanceEvent(kind,x.c,y.c),instanceId:x.c.instanceId??y.c.instanceId});};let pairCount=0;collisionLoop:for(let a=0;a<colliders.length;a++)for(let b=a+1;b<colliders.length;b++){const x=colliders[a],y=colliders[b];if(x.c.instanceId&&x.c.instanceId===y.c.instanceId)continue;const A=x.box,B=y.box;let overlap=A.left<B.right&&A.right>B.left&&A.top<B.bottom&&A.bottom>B.top;if(overlap){if(++pairCount>4096){diagnose('Collision budget exhausted');break collisionLoop;}overlap=polygonsOverlap(x.polygon,y.polygon);}if(!overlap)continue;const key=[x.c.id,y.c.id].sort().join('|');next.add(key);nextPairs.set(key,[x,y]);if(!contacts.has(key))for(const [first,other]of [[x,y],[y,x]])contactEvent('contactBegin',first,other);}for(const [key,[x,y]]of contactPairs)if(!next.has(key))for(const [first,other]of [[x,y],[y,x]])contactEvent('contactEnd',first,other);contacts=next;contactPairs=nextPairs;
@@ -869,7 +942,36 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
  }}
  function spriteFrame(c,p,m){const pathFrame=overrides.get(c.id)?.pathFrame;if(pathFrame!==undefined)return Math.min(p.frameCount-1,pathFrame);if(edit||!p.frameRate)return 0;if(c.contract!=='native.walk-sprite.v1')return Math.floor(Math.max(0,time-(c.spawnTime??0))*p.frameRate)%p.frameCount;const key=c.runtimeId??c.id,prior=spriteMotion.get(key);if(!prior){spriteMotion.set(key,{x:m[4],y:m[5],phase:0,lastMove:-Infinity,frame:0});return 0;}const moved=Math.hypot(m[4]-prior.x,m[5]-prior.y)>.3;if(moved){const gap=time-prior.lastMove;prior.phase=Number.isFinite(gap)&&gap<.25?prior.phase+Math.min(gap,.12)*p.frameRate:0;prior.lastMove=time;}prior.x=m[4];prior.y=m[5];if(time-prior.lastMove>.11)prior.phase=0;prior.frame=Math.floor(prior.phase)%p.frameCount;return prior.frame;}
- function drawObject(c,parent=identityMatrix(),clips=[],instance){if(c.contract==='native.mesh3d.v1')return;const p=props(c),maskBehavior=behaviorOn('erase-mask',c.prototypeId??c.id);if(!p.visible||p.opacity<=0)return;const m=multiplyMatrix(parent,transform(c));ctx.save();ctx.transform(...transform(c));ctx.globalAlpha*=p.opacity;const press=pressStates.get(c.id);if(press?.behavior.liftShadow){ctx.shadowColor='#00000055';ctx.shadowBlur=8;ctx.shadowOffsetY=4;}let nextClips=clips;if(c.contract==='native.group.v1'&&p.clip){ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();nextClips=[...clips,{matrix:m,width:p.width,height:p.height}];}
+ let stageClipped=false,stageClipRect={width:390,height:700};
+ /* 3d:start */
+ let renderBleed,fullBleedAncestors=new Set();
+ /* 3d:end */
+ function clipStage(on){
+  if(on===stageClipped)return;
+  if(on){ctx.save();ctx.beginPath();ctx.rect(0,0,stageClipRect.width,stageClipRect.height);ctx.clip();stageClipped=true;}
+  else{ctx.restore();stageClipped=false;}
+ }
+ function drawObject(c,parent=identityMatrix(),clips=[],instance,unstacked=false){if(c.contract==='native.mesh3d.v1')return;const p=props(c),maskBehavior=behaviorOn('erase-mask',c.prototypeId??c.id);if(!p.visible||p.opacity<=0)return;const m=multiplyMatrix(parent,transform(c));
+  /* 3d:start */
+  if(fullBleedAncestors.has(c.id)){
+   paint.push({c,m,clips,instance:instance??c.prototypeId});
+   for(const child of children(c.id))drawObject(child,m,clips,instance??c.prototypeId,true);
+   return;
+  }
+  if(c.contract==='native.stage3d.v1'&&stage3dMgr&&renderBleed&&fullBleed3dIds.has(c.id)){
+   clipStage(false);
+   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:stageClipRect.height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
+   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
+    const local=entry.project({x:body.x,y:body.y,z:body.z},renderBleed.w,renderBleed.h);
+    projected3d.set(bid,{x:renderBleed.x+local.x,y:renderBleed.y+local.y});
+   }
+   paint.push({c,m,clips,instance:instance??c.prototypeId});
+   for(const child of children(c.id))drawObject(child,m,clips,instance??c.prototypeId,true);
+   return;
+  }
+  /* 3d:end */
+  if(!stageClipped)clipStage(true);
+  ctx.save();ctx.transform(...(unstacked?m:transform(c)));ctx.globalAlpha*=p.opacity;const press=pressStates.get(c.id);if(press?.behavior.liftShadow){ctx.shadowColor='#00000055';ctx.shadowBlur=8;ctx.shadowOffsetY=4;}let nextClips=clips;if(c.contract==='native.group.v1'&&p.clip){ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();nextClips=[...clips,{matrix:m,width:p.width,height:p.height}];}
  let maskRendered=false;
  if(!['native.group.v1','native.text.v1','native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.stage3d.v1','native.mesh3d.v1'].includes(c.contract)){
   const button=c.contract==='native.button.v1',isPressed=pressed===c.id;
@@ -901,7 +1003,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  if(['native.image.v1','native.sprite.v1','native.walk-sprite.v1'].includes(c.contract)&&!maskBehavior){const img=images.get(overrides.get(c.id)?.assetId??c.assetSlots[0]?.assetId);if(img?.complete&&img.naturalWidth){ctx.save();ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();const sprite=c.contract!=='native.image.v1',columns=sprite?Math.min(p.frameColumns,p.frameCount):1,rows=sprite?Math.ceil(p.frameCount/columns):1,sw=img.width/columns,sh=img.height/rows,frame=sprite?spriteFrame(c,p,m):0,sx=frame%columns*sw,sy=Math.floor(frame/columns)*sh,scale=p.fit==='cover'?Math.max(p.width/sw,p.height/sh):Math.min(p.width/sw,p.height/sh),w=p.fit==='stretch'?p.width:sw*scale,h=p.fit==='stretch'?p.height:sh*scale;ctx.imageSmoothingEnabled=p.smoothing??true;ctx.drawImage(img,sx,sy,sw,sh,(p.width-w)/2,(p.height-h)/2,w,h);ctx.restore();}}
  if(maskBehavior&&!maskRendered)maskState(c,maskBehavior).render(ctx);
  /* 3d:start */
- if(c.contract==='native.stage3d.v1'&&stage3dMgr){
+ if(c.contract==='native.stage3d.v1'&&stage3dMgr&&!fullBleed3dIds.has(c.id)){
   const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
   const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
@@ -988,7 +1090,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(hoverDrop&&visible(hoverDrop.c)){const c=hoverDrop.c,p=props(c);ctx.save();ctx.transform(...world(c));ctx.strokeStyle=hoverDrop.highlightColor??'#ffffff';ctx.lineWidth=4;ctx.globalAlpha=.85;ctx.strokeRect(-4,-4,p.width+8,p.height+8);ctx.restore();}
   if(drag?.b.parameters.bringToFront){const c=object(drag.targetId);if(c)drawObject(c,c.parentId?world(object(c.parentId)):identityMatrix(),[],c.prototypeId);}
  }
- function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}ctx.save();ctx.beginPath();ctx.rect(0,0,stage.width,stage.height);ctx.clip();paint=[];for(const c of roots())drawObject(c);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.shape==='pixel-confetti'||p.shape==='confetti')continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}ctx.restore();if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
+ function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.shape==='pixel-confetti'||p.shape==='confetti')continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
  function auditViewport(ids){
   const required=Array.isArray(ids)?[...new Set(ids)]:undefined;
   render();
@@ -1296,7 +1398,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const fpsBeh=project.gameplay.find(b=>b.kind==='fps-controller-3d'&&b.parameters.lookMode!=='none'&&byId.get(b.componentId)?.sceneId===scene);
   if(fpsBeh){
    const stageComp=byId.get(fpsBeh.componentId),local=point(inverseMatrix(world(stageComp)),p.x,p.y),sp=props(stageComp);
-   if(local.x>=0&&local.y>=0&&local.x<=sp.width&&local.y<=sp.height){
+   if(fullBleed3dIds.has(stageComp.id)||(local.x>=0&&local.y>=0&&local.x<=sp.width&&local.y<=sp.height)){
     ensureFpsState(fpsBeh);activeLook={pointerId:e.pointerId,stageId:stageComp.id,behavior:fpsBeh,last:p};canvas.setPointerCapture?.(e.pointerId);return;
    }
   }

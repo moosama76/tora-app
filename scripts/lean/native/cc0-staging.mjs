@@ -24,7 +24,7 @@ export function extractStyleFamily(asset){
 export function assertSingleVisualStyleFamily(existingAssets,incomingAssets){
  const families=new Set();
  for(const asset of [...(existingAssets??[]),...(incomingAssets??[])]){
-  if(!asset?.mime?.startsWith?.('image/'))continue;
+  if(!asset?.mime?.startsWith?.('image/')&&!asset?.mime?.startsWith?.('model/'))continue;
   const family=extractStyleFamily(asset);
   if(family)families.add(family);
  }

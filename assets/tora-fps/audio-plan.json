@@ -1,0 +1,155 @@
+{
+  "format": "tora-game-audio-plan-1",
+  "files": [
+    {
+      "id": "fps.audio.ambient",
+      "role": "ambient",
+      "file": "assets/tora-fps/audio/ambient.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 64261,
+      "sha256": "sha256:c476acd8393d5b904d4cc50dbf0b1014c7c317b3ffcaeaac2820733067f82997",
+      "durationSec": 16.065313,
+      "trimmedDurationSec": 16.027313,
+      "pitchContour": "flat",
+      "peakDbfs": -1.3324,
+      "rights": "Juhani Junkala (SubspaceAudio); CC0-1.0; https://opengameart.org/content/5-chiptunes-action; attribution required: no",
+      "provenance": {
+        "sourceId": "juhani-junkala-5-chiptunes-action",
+        "sourceFiles": [
+          "5 Action Chiptunes By Juhani Junkala.zip#Juhani Junkala [Retro Game Music Pack] Level 2.wav"
+        ],
+        "sourceHashes": [
+          "sha256:c782eccc0634db2818feee4b1f01360dd355505df036732359f2bedb7c772758"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 32
+      }
+    },
+    {
+      "id": "fps.audio.blaster",
+      "role": "tap",
+      "file": "assets/tora-fps/audio/blaster.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 4388,
+      "sha256": "sha256:26b1997df876dbe51b7e9e26e20e26a4479c2524867e13770985003c39624ef4",
+      "durationSec": 0.731437,
+      "trimmedDurationSec": 0.709313,
+      "pitchContour": "flat",
+      "peakDbfs": -1.882844,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/sci-fi-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-sci-fi-sounds",
+        "sourceFiles": [
+          "sci-fi-sounds/Audio/laserLarge_000.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:a56d95794cd732d6c2d66ce488c14cf557fe526c282897c9a77675c2bd9b77e6"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "fps.audio.hit",
+      "role": "match",
+      "file": "assets/tora-fps/audio/hit.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 3291,
+      "sha256": "sha256:dcbd098b9cfa45c7e17851749ec2af51537702f6defb1fedee33875a679e65d0",
+      "durationSec": 0.548562,
+      "trimmedDurationSec": 0.477063,
+      "pitchContour": "flat",
+      "peakDbfs": -3.433346,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/sci-fi-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-sci-fi-sounds",
+        "sourceFiles": [
+          "sci-fi-sounds/Audio/impactMetal_002.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:0c1bb4db8a4d48b2b8c2e65a175d9056b845f1063837599995d81be1c5957d2c"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "fps.audio.kill",
+      "role": "reward",
+      "file": "assets/tora-fps/audio/kill.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 5015,
+      "sha256": "sha256:f1d7d14d40332ae8a6b3ac2cb8c0eb8dc9dc1110184e7c78ea1aead67ec61b8c",
+      "durationSec": 0.835875,
+      "trimmedDurationSec": 0.797937,
+      "pitchContour": "flat",
+      "peakDbfs": -5.274775,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/sci-fi-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-sci-fi-sounds",
+        "sourceFiles": [
+          "sci-fi-sounds/Audio/explosionCrunch_000.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:4b597d658d0ae101f0a030fbeea5fc3a4292ab85f017470a8254a8e7959cbd69"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "fps.audio.win",
+      "role": "win",
+      "file": "assets/tora-fps/audio/win.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 17241,
+      "sha256": "sha256:7f283aad8b6fa6695e8248c668466b96c7eaa6a3a20f69e4be3f53fffd207599",
+      "durationSec": 2.873438,
+      "trimmedDurationSec": 2.803437,
+      "pitchContour": "flat",
+      "peakDbfs": -2.5349,
+      "rights": "Juhani Junkala (SubspaceAudio); CC0-1.0; https://opengameart.org/content/5-chiptunes-action; attribution required: no",
+      "provenance": {
+        "sourceId": "juhani-junkala-5-chiptunes-action",
+        "sourceFiles": [
+          "5 Action Chiptunes By Juhani Junkala.zip#Juhani Junkala [Retro Game Music Pack] Ending.wav"
+        ],
+        "sourceHashes": [
+          "sha256:d5ec74e7f90f0b407f68e44ef791b28af30b47e5252414bdb289ae371fc59173"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "fps.audio.loss",
+      "role": "loss",
+      "file": "assets/tora-fps/audio/loss.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 4859,
+      "sha256": "sha256:6ec509b927f2419625edd3664877b4b54e4ccff286e5977392e11c6b8643c844",
+      "durationSec": 0.809813,
+      "trimmedDurationSec": 0.701562,
+      "pitchContour": "flat",
+      "peakDbfs": -2.58116,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/sci-fi-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-sci-fi-sounds",
+        "sourceFiles": [
+          "sci-fi-sounds/Audio/forceField_000.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:c2916f2a062c8ddd1aca2826d134fe90847037db31342726ffb0f9097afe339c"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    }
+  ]
+}

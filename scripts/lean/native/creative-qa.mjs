@@ -8,7 +8,8 @@ import {setTimeout} from 'node:timers';
 import process from 'node:process';
 import {loadCatalog} from './catalog-cache.mjs';
 import {moduleForProject} from './modules/index.mjs';
-import {isAudioMime} from './media-validate.mjs';
+import {isAudioMime,validateGlbHeader} from './media-validate.mjs';
+import {glbBudgetInfo} from './export-budget.mjs';
 import {getNetworkTarget} from './network-targets.mjs';
 import {IS_SOURCE_CHECKOUT} from '../runtime-paths.mjs';
 
@@ -54,7 +55,7 @@ const [qaSourceBytes,mraidHostBytes,vendorHostBytes]=await Promise.all([
 export const CREATIVE_QA_CHECKER_VERSION='tora-creative-qa-1:'+hash(Buffer.concat([qaSourceBytes,mraidHostBytes,vendorHostBytes]));
 const DEFAULT_MOTION_OFFSETS_MS=Object.freeze([0,80,180,320,500,750,1050,1350]);
 const DEFAULT_ENDCARD_OFFSETS_MS=Object.freeze([0,150,350,650]);
-const MOTION_BEHAVIOR_KINDS=new Set(['emitter','animation','motion','physics-body','physics-3d','camera-follow','path-agent','oscillate','oscillate-3d']);
+const MOTION_BEHAVIOR_KINDS=new Set(['emitter','animation','animate-3d','motion','physics-body','physics-3d','camera-follow','path-agent','oscillate','oscillate-3d']);
 let cachedBrowserVersionPromise=null;
 export function getPlaywrightBrowserVersion(){
  if(!cachedBrowserVersionPromise){
@@ -444,6 +445,57 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    blockers.push(issue('blocker','end-card-hero-low-res',component.id,'Replace the upscaled low-resolution end-card image with crisp high-resolution artwork (>= 50% of rendered size).',{detail:`End-card image ${component.id} upscales ${dims.width}x${dims.height}px artwork to ${renderW}x${renderH}px (${Math.max(scaleX,scaleY).toFixed(1)}x).`,metrics:{componentId:component.id,assetId,intrinsicWidth:dims.width,intrinsicHeight:dims.height,renderWidth:renderW,renderHeight:renderH}}));
   }
  }
+ // Inspect embedded 3D GLB assets, subNode bindings, and scene 3D budgets
+ const glbAssets=assets.filter(asset=>asset.mime==='model/gltf-binary');
+ const glbInfoById=new Map();
+ let totalGlbDecodedTextureBytes=0;
+ for(const asset of [...glbAssets].sort((a,b)=>a.id.localeCompare(b.id))){
+  const rawBytes=await bytesFor(asset,project);
+  if(!rawBytes)continue;
+  try{
+   const buf=Buffer.isBuffer(rawBytes)?rawBytes:Buffer.from(rawBytes);
+   validateGlbHeader(buf,'E_MODEL_CORRUPT');
+   const info=glbBudgetInfo(buf);
+   glbInfoById.set(asset.id,info);
+   totalGlbDecodedTextureBytes+=info.decodedTextureBytes;
+  }catch(error){
+   blockers.push(issue('blocker','model-glb-invalid',null,'Re-prepare or re-upload the 3D asset as a valid canonical glTF 2.0 binary (.glb).',{detail:`${asset.id}: ${error.message}`,metrics:{assetId:asset.id}}));
+  }
+ }
+ const scene3dStats=new Map();
+ for(const component of components){
+  if(component.contract!=='native.mesh3d.v1')continue;
+  const sourceSlot=component.assetSlots?.find(slot=>slot.slotId==='source');
+  const info=sourceSlot?glbInfoById.get(sourceSlot.assetId):undefined;
+  if(!info)continue;
+  const requestedSubNode=component.parameters?.subNode;
+  if(typeof requestedSubNode==='string'&&requestedSubNode.length>0&&!info.subNodes.includes(requestedSubNode)){
+   blockers.push(issue('blocker','model-subnode-missing',component.id,'Update subNode to match a preserved named node in the GLB asset or remove subNode to render the whole model.',{detail:`Component ${component.id} requests subNode "${requestedSubNode}", which is not present in ${sourceSlot.assetId} (${info.subNodes.join(', ')||'no named nodes'}).`,metrics:{componentId:component.id,assetId:sourceSlot.assetId,subNode:requestedSubNode,availableSubNodes:info.subNodes}}));
+  }
+  for(const animBeh of (project.gameplay??[]).filter(b=>b.kind==='animate-3d'&&b.componentId===component.id)){
+   const clip=animBeh.parameters?.clipName;
+   if(typeof clip==='string'&&clip.length>0&&!(info.animations??[]).includes(clip)){
+    blockers.push(issue('blocker','model-animation-missing',component.id,'Update animate-3d clipName to match an animation clip in the GLB asset or leave clipName empty for the default clip.',{detail:`Component ${component.id} requests animation clip "${clip}", which is not present in ${sourceSlot.assetId} (${(info.animations??[]).join(', ')||'no clips'}).`,metrics:{componentId:component.id,assetId:sourceSlot.assetId,clipName:clip,availableClips:info.animations??[]}}));
+   }
+  }
+  if(!component.prototype&&component.parameters?.visible!==false){
+   const st=scene3dStats.get(component.sceneId)??{triangles:0,drawCalls:0};
+   st.triangles+=info.triangles;
+   st.drawCalls+=info.drawCalls;
+   scene3dStats.set(component.sceneId,st);
+  }
+ }
+ for(const [sceneId,st] of scene3dStats.entries()){
+  if(st.triangles>25000){
+   warnings.push(issue('warning','scene3d-high-triangles',null,'Reduce 3D scene triangle count below 25,000 for smooth mobile WebView performance.',{detail:`Scene ${sceneId} references ~${st.triangles} triangles across GLB meshes.`,metrics:{sceneId,triangles:st.triangles}}));
+  }
+  if(st.drawCalls>40){
+   warnings.push(issue('warning','scene3d-high-drawcalls',null,'Reduce 3D scene draw calls below 40 by merging materials or reducing separate GLB instances.',{detail:`Scene ${sceneId} issues ~${st.drawCalls} GLB draw calls.`,metrics:{sceneId,drawCalls:st.drawCalls}}));
+  }
+ }
+ if(totalGlbDecodedTextureBytes>16*1024*1024){
+  warnings.push(issue('warning','scene3d-high-vram',null,'Lower maxTextureSide on 3D models to keep decoded GLB texture VRAM under 16 MiB.',{detail:`Decoded GLB textures require ${(totalGlbDecodedTextureBytes/(1024*1024)).toFixed(1)} MiB across ${glbInfoById.size} model(s).`,metrics:{decodedTextureBytes:totalGlbDecodedTextureBytes}}));
+ }
  const wavAssets=assets.filter(asset=>isAudioMime(asset.mime)),assetRoutes=new Map();
  for(const route of routes)if(route.valid){
   if(!assetRoutes.has(route.asset.id))assetRoutes.set(route.asset.id,[]);
@@ -474,7 +526,7 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    blockers.push(issue('blocker','audio-analysis-failed',routeRows[0].componentId,'Replace malformed or unsupported audio bytes with a bounded WAV or MP3 accepted by the asset pipeline.',{detail:`${asset.id}: ${error.message}`,metrics:{assetId:asset.id,code:error.code??null}}));
   }
  }
- return formatCreativeQaReport({scope:'static',blockers,warnings,checks:{audioBindings:audio.length,wavAssets:wavAssets.length,wavAnalysis:analyzerStatus,pixelTextComponents:pixelComponents.length,catalogMetadata:Boolean(catalog)}});
+ return formatCreativeQaReport({scope:'static',blockers,warnings,checks:{audioBindings:audio.length,wavAssets:wavAssets.length,wavAnalysis:analyzerStatus,glbAssets:glbAssets.length,pixelTextComponents:pixelComponents.length,catalogMetadata:Boolean(catalog)}});
 }
 export const staticPreflight=runStaticPreflight;
 export const preflight=runStaticPreflight;
@@ -507,6 +559,10 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
   await context.route(scriptUrl,route=>route.fulfill({status:200,contentType:'application/javascript',body:'/* declared vendor host supplied by the QA mock */'}));
  }
  const url=htmlPath?pathToFileURL(resolve(htmlPath)).href:undefined;
+ const settleFrame=async targetPage=>{
+  await targetPage.waitForFunction(()=>(globalThis.toraRuntime?.state?.()?.model3d?.texturesPending??0)===0,{timeout:5000}).catch(()=>{});
+  await targetPage.evaluate(async()=>{await globalThis.document.fonts?.ready;await new Promise(resolveFrame=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(resolveFrame)));});
+ };
  let closed=false;
  return {
   async setViewport(viewport){await page.setViewportSize(viewport);},
@@ -514,7 +570,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
    await page.evaluate(()=>globalThis.toraRuntime?.destroy?.()).catch(()=>{});
    if(url)await page.goto(url,{waitUntil:'load'});else{if(hostInit)await page.evaluate(hostInit);await page.setContent(html,{waitUntil:'load'});}
    await page.waitForFunction(()=>globalThis.toraRuntime);
-   await page.evaluate(async()=>{await globalThis.document.fonts?.ready;await new Promise(resolveFrame=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(resolveFrame)));});
+   await settleFrame(page);
   },
   async screenshot(){return page.screenshot({type:'png'});},
   async auditLayout(args){
@@ -640,7 +696,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      return true;
     },winEndScene.id);
     if(ok){
-     await page.evaluate(()=>new Promise(resolveFrame=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(resolveFrame))));
+     await settleFrame(page);
      return {available:true,mode:'edit-layout'};
     }
    }
@@ -702,7 +758,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      return true;
     },failScene.id);
     if(ok){
-     await page.evaluate(()=>new Promise(resolveFrame=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(resolveFrame))));
+     await settleFrame(page);
      return {available:true,mode:'edit-layout'};
     }
    }
@@ -925,7 +981,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     if(url)await vPage.goto(url,{waitUntil:'load'});
     else{if(hostInit)await vPage.evaluate(hostInit);await vPage.setContent(html,{waitUntil:'load'});}
     await vPage.waitForFunction(()=>globalThis.toraRuntime);
-    await vPage.evaluate(async()=>{await globalThis.document.fonts?.ready;await new Promise(r=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(r)));});
+    await settleFrame(vPage);
     await delay(250);
     if(target){
      if(target.interaction==='aim-launch'){await vPage.mouse.move(target.x,target.y);await vPage.mouse.down();await vPage.mouse.move(target.x-64,target.y+28);await vPage.mouse.up();}
@@ -1084,6 +1140,9 @@ export async function runBrowserQa(options={}){
    await session.setViewport(viewport);await session.load();
    await capture(viewport,'opening');states.push({viewport:normalizeViewport(viewport),state:'opening',status:'checked'});await audit(viewport,'opening');
    const openingState=await session.getState(),target=await session.getPrimaryTarget();
+   if((openingState?.model3d?.textureErrors??0)>0){
+    blockers.push(issue('blocker','model-texture-decode-failed',null,'Re-export or re-optimize the 3D GLB asset with valid PNG/JPEG embedded textures.',{viewport,detail:`${openingState.model3d.textureErrors} embedded GLB texture(s) failed to decode at runtime.`,metrics:{textureErrors:openingState.model3d.textureErrors}}));
+   }
    if(!target){
     blockers.push(issue('blocker','primary-interaction-missing',primaryComponentId??null,'Declare a click event on an enabled component in the start scene and bind meaningful feedback to it.',{viewport,detail:'No generic primary target could be derived from project click events.'}));
     states.push({viewport:normalizeViewport(viewport),state:'after-first-input',status:'unavailable',reason:'primary-interaction-missing'});

@@ -37,6 +37,7 @@
     "scripts/lean/native/physics-3d.mjs",
     "node_modules/three/build/three.core.js",
     "node_modules/three/build/three.module.js",
+    "scripts/lean/native/glb-loader.mjs",
     "scripts/lean/native/stage-3d.mjs",
     "scripts/lean/native/path-network.mjs",
     "scripts/lean/native/pixel-text.mjs",
@@ -51,7 +52,7 @@
     "packages/adapters/src/tiktok.ts",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 828030,
-  "sha256": "sha256:b0e7a4f8016fc39185332a0d1abb9df3b5b6984e30593e462a771ade6f6fed14",
+  "javascriptBytes": 870991,
+  "sha256": "sha256:e0a4b2ef60013d550a32212e21563abab8103a57a088bed07e3b471be4f82425",
   "externalImports": []
 }

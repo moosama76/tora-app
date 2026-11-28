@@ -158,6 +158,72 @@ test('stationary FPS uses direct 1:1 delta aim joystick (bounded to forward arc)
  }finally{h.close();}
 });
 
+test('spawnAt3d fromTeam/fromComponentId spawns projectiles from live visible enemy gun barrels only and homes in 3D',()=>{
+ const h=harness([
+  comp('stage','native.stage3d.v1',{width:390,height:700,cameraFov:70,landscapeCameraFov:52,introLift:0},{order:-10}),
+  behavior('fps','stage','fps-controller-3d',{x:0,y:1.6,z:6,yaw:0,pitch:0,moveSpeed:0,lookSensitivity:.01,lookMode:'none'}),
+  comp('bot','native.mesh3d.v1',{primitive:'group',x:3,y:3.2,z:-4},{parentId:'stage'}),
+  behavior('bot.state','bot','instance-state',{hp:2,maxHp:2,value:1,tag:'bot',team:'enemy'}),
+  behavior('bot.steer','bot','steer-3d',{mode:'chase-camera',speed:2,stopDistance:2.5,faceCamera:true,boundsX:12,boundsZ:12}),
+  comp('bolt','native.mesh3d.v1',{primitive:'sphere',x:0,y:0,z:0,sx:.2,sy:.2,sz:.6,color:'#ff2e63',unlit:true},{parentId:'stage',prototype:true}),
+  behavior('bolt.steer','bolt','steer-3d',{mode:'chase-camera',speed:8,stopDistance:.2,faceCamera:true,boundsX:14,boundsZ:14}),
+  comp('trigger','native.button.v1',{width:80,height:40},{transform:[1,0,0,1,10,10]}),
+  comp('hide','native.button.v1',{width:80,height:40},{transform:[1,0,0,1,100,10]}),
+  binding('fire.bolt',{kind:'click',componentId:'trigger'},[{kind:'spawnAt3d',prototypeId:'bolt',fromTeam:'enemy',offsetX:.5,offsetY:0,offsetZ:.4,count:1}]),
+  binding('hide.bot',{kind:'click',componentId:'hide'},[{kind:'setComponent',componentId:'bot',key:'visible',value:false}]),
+ ]);
+ try{
+  // Advance so steer-3d moves the bot and rotates it toward the camera
+  h.advance(.5);
+  const botPose=h.runtime.state().components.bot.parameters;
+  // Trigger enemy shot -> bolt must spawn at bot's exact yaw-rotated gun barrel, NOT at origin or random coords!
+  h.event('pointerdown',50,30,1,true);h.event('pointerup',50,30,1,true);
+  const st1=h.runtime.state();
+  assert.equal(st1.instances.length,1);
+  const boltId=st1.instances[0].id;
+  // Advance 1 tick so bolt moves along true 3D path from bot gun toward camera (y must descend from 3.2 toward 1.6!)
+  const expectedX=botPose.x+.5*Math.cos(botPose.ry)+.4*Math.sin(botPose.ry);
+  const expectedZ=botPose.z-.5*Math.sin(botPose.ry)+.4*Math.cos(botPose.ry);
+  h.advance(.05);
+  const boltAfter=h.runtime.state().components[boltId].parameters;
+  assert.ok(Math.hypot(boltAfter.x-expectedX,boltAfter.z-expectedZ)<.6,`bolt should start from live bot barrel (${expectedX.toFixed(2)},${expectedZ.toFixed(2)}), got (${boltAfter.x.toFixed(2)},${boltAfter.z.toFixed(2)})`);
+  assert.ok(boltAfter.y<3.2&&boltAfter.y>2.6,`homing bolt should descend in 3D from elevated bot y=3.2 toward camera, got y=${boltAfter.y}`);
+  // Hide/kill bot -> subsequent enemy fire MUST NOT spawn any phantom bolt!
+  h.event('pointerdown',140,30,2,true);h.event('pointerup',140,30,2,true);
+  h.event('pointerdown',50,30,3,true);h.event('pointerup',50,30,3,true);
+  assert.equal(h.runtime.state().instances.length,1,'hidden/dead enemy must never spawn phantom projectiles');
+  assert.deepEqual(h.runtime.state().diagnostics,[]);
+ }finally{h.close();}
+});
+
+test('full-bleed stage3d preserves scene z-order above background rectangles and below foreground UI',()=>{
+ const prior=new Map(),set=(key,value)=>{prior.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});};
+ set('requestAnimationFrame',()=>1);set('cancelAnimationFrame',()=>{});set('document',{hidden:false,addEventListener(){},removeEventListener(){},createElement(){return {width:1,height:1,getContext:()=>null,addEventListener(){},removeEventListener(){}};}});set('devicePixelRatio',1);
+ const draws=[];
+ const ctxTarget={fillStyle:'',globalAlpha:1,measureText:text=>({width:String(text).length*10}),fill(){draws.push({op:'fill',style:this.fillStyle});},fillRect(x,y,w,h){draws.push({op:'fillRect',style:this.fillStyle,x,y,w,h});}};
+ const ctx=new Proxy(ctxTarget,{get:(o,k)=>k in o?o[k]:()=>{}});
+ const canvas={clientWidth:768,clientHeight:1024,getContext:()=>ctx,addEventListener(){},removeEventListener(){},setPointerCapture(){},releasePointerCapture(){},hasPointerCapture(){return false;},getBoundingClientRect(){return {left:0,top:0,width:768,height:1024};}};
+ const {project}=applyOperations(emptyProject({id:'zorder-3d-test',name:'ZOrder 3D Test'}),[
+  comp('bg.wrap','native.group.v1',{width:390,height:700},{order:0}),
+  comp('bg.rect','native.rectangle.v1',{width:390,height:700,fill:'#112233'},{parentId:'bg.wrap',order:1}),
+  comp('stage.wrap','native.group.v1',{width:390,height:700},{order:2}),
+  comp('stage3d','native.stage3d.v1',{width:390,height:700,skyColor:'#445566',introLift:0},{parentId:'stage.wrap',order:3}),
+  comp('ui.card','native.rectangle.v1',{width:200,height:80,fill:'#aabbcc'},{transform:[1,0,0,1,95,40],order:4}),
+ ]);
+ const runtime=mountNative(project,canvas);
+ try{
+  const bgIdx=draws.findIndex(d=>d.op==='fill'&&d.style==='#112233');
+  const stageIdx=draws.findIndex((d,i)=>i>0&&d.op==='fillRect'&&d.style==='#445566'&&d.x<-1&&d.w>395);
+  const uiIdx=draws.findIndex(d=>d.op==='fill'&&d.style==='#aabbcc');
+  assert.ok(bgIdx>=0,'background rectangle should draw');
+  assert.ok(stageIdx>bgIdx,`full-bleed stage3d must draw ABOVE prior background rectangle (bg=${bgIdx}, stage=${stageIdx})`);
+  assert.ok(uiIdx>stageIdx,`foreground UI must draw ABOVE full-bleed stage3d (stage=${stageIdx}, ui=${uiIdx})`);
+ }finally{
+  runtime.destroy();
+  for(const [key,descriptor]of prior)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+ }
+});
+
 test('virtual-joystick, fps-controller-3d, raycast3d, and spawnAt3d reject invalid targets',()=>{
  assert.throws(()=>applyOperations(emptyProject({id:'bad-joy',name:'Bad joy'}),[comp('stage','native.stage3d.v1'),behavior('stage.joy','stage','virtual-joystick',{mode:'fixed',radiusPx:50,deadZone:.1})]),/E_NATIVE_PROPERTY/);
  assert.throws(()=>applyOperations(emptyProject({id:'bad-fps',name:'Bad fps'}),[comp('box','native.rectangle.v1'),behavior('box.fps','box','fps-controller-3d',{x:0,y:1.6,z:0,yaw:0,pitch:0,moveSpeed:5,lookSensitivity:.005})]),/E_NATIVE_PHYSICS/);

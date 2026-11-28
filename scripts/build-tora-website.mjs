@@ -1,6 +1,6 @@
 /** Build the complete Tora static website into dist/website:
  *  - Preserves the live site design (website/template.html + style.css + script.js)
- *  - 3 live Tora-authored playable demos (Traffic Tycoon, Mini Golf 3D, Tiny Harvest) + phone companions
+ *  - 4 live Tora-authored playable demos (Sky Blaster 3D, Traffic Tycoon, Mini Golf 3D, Tiny Harvest) + phone companions
  *  - Live 16:10 retina thumbnails, brand assets, and exact size manifest (assets/playable-sizes.json)
  *  - Bundled hosted live editor (editor/) so every "Open in Editor" and "Live Editor" link works */
 import {build} from 'esbuild';
@@ -26,13 +26,16 @@ async function renderLandingPage(artifacts) {
   const traffic = artifacts['traffic-tycoon'];
   const golf = artifacts['mini-golf'];
   const harvest = artifacts['tiny-harvest'];
+  const fps = artifacts['sky-blaster'];
   return template
     .replace('{{TRAFFIC_SIZE}}', traffic.sizeLabel)
     .replace('{{TRAFFIC_BYTES}}', traffic.htmlBytes.toLocaleString('en-US'))
     .replace('{{GOLF_SIZE}}', golf.sizeLabel)
     .replace('{{GOLF_BYTES}}', golf.htmlBytes.toLocaleString('en-US'))
     .replace('{{HARVEST_SIZE}}', harvest.sizeLabel)
-    .replace('{{HARVEST_BYTES}}', harvest.htmlBytes.toLocaleString('en-US'));
+    .replace('{{HARVEST_BYTES}}', harvest.htmlBytes.toLocaleString('en-US'))
+    .replace('{{FPS_SIZE}}', fps.sizeLabel)
+    .replace('{{FPS_BYTES}}', fps.htmlBytes.toLocaleString('en-US'));
 }
 
 export async function buildToraWebsite(out = resolve(root, 'dist/website')) {
@@ -54,15 +57,17 @@ export async function buildToraWebsite(out = resolve(root, 'dist/website')) {
   await cp(resolve(root, 'website/style.css'), resolve(out, 'style.css'));
   await cp(resolve(root, 'website/script.js'), resolve(out, 'script.js'));
 
-  const browser = await chromium.launch({headless: true});
   const artifacts = {};
   const rows = [];
   const seeds = [];
 
+  for (const demo of DEMO_PROJECTS) {
+    seeds.push({demo, seed: await buildDemoSeed(demo.id, root)});
+  }
+
+  const browser = await chromium.launch({headless: true});
   try {
-    for (const demo of DEMO_PROJECTS) {
-      const seed = await buildDemoSeed(demo.id, root);
-      seeds.push(seed);
+    for (const {demo, seed} of seeds) {
       const rawBytes = Buffer.from(seed.unityHtml, 'utf8');
       const playHtml = portfolioPreviewShell({
         title: demo.name,
@@ -83,7 +88,7 @@ export async function buildToraWebsite(out = resolve(root, 'dist/website')) {
       const page = await browser.newPage({viewport: {width: 800, height: 500}, deviceScaleFactor: 1.5});
       await page.setContent(seed.standaloneHtml, {waitUntil: 'load'});
       await page.waitForFunction(() => globalThis.toraRuntime);
-      await page.waitForTimeout(demo.id === 'traffic-tycoon' ? 800 : 450);
+      await page.waitForTimeout(demo.id === 'traffic-tycoon' ? 800 : demo.id === 'sky-blaster' ? 650 : 450);
       await page.screenshot({path: thumbPath, type: 'png'});
       await page.close();
       const thumbBytes = await readFile(thumbPath);
@@ -117,7 +122,7 @@ export async function buildToraWebsite(out = resolve(root, 'dist/website')) {
     await browser.close();
   }
 
-  await buildPagesEditor(resolve(out, 'editor'), {seeds});
+  await buildPagesEditor(resolve(out, 'editor'), {seeds: seeds.map(item => item.seed)});
 
   const sizesJson = {
     unit: 'Decimal units: KB = 1,000 bytes; MB = 1,000,000 bytes',
