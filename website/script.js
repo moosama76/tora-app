@@ -67,3 +67,46 @@ for (const btn of document.querySelectorAll('.copy-btn')) {
     setTimeout(() => { btn.textContent = original; }, 1600);
   });
 }
+
+for (const rail of document.querySelectorAll('.demo-grid')) {
+  let active = false;
+  let dragged = false;
+  let pointerId = -1;
+  let startX = 0;
+  let startScroll = 0;
+
+  rail.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    active = true;
+    dragged = false;
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startScroll = rail.scrollLeft;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!active || e.pointerId !== pointerId) return;
+    const dx = e.clientX - startX;
+    if (!dragged && Math.abs(dx) > 5) {
+      dragged = true;
+      rail.classList.add('is-dragging');
+      try { rail.setPointerCapture(pointerId); } catch {}
+    }
+    if (dragged) rail.scrollLeft = startScroll - dx;
+  });
+
+  const endDrag = (e) => {
+    if (!active || e.pointerId !== pointerId) return;
+    active = false;
+    rail.classList.remove('is-dragging');
+    if (dragged) {
+      try { rail.releasePointerCapture(pointerId); } catch {}
+      const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      rail.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => rail.removeEventListener('click', swallow, { capture: true }), 0);
+    }
+  };
+
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+}
