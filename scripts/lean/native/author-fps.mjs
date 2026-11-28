@@ -21,7 +21,6 @@ const create = (id, contract, x, y, width, height, extra = {}) => ({
 });
 const group = (id, x, y, w, h, extra = {}) => create(id, 'native.group.v1', x, y, w, h, extra);
 const rectangle = (id, x, y, w, h, fill, extra = {}) => create(id, 'native.rectangle.v1', x, y, w, h, {...extra, parameters: {fill, ...(extra.parameters ?? {})}});
-const ellipse = (id, x, y, w, h, fill, extra = {}) => create(id, 'native.ellipse.v1', x, y, w, h, {...extra, parameters: {fill, ...(extra.parameters ?? {})}});
 const image = (id, assetId, x, y, w, h, extra = {}) => create(id, 'native.image.v1', x, y, w, h, {...extra, assetSlots: [{slotId: 'source', assetId}], parameters: {fit: 'contain', ...(extra.parameters ?? {})}});
 const text = (id, value, x, y, w, h, extra = {}) => create(id, 'native.text.v1', x, y, w, h, {...extra, parameters: {text: value, fontSize: 18, fontFamily: 'monospace', fontWeight: '700', align: 'center', color: '#f8fafc', wrap: false, autoFit: true, minFontSize: 12, padding: 2, ...(extra.parameters ?? {})}});
 const button = (id, x, y, w, h, fill, extra = {}) => create(id, 'native.button.v1', x, y, w, h, {...extra, parameters: {fill, ...(extra.parameters ?? {})}});
@@ -35,7 +34,7 @@ const model3d = (id, parentId, assetId, parameters, extra = {}) => create(id, 'n
 const behavior = (id, componentId, kind, parameters) => ({kind: 'putBehavior', behavior: {id, componentId, kind, parameters}});
 const binding = (id, event, actions, condition) => ({kind: 'putBinding', binding: {id, event, actions, ...(condition ? {condition} : {})}});
 const variable = (id, initial) => ({kind: 'putVariable', variable: {id, label: id, type: typeof initial === 'boolean' ? 'boolean' : 'number', initial}});
-const layout = (componentId, x, y, scaleX = 1, scaleY = 1) => behavior(`${componentId}.layout`, componentId, 'responsive-layout', {x, y, scaleX, scaleY});
+const layout = (componentId, x, y, scaleX = 1, scaleY = 1, extra = {}) => behavior(`${componentId}.layout`, componentId, 'responsive-layout', {x, y, scaleX, scaleY, ...extra});
 const press = componentId => behavior(`${componentId}.press`, componentId, 'press-feedback', {scaleDown: .88, springBackSeconds: .14, liftShadow: true});
 
 async function loadFpsAssets() {
@@ -46,6 +45,7 @@ async function loadFpsAssets() {
   const packMap = Object.fromEntries(visualPlan.source.packs.map(p => [p.id, p]));
   const assets = [];
   for (const item of visualPlan.files) {
+    if (item.id === 'fps.icon.fire' || item.id === 'fps.icon.burst') continue;
     const bytes = await readFile(resolve(root, item.file));
     const pack = packMap[item.sourcePack];
     assets.push({
@@ -337,7 +337,7 @@ export async function createSkyBlasterProject(projectId = 'sky-blaster') {
     group('fps.prompt.wrap', 110, 108, 170, 28),
     layout('fps.prompt.wrap', 265, 96, .88, .88),
     rectangle('fps.prompt.bg', 0, 0, 170, 28, '#0f172ae0', {parentId: 'fps.prompt.wrap', parameters: {stroke: '#38bdf8', strokeWidth: 2, radius: 6}}),
-    text('fps.prompt.text', 'AIM & SHOOT', 0, 0, 170, 28, {parentId: 'fps.prompt.wrap', parameters: {fontSize: 12, color: '#38bdf8'}}),
+    text('fps.prompt.text', 'TAP TO SHOOT', 0, 0, 170, 28, {parentId: 'fps.prompt.wrap', parameters: {fontSize: 12, color: '#38bdf8'}}),
 
     // Center tactical sci-fi reticle + red lock-on flash + additive plasma spark trails + incoming enemy fire sparks
     group('fps.reticle', 169, 324, 52, 52),
@@ -350,17 +350,11 @@ export async function createSkyBlasterProject(projectId = 'sky-blaster') {
     behavior('fps.kill.burst.rose', 'fps.reticle', 'emitter', {shape: 'circle', coverage: 'local', count: 18, color: '#fb7185', speed: 195, lifetime: .55, gravity: 110, spread: 360}),
     behavior('fps.incoming.burst', 'fps.reticle', 'emitter', {shape: 'circle', coverage: 'local', count: 18, color: '#fb7185', speed: 250, lifetime: .35, gravity: 40, spread: 360}),
 
-    // Muzzle flash flare positioned right at the twin-barrel tip
-    group('fps.muzzle.wrap', 214, 412, 60, 60),
-    layout('fps.muzzle.wrap', 442, 224, .9, .9),
-    image('fps.muzzle.img', 'fps.icon.burst', 0, 0, 60, 60, {parentId: 'fps.muzzle.wrap', parameters: {opacity: 0}}),
-    behavior('fps.muzzle.flash', 'fps.muzzle.img', 'animation', {property: 'opacity', from: .95, to: 0, seconds: .12, loop: false, easing: 'ease-out'}),
-
-    // Bottom-left sci-fi cyan aim pad (1:1 direct delta aim + drag anywhere on sky)
-    group('fps.joy.wrap', 22, 514, 138, 138),
-    layout('fps.joy.wrap', 48, 214, .92, .92),
-    create('fps.joy', 'native.group.v1', 0, 0, 138, 138, {parentId: 'fps.joy.wrap'}),
-    behavior('fps.joy.stick', 'fps.joy', 'virtual-joystick', {mode: 'fixed', radiusPx: 48, deadZone: 0, drawControl: true, baseColor: '#0f172a7a', knobColor: '#38bdf8f0'}),
+    // Bottom-left sci-fi cyan aim pad anchored to physical bottom-left edge across all screen sizes
+    group('fps.joy.wrap', 10, 518, 152, 152),
+    layout('fps.joy.wrap', 10, 208, 1, 1, {anchor: 'bottom-left', respectSafeArea: false, marginX: 10, marginY: 30}),
+    create('fps.joy', 'native.group.v1', 0, 0, 152, 152, {parentId: 'fps.joy.wrap'}),
+    behavior('fps.joy.stick', 'fps.joy', 'virtual-joystick', {mode: 'fixed', radiusPx: 66, deadZone: 0, drawControl: true, baseColor: '#0f172a7a', knobColor: '#38bdf8f0'}),
     behavior('fps.controller', 'fps.stage', 'fps-controller-3d', {
       x: 0, y: 1.95, z: 5.2, yaw: 0, pitch: 0,
       minYaw: -.95, maxYaw: .95, minPitch: -.42, maxPitch: .48,
@@ -368,16 +362,8 @@ export async function createSkyBlasterProject(projectId = 'sky-blaster') {
       aimJoystickBehaviorId: 'fps.joy.stick', aimMode: 'delta', lookMode: 'drag', bobAmplitude: 0,
     }),
 
-    // Bottom-right pure ICON-ONLY circular sci-fi trigger button (ZERO text!)
-    group('fps.controls.wrap', 270, 540, 92, 92),
-    layout('fps.controls.wrap', 558, 236, .94, .94),
-    ellipse('fps.fire.halo', 0, 0, 92, 92, '#0f172a99', {parentId: 'fps.controls.wrap', parameters: {stroke: '#38bdf8', strokeWidth: 2.5}}),
-    button('fps.fire', 6, 6, 80, 80, '#f43f5e', {parentId: 'fps.controls.wrap', parameters: {presentation: 'flat', hoverFill: '#fb7185', pressedFill: '#be123c', stroke: '#fde047', strokeWidth: 3, radius: 40}}),
-    image('fps.fire.icon', 'fps.icon.fire', 17, 17, 46, 46, {parentId: 'fps.fire'}),
-    press('fps.fire'),
-
-    // Gentle beckoning tutorial hand on icon-only trigger (auto-hides on first input)
-    behavior('fps.tutorial', 'fps.hud', 'tutorial-hand', {targetId: 'fps.fire', mode: 'tap', idleDelaySeconds: .35, hideOnFirstInput: true}),
+    // Gentle beckoning tutorial hand right at the target reticle (auto-hides on first tap/drag!)
+    behavior('fps.tutorial', 'fps.hud', 'tutorial-hand', {targetId: 'fps.reticle', mode: 'tap', idleDelaySeconds: .35, hideOnFirstInput: true}),
 
     // Gameplay bindings
     binding('fps.start', {kind: 'sceneEnter', sceneId: 'scene.play'}, [
@@ -394,12 +380,11 @@ export async function createSkyBlasterProject(projectId = 'sky-blaster') {
       {kind: 'playAudio', behaviorId: 'fps.sfx.ambient'},
     ]),
 
-    // Single signature twin-barrel plasma cannon fire binding
-    binding('fps.shoot', {kind: 'click', componentId: 'fps.fire'}, [
+    // Any press anywhere on the viewport (outside the joystick) fires the twin-barrel plasma cannon!
+    binding('fps.shoot', {kind: 'click', componentId: 'fps.stage'}, [
       {kind: 'add', variableId: 'fps.shots', value: 1},
       {kind: 'setComponent', componentId: 'fps.prompt.wrap', key: 'visible', value: false},
       {kind: 'raycast3d', stageId: 'fps.stage', mode: 'crosshair', maxDistance: 60, targetTeam: 'enemy'},
-      {kind: 'animate', behaviorId: 'fps.muzzle.flash'},
       {kind: 'cameraShake', intensity: 3.5, seconds: .08},
       {kind: 'screenFlash', color: '#38bdf8', opacity: .09, seconds: .06},
       {kind: 'playAudio', behaviorId: 'fps.sfx.blaster'},

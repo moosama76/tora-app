@@ -32,12 +32,13 @@ export function createNetworkBridge(network){
  throw Error('E_NATIVE_TARGET');
 }
 export function computeSafeArea(stage){
+ const l=stage.left??0,t=stage.top??0,r=stage.right??(l+stage.width),b=stage.bottom??(t+stage.height);
  const zones=[
-  {id:'sdk-top-left',left:0,top:0,right:Math.min(48,stage.width),bottom:Math.min(48,stage.height)},
-  {id:'sdk-top-right',left:Math.max(0,stage.width-56),top:0,right:stage.width,bottom:Math.min(56,stage.height)},
-  {id:'sdk-bottom-left',left:0,top:Math.max(0,stage.height-28),right:Math.min(48,stage.width),bottom:stage.height},
+  {id:'sdk-top-left',left:l,top:t,right:Math.min(l+48,r),bottom:Math.min(t+48,b)},
+  {id:'sdk-top-right',left:Math.max(l,r-56),top:t,right:r,bottom:Math.min(t+56,b)},
+  {id:'sdk-bottom-left',left:l,top:Math.max(t,b-28),right:Math.min(l+48,r),bottom:b},
  ];
- return {left:Math.min(48,stage.width),top:Math.min(56,stage.height),right:Math.max(0,stage.width-56),bottom:Math.max(0,stage.height-28),zones};
+ return {left:Math.min(l+48,r),top:Math.min(t+56,b),right:Math.max(l,r-56),bottom:Math.max(t,b-28),zones};
 }
 function measuredTextWidth(ctx,value){const width=ctx.measureText?.(value)?.width,size=/(\d+(?:\.\d+)?)px/.exec(ctx.font||'');return Number.isFinite(width)?width:[...value].length*(size?Number(size[1]):16)*.6;}
 function standardTextLines(ctx,text,p,fontSize){
@@ -100,7 +101,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  for(const a of project.assets)if(a.mime.startsWith('image/')){const img=new Image();img.src='data:'+a.mime+';base64,'+a.data;images.set(a.id,img);}
  let scene=sceneId,variables={},instances=[],particles=[],animations=[],queue=[],contacts=new Set(),contactPairs=new Map(),time=0,ambientTime=0,serial=0,acc=0,last=0,paused=false,frameEvents=0,frameActions=0,halted=false,diagnostics=[],audio,audioUnlock,drag,hover,pressed,pressPointerId,raf,transition,selected,paint=[],pendingStore,floatingTexts=[],screenFlashes=[],shake,tutorialInputAt=0,tutorialHadInput=false,activeTutorialHands=0,started=network==='standalone',networkReady=network==='standalone',networkVisible=network==='standalone',closed=false,destroyed=false;
- const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
+ const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
  const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),fpsStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,stage3dMgr;
@@ -133,6 +134,14 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   for(let axis=0;axis<4;axis++)result[axis]*=scale;
   return result;
  }
+ function anchorBounds(stage){
+  /* 3d:start */
+  if(stage3dMgr&&fullBleed3dIds.size>0&&renderBleed){
+   return {left:renderBleed.x,top:renderBleed.y,right:renderBleed.x+renderBleed.w,bottom:renderBleed.y+renderBleed.h,width:renderBleed.w,height:renderBleed.h};
+  }
+  /* 3d:end */
+  return {left:0,top:0,right:stage.width,bottom:stage.height,width:stage.width,height:stage.height};
+ }
  function transform(c){
   const authored=c.transform,current=overrides.get(c.runtimeId??c.id)?.transform??authored;
   const layout=responsiveLayouts.get(c.prototypeId??c.id);
@@ -148,7 +157,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   const anchor=layout.anchor??'none';
   if(anchor==='none'&&!layout.respectSafeArea)return pressTransform(c,result);
-  const safe=layout.respectSafeArea?computeSafeArea(stage):{left:0,top:0,right:stage.width,bottom:stage.height},p=props(c),mx=layout.marginX??0,my=layout.marginY??0;
+  const bounds=anchorBounds(stage),safe=layout.respectSafeArea?computeSafeArea(bounds):bounds,p=props(c),mx=layout.marginX??0,my=layout.marginY??0;
   const width=Math.abs(result[0])*p.width+Math.abs(result[2])*p.height,height=Math.abs(result[1])*p.width+Math.abs(result[3])*p.height;
   if(anchor!=='none'){
    result[4]=anchor.endsWith('left')?safe.left+mx:anchor.endsWith('right')?safe.right-width-mx:(safe.left+safe.right-width)/2;
@@ -622,30 +631,57 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  function unlockAudio(fromGesture=false){if(!audio)return Promise.resolve(undefined);if(audio.state==='running'){Promise.resolve().then(flushPendingMusic);return Promise.resolve(audio);}if(!audioUnlock||fromGesture){const context=audio,attempt=Promise.resolve().then(()=>context.resume()).then(()=>{if(context.state==='running'){flushPendingMusic();return context;}return undefined;}).catch(()=>undefined).finally(()=>{if(audioUnlock===attempt)audioUnlock=undefined;});audioUnlock=attempt;}return audioUnlock;}
  function updateAudioMix(){const voices=[...audioVoices.values()],speaking=voices.some(voice=>voice.bus==='voice'),stinger=voices.some(voice=>voice.bus==='stinger'),duck=stinger?.2:speaking?.25:1;for(const voice of voices){const volume=voice.volume*hostVolume*(voice.bus==='music'?duck:1);if(voice.gain.gain.setTargetAtTime)voice.gain.gain.setTargetAtTime(volume,audio.currentTime,.04);else voice.gain.gain.value=volume;}}
+ function buildSeamlessLoopBuffer(context,buffer){
+  if(!buffer||typeof context.createBuffer!=='function'||typeof buffer.getChannelData!=='function'||!buffer.numberOfChannels)return buffer;
+  const sr=buffer.sampleRate||44100,len=buffer.length;
+  if(len<Math.round(sr*.2))return buffer;
+  const channels=buffer.numberOfChannels,thresh=.002;
+  let first=len,last=0;
+  for(let c=0;c<channels;c++){
+   const data=buffer.getChannelData(c);
+   for(let i=0;i<first;i++)if(Math.abs(data[i])>thresh){first=i;break;}
+   for(let i=len-1;i>last;i--)if(Math.abs(data[i])>thresh){last=i;break;}
+  }
+  if(first>=last)return buffer;
+  const activeLen=last-first+1;
+  if(activeLen<Math.round(sr*.15))return buffer;
+  const fadeLen=Math.min(Math.round(sr*.06),Math.floor(activeLen*.1)),outLen=activeLen-fadeLen;
+  if(fadeLen<8||outLen<Math.round(sr*.1))return buffer;
+  const out=context.createBuffer(channels,outLen,sr);
+  for(let c=0;c<channels;c++){
+   const src=buffer.getChannelData(c),dst=out.getChannelData(c);
+   for(let i=0;i<fadeLen;i++){const t=i/fadeLen;dst[i]=src[first+i]*Math.sin(t*Math.PI*.5)+src[first+outLen+i]*Math.cos(t*Math.PI*.5);}
+   for(let i=fadeLen;i<outLen;i++)dst[i]=src[first+i];
+  }
+  return out;
+ }
  function connectVoice(source,gain,b){const bus=b.parameters.bus??'sfx';source.connect(gain);gain.connect(audio.destination);audioSources.add(source);audioVoices.set(source,{gain,bus,volume:b.parameters.volume});source.onended=()=>{audioSources.delete(source);audioVoices.delete(source);if(b.parameters.loop)loopingAudio.delete(b.id);updateAudioMix();};updateAudioMix();}
  async function sound(b){
   if(audioSources.size>=32)return;
-  if(!audio){if(b.parameters.loop)pendingLoopAudio.set(b.id,b);return;}
+  const shouldLoop=Boolean(b.parameters.loop);
+  if(!audio){if(shouldLoop)pendingLoopAudio.set(b.id,b);return;}
   const context=audio,epoch=audioEpoch,cooldown=b.parameters.cooldownMs??45,now=context.currentTime;
   if(cooldown>0&&now-(audioCooldowns.get(b.id)??-Infinity)<cooldown/1000)return;
-  if(b.parameters.loop&&loopingAudio.has(b.id))return;
+  if(shouldLoop&&loopingAudio.has(b.id))return;
   const target=byId.get(b.componentId),asset=assets.get(target?.assetSlots[0]?.assetId),isSampled=asset?.mime==='audio/wav'||asset?.mime==='audio/mpeg';
   if(!isSampled&&b.parameters.allowSynthFallback===false){blockedAudio++;return;}
   audioCooldowns.set(b.id,now);
-  if(context.state!=='running'&&!await unlockAudio()){if(b.parameters.loop)pendingLoopAudio.set(b.id,b);return;}
+  if(context.state!=='running'&&!await unlockAudio()){if(shouldLoop)pendingLoopAudio.set(b.id,b);return;}
   if(audio!==context||context.state!=='running'||epoch!==audioEpoch||audioSources.size>=32)return;
   const count=audioPitchCounts.get(b.id)??0,pattern=[0,-.5,.5,-1,1],jitter=(b.parameters.pitchJitter??0)*pattern[count%pattern.length],combo=Number(variables[b.parameters.pitchVariableId]??0),pitch=Math.max(-12,Math.min(12,jitter+combo*(b.parameters.pitchStep??0))),playbackRate=2**(pitch/12);
   audioPitchCounts.set(b.id,count+1);
   if(isSampled){
-   if(b.parameters.loop)loopingAudio.add(b.id);
+   if(shouldLoop)loopingAudio.add(b.id);
    try{
     let buffer=decodedAudio.get(asset.hash);
     if(!buffer){const bin=atob(asset.data),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);buffer=await new Promise((resolve,reject)=>{
      const pending=context.decodeAudioData(raw.buffer,resolve,reject);
      if(pending&&typeof pending.then==='function')pending.then(resolve,reject);
     });decodedAudio.set(asset.hash,buffer);}
-    if(audio!==context||context.state!=='running'||epoch!==audioEpoch||audioSources.size>=32){if(b.parameters.loop&&epoch===audioEpoch)loopingAudio.delete(b.id);return;}
-    const source=context.createBufferSource(),gain=context.createGain();source.buffer=buffer;source.loop=b.parameters.loop;if(source.playbackRate)source.playbackRate.value=playbackRate;gain.gain.value=b.parameters.volume;connectVoice(source,gain,b);source.start();
+    if(audio!==context||context.state!=='running'||epoch!==audioEpoch||audioSources.size>=32){if(shouldLoop&&epoch===audioEpoch)loopingAudio.delete(b.id);return;}
+    let playBuffer=buffer;
+    if(shouldLoop){playBuffer=decodedLoopAudio.get(asset.hash);if(!playBuffer){playBuffer=buildSeamlessLoopBuffer(context,buffer);decodedLoopAudio.set(asset.hash,playBuffer);}}
+    const source=context.createBufferSource(),gain=context.createGain();source.buffer=playBuffer;source.loop=shouldLoop;if(source.playbackRate)source.playbackRate.value=playbackRate;if(shouldLoop&&gain.gain.setValueAtTime&&gain.gain.linearRampToValueAtTime){gain.gain.setValueAtTime(.0001,context.currentTime);gain.gain.linearRampToValueAtTime(b.parameters.volume,context.currentTime+.025);}else gain.gain.value=b.parameters.volume;connectVoice(source,gain,b);source.start();
    }catch{loopingAudio.delete(b.id);diagnose('Audio decode failed');}
    return;
   }
@@ -948,7 +984,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  /* 3d:end */
  function clipStage(on){
   if(on===stageClipped)return;
-  if(on){ctx.save();ctx.beginPath();ctx.rect(0,0,stageClipRect.width,stageClipRect.height);ctx.clip();stageClipped=true;}
+  if(on){ctx.save();ctx.beginPath();ctx.rect(stageClipRect.left??0,stageClipRect.top??0,stageClipRect.width,stageClipRect.height);ctx.clip();stageClipped=true;}
   else{ctx.restore();stageClipped=false;}
  }
  function drawObject(c,parent=identityMatrix(),clips=[],instance,unstacked=false){if(c.contract==='native.mesh3d.v1')return;const p=props(c),maskBehavior=behaviorOn('erase-mask',c.prototypeId??c.id);if(!p.visible||p.opacity<=0)return;const m=multiplyMatrix(parent,transform(c));
@@ -1090,18 +1126,18 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(hoverDrop&&visible(hoverDrop.c)){const c=hoverDrop.c,p=props(c);ctx.save();ctx.transform(...world(c));ctx.strokeStyle=hoverDrop.highlightColor??'#ffffff';ctx.lineWidth=4;ctx.globalAlpha=.85;ctx.strokeRect(-4,-4,p.width+8,p.height+8);ctx.restore();}
   if(drag?.b.parameters.bringToFront){const c=object(drag.targetId);if(c)drawObject(c,c.parentId?world(object(c.parentId)):identityMatrix(),[],c.prototypeId);}
  }
- function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.shape==='pixel-confetti'||p.shape==='confetti')continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
+ function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */stageClipRect=anchorBounds(stage);paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.shape==='pixel-confetti'||p.shape==='confetti')continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
  function auditViewport(ids){
   const required=Array.isArray(ids)?[...new Set(ids)]:undefined;
   render();
-  const stage=viewport(),found=new Set(),issues=[];
+  const stage=viewport(),boundsRect=anchorBounds(stage),found=new Set(),issues=[];
   for(const row of paint){
    const id=row.c.prototypeId??row.c.id;
    if(row.c.contract==='native.group.v1'||(required&&!required.includes(id)))continue;
    found.add(id);
    const bounds=geometry(row.c,row.m),stroke=(props(row.c).strokeWidth??0)/2;
    bounds.left-=stroke;bounds.right+=stroke;bounds.top-=stroke;bounds.bottom+=stroke;
-   const overflow={left:Math.max(0,-bounds.left),right:Math.max(0,bounds.right-stage.width),top:Math.max(0,-bounds.top),bottom:Math.max(0,bounds.bottom-stage.height)};
+   const overflow={left:Math.max(0,boundsRect.left-bounds.left),right:Math.max(0,bounds.right-boundsRect.right),top:Math.max(0,boundsRect.top-bounds.top),bottom:Math.max(0,bounds.bottom-boundsRect.bottom)};
    if(Object.values(overflow).some(value=>value>.01))issues.push({id,contract:row.c.contract,bounds,overflow});
   }
   const missing=required?required.filter(id=>!found.has(id)):[];
@@ -1110,11 +1146,11 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  function auditSceneLayout({ids,interactiveIds,network='standalone',minTouchPx=44}={}){
   const required=Array.isArray(ids)?[...new Set(ids)]:undefined;
   render();
-  const stage=viewport(),scale=Math.min(canvas.clientWidth/stage.width,canvas.clientHeight/stage.height),safe=computeSafeArea(stage,network),defects=[],found=new Set();
+  const stage=viewport(),boundsRect=anchorBounds(stage),scale=Math.min(canvas.clientWidth/stage.width,canvas.clientHeight/stage.height),safe=computeSafeArea(boundsRect,network),defects=[],found=new Set();
   const selected=row=>!required||required.includes(row.c.prototypeId??row.c.id);
   const rows=paint.filter(selected),automatic=new Set(project.events.filter(event=>event.kind==='click').map(event=>event.componentId));
   for(const behavior of project.gameplay)if(['drag','match-tile','aim-launch','aim-launch-3d','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind))automatic.add(behavior.componentId);
-  const interactive=new Set(interactiveIds??automatic),anywhereAim=new Set(project.gameplay.filter(b=>['aim-launch','aim-launch-3d','swipe-input','hold-charge','draw-stroke','virtual-joystick'].includes(b.kind)&&(b.parameters.dragMode==='anywhere'||b.kind==='draw-stroke'||(b.kind==='virtual-joystick'&&b.parameters.mode==='floating'))).map(b=>b.componentId)),isInteractive=row=>interactive.has(row.c.prototypeId??row.c.id);
+  const interactive=new Set(interactiveIds??automatic),anywhereAim=new Set([...project.gameplay.filter(b=>['aim-launch','aim-launch-3d','swipe-input','hold-charge','draw-stroke','virtual-joystick'].includes(b.kind)&&(b.parameters.dragMode==='anywhere'||b.kind==='draw-stroke'||(b.kind==='virtual-joystick'&&b.parameters.mode==='floating'))).map(b=>b.componentId),...project.components.filter(c=>c.contract==='native.stage3d.v1').map(c=>c.id)]),isInteractive=row=>interactive.has(row.c.prototypeId??row.c.id);
   const add=(kind,severity,id,detail,metrics,otherId)=>defects.push({kind,severity,id,...(otherId?{otherId}:{}),detail,metrics});
   const clippedBounds=clip=>{const corners=[[0,0],[clip.width,0],[clip.width,clip.height],[0,clip.height]].map(([x,y])=>point(clip.matrix,x,y));return {left:Math.min(...corners.map(p=>p.x)),right:Math.max(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),bottom:Math.max(...corners.map(p=>p.y))};};
   for(const row of rows){
@@ -1125,7 +1161,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    const isFullBleedBackdrop=(row.c.contract==='native.image.v1'&&row.clips.length===0&&props(row.c).fit==='cover'&&bounds.left<=0&&bounds.top<=0&&bounds.right>=stage.width&&bounds.bottom>=stage.height)||(row.c.contract==='native.stage3d.v1'&&bounds.left<=0&&bounds.top<=0&&bounds.right>=stage.width&&bounds.bottom>=stage.height);
    const fullBleed=(row.c.contract==='native.rectangle.v1'&&stroke===0&&bounds.left<=0&&bounds.top<=0&&bounds.right>=stage.width&&bounds.bottom>=stage.height)||isFullBleedBackdrop;
    if(!structural){
-    const overflow={left:Math.max(0,-bounds.left),right:Math.max(0,bounds.right-stage.width),top:Math.max(0,-bounds.top),bottom:Math.max(0,bounds.bottom-stage.height)};
+    const overflow={left:Math.max(0,boundsRect.left-bounds.left),right:Math.max(0,bounds.right-boundsRect.right),top:Math.max(0,boundsRect.top-bounds.top),bottom:Math.max(0,bounds.bottom-boundsRect.bottom)};
     if(!fullBleed&&!inCameraWorld(row.c)&&Object.values(overflow).some(value=>value>.01))add('stage-overflow','blocker',id,'Component extends beyond the active stage.',{bounds,overflow});
     if(row.c.contract==='native.image.v1'&&row.clips.length===0){
      const bw=bounds.right-bounds.left,bh=bounds.bottom-bounds.top;
@@ -1159,7 +1195,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
     if(width>.01&&height>.01)add('sdk-safe-area-collision','blocker',id,'Component intersects a reserved ad-SDK overlay zone.',{bounds,zone,intersection:{width,height},network});
    }
   }
-  const interactiveRows=rows.filter(row=>isInteractive(row)&&row.c.contract!=='native.group.v1');
+  const interactiveRows=rows.filter(row=>isInteractive(row)&&row.c.contract!=='native.group.v1'&&row.c.contract!=='native.stage3d.v1');
   for(let first=0;first<interactiveRows.length;first++)for(let second=first+1;second<interactiveRows.length;second++){
    const a=interactiveRows[first],b=interactiveRows[second],aid=a.c.prototypeId??a.c.id,bid=b.c.prototypeId??b.c.id;
    if(aid===bid||isDescendant(a.c,b.c.id)||isDescendant(b.c,a.c.id))continue;
@@ -1297,7 +1333,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const stage=viewport(),r=canvas.getBoundingClientRect(),scale=Math.min(r.width/stage.width,r.height/stage.height);
   return {x:(e.clientX-r.left-(r.width-stage.width*scale)/2)/scale,y:(e.clientY-r.top-(r.height-stage.height*scale)/2)/scale};
  }
- function inside(row,p){try{for(const clip of row.clips){const q=point(inverseMatrix(clip.matrix),p.x,p.y);if(q.x<0||q.y<0||q.x>clip.width||q.y>clip.height)return false;}const q=point(inverseMatrix(row.m),p.x,p.y),v=props(row.c);if(row.c.contract==='native.path.v1'){const path=new Path2D();for(const [cmd,...args]of v.commands)({M:()=>path.moveTo(...args),L:()=>path.lineTo(...args),C:()=>path.bezierCurveTo(...args),Q:()=>path.quadraticCurveTo(...args),Z:()=>path.closePath()})[cmd]();ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.lineWidth=v.strokeWidth;const hit=ctx.isPointInPath(path,q.x,q.y)||(v.strokeWidth>0&&ctx.isPointInStroke(path,q.x,q.y));ctx.restore();return hit;}if(row.c.contract==='native.ellipse.v1')return ((q.x-v.width/2)/(v.width/2))**2+((q.y-v.height/2)/(v.height/2))**2<=1;return q.x>=0&&q.y>=0&&q.x<=v.width&&q.y<=v.height;}catch{return false;}}
+ function inside(row,p){try{/* 3d:start */if(row.c.contract==='native.stage3d.v1'&&fullBleed3dIds.has(row.c.id)&&renderBleed)return p.x>=renderBleed.x&&p.y>=renderBleed.y&&p.x<=renderBleed.x+renderBleed.w&&p.y<=renderBleed.y+renderBleed.h;/* 3d:end */for(const clip of row.clips){const q=point(inverseMatrix(clip.matrix),p.x,p.y);if(q.x<0||q.y<0||q.x>clip.width||q.y>clip.height)return false;}const q=point(inverseMatrix(row.m),p.x,p.y),v=props(row.c);if(row.c.contract==='native.path.v1'){const path=new Path2D();for(const [cmd,...args]of v.commands)({M:()=>path.moveTo(...args),L:()=>path.lineTo(...args),C:()=>path.bezierCurveTo(...args),Q:()=>path.quadraticCurveTo(...args),Z:()=>path.closePath()})[cmd]();ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.lineWidth=v.strokeWidth;const hit=ctx.isPointInPath(path,q.x,q.y)||(v.strokeWidth>0&&ctx.isPointInStroke(path,q.x,q.y));ctx.restore();return hit;}if(row.c.contract==='native.ellipse.v1')return ((q.x-v.width/2)/(v.width/2))**2+((q.y-v.height/2)/(v.height/2))**2<=1;return q.x>=0&&q.y>=0&&q.x<=v.width&&q.y<=v.height;}catch{return false;}}
  function hit(p){return [...paint].reverse().find(r=>r.c.contract!=='native.group.v1'&&r.c.sceneId===scene&&object(r.c.id)&&visible(r.c)&&inside(r,p));}
  function ancestors(c){const a=[];while(c){a.push(c);c=object(c.parentId);}return a;}
  function aimVelocity(){
@@ -1393,13 +1429,23 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    updateAim3d(p);canvas.setPointerCapture?.(e.pointerId);return;
   }
  }
- const hasClickTarget=chain.some(c=>(c.contract==='native.button.v1'&&props(c).enabled)||project.events.some(event=>event.kind==='click'&&event.componentId===(c.prototypeId??c.id)));
- if(stage3dMgr&&!activeLook&&!hasClickTarget){
-  const fpsBeh=project.gameplay.find(b=>b.kind==='fps-controller-3d'&&b.parameters.lookMode!=='none'&&byId.get(b.componentId)?.sceneId===scene);
+ const hasButton=chain.some(c=>c.contract==='native.button.v1'&&props(c).enabled);
+ const hasClickTarget=hasButton||chain.some(c=>project.events.some(event=>event.kind==='click'&&event.componentId===(c.prototypeId??c.id)));
+ if(stage3dMgr&&!hasButton){
+  const fpsBeh=project.gameplay.find(b=>b.kind==='fps-controller-3d'&&byId.get(b.componentId)?.sceneId===scene);
   if(fpsBeh){
    const stageComp=byId.get(fpsBeh.componentId),local=point(inverseMatrix(world(stageComp)),p.x,p.y),sp=props(stageComp);
    if(fullBleed3dIds.has(stageComp.id)||(local.x>=0&&local.y>=0&&local.x<=sp.width&&local.y<=sp.height)){
-    ensureFpsState(fpsBeh);activeLook={pointerId:e.pointerId,stageId:stageComp.id,behavior:fpsBeh,last:p};canvas.setPointerCapture?.(e.pointerId);return;
+    const stageClick=project.events.some(event=>event.kind==='click'&&event.componentId===stageComp.id);
+    if(!activeLook&&fpsBeh.parameters.lookMode!=='none'){
+     ensureFpsState(fpsBeh);activeLook={pointerId:e.pointerId,stageId:stageComp.id,behavior:fpsBeh,last:p};canvas.setPointerCapture?.(e.pointerId);
+    }
+    if(stageClick){
+     frameEvents=frameActions=0;halted=false;
+     emit({kind:'click',componentId:stageComp.id,targetId:stageComp.id,pointerId:e.pointerId});
+     process();render();return;
+    }
+    if(!hasClickTarget)return;
    }
   }
  }

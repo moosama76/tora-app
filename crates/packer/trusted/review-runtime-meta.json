@@ -52,7 +52,7 @@
     "packages/adapters/src/tiktok.ts",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 870991,
-  "sha256": "sha256:e0a4b2ef60013d550a32212e21563abab8103a57a088bed07e3b471be4f82425",
+  "javascriptBytes": 872876,
+  "sha256": "sha256:bf43320f835b0ed76468b32c7aab8fc272b0c26e4997af588260a2292a0c60ef",
   "externalImports": []
 }

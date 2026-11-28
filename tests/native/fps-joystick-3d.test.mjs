@@ -224,6 +224,124 @@ test('full-bleed stage3d preserves scene z-order above background rectangles and
  }
 });
 
+test('anchored controls in full-bleed 3D scenes pin to physical screen edges and bottom without audit overflow',()=>{
+ const prior=new Map(),set=(key,value)=>{prior.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});};
+ set('requestAnimationFrame',()=>1);set('cancelAnimationFrame',()=>{});set('document',{hidden:false,addEventListener(){},removeEventListener(){},createElement(){return {width:1,height:1,getContext:()=>null,addEventListener(){},removeEventListener(){}};}});set('devicePixelRatio',1);
+ const ctx=new Proxy({globalAlpha:1,measureText:text=>({width:String(text).length*10})},{get:(o,k)=>k in o?o[k]:()=>{}});
+ const canvas={clientWidth:844,clientHeight:390,getContext:()=>ctx,addEventListener(){},removeEventListener(){},setPointerCapture(){},releasePointerCapture(){},hasPointerCapture(){return false;},getBoundingClientRect(){return {left:0,top:0,width:844,height:390};}};
+ const {project}=applyOperations(emptyProject({id:'bleed-anchor-test',name:'Bleed Anchor Test'}),[
+  comp('stage.wrap','native.group.v1',{width:390,height:700},{order:0}),
+  behavior('stage.wrap.layout','stage.wrap','responsive-layout',{x:0,y:0,scaleX:700/390,scaleY:390/700}),
+  comp('stage3d','native.stage3d.v1',{width:390,height:700,skyColor:'#241c4a',introLift:0},{parentId:'stage.wrap',order:1}),
+  comp('fire.wrap','native.group.v1',{width:128,height:128},{transform:[1,0,0,1,250,556],order:2}),
+  behavior('fire.wrap.layout','fire.wrap','responsive-layout',{x:560,y:246,scaleX:1,scaleY:1,anchor:'bottom-right',respectSafeArea:false,marginX:12,marginY:16}),
+  comp('fire.btn','native.button.v1',{width:114,height:114},{parentId:'fire.wrap',transform:[1,0,0,1,7,7],order:3}),
+ ]);
+ const runtime=mountNative(project,canvas);
+ try{
+  const auditWide=runtime.auditSceneLayout();
+  assert.equal(auditWide.defects.filter(d=>d.severity==='blocker').length,0,JSON.stringify(auditWide.defects));
+  const auditVpWide=runtime.auditViewport(['fire.btn']);
+  assert.equal(auditVpWide.ok,true,JSON.stringify(auditVpWide));
+  canvas.clientWidth=430;canvas.clientHeight=932;canvas.getBoundingClientRect=()=>({left:0,top:0,width:430,height:932});
+  const auditTall=runtime.auditSceneLayout();
+  assert.equal(auditTall.defects.filter(d=>d.severity==='blocker').length,0,JSON.stringify(auditTall.defects));
+ }finally{
+  runtime.destroy();
+  for(const [key,descriptor]of prior)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+ }
+});
+
+test('looping audio trims MP3 padding with seamless equal-power crossfade while one-shot ending stingers play once',async()=>{
+ const prior=new Map(),set=(key,value)=>{prior.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});};
+ const sources=[];
+ class MockBuffer{
+  constructor(channels,length,sampleRate){this.numberOfChannels=channels;this.length=length;this.sampleRate=sampleRate;this.duration=length/sampleRate;this.ch=Array.from({length:channels},()=>new Float32Array(length));}
+  getChannelData(c){return this.ch[c];}
+ }
+ class MockAudio{
+  constructor(){this.state='running';this.currentTime=0;this.destination={};}
+  resume(){return Promise.resolve();}
+  suspend(){return Promise.resolve();}
+  close(){return Promise.resolve();}
+  createBuffer(c,l,sr){return new MockBuffer(c,l,sr);}
+  decodeAudioData(_buf,ok){
+   const b=new MockBuffer(1,22000,10000),d=b.getChannelData(0);
+   for(let i=1000;i<21000;i++)d[i]=Math.sin((i-1000)*.1)*.5;
+   ok?.(b);return Promise.resolve(b);
+  }
+  createBufferSource(){const s={loop:false,buffer:null,playbackRate:{value:1},stopped:false,connect(){},disconnect(){},start(){},stop(){this.stopped=true;}};sources.push(s);return s;}
+  createGain(){return {gain:{value:1,setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};}
+ }
+ set('AudioContext',MockAudio);set('requestAnimationFrame',()=>1);set('cancelAnimationFrame',()=>{});set('document',{hidden:false,addEventListener(){},removeEventListener(){},createElement(){return {width:1,height:1,getContext:()=>null,addEventListener(){},removeEventListener(){}};}});set('devicePixelRatio',1);
+ const listeners=new Map(),ctx=new Proxy({globalAlpha:1,measureText:text=>({width:String(text).length*10})},{get:(o,k)=>k in o?o[k]:()=>{}});
+ const canvas={clientWidth:390,clientHeight:700,getContext:()=>ctx,addEventListener(t,fn){listeners.set(t,fn);},removeEventListener(){},setPointerCapture(){},releasePointerCapture(){},hasPointerCapture(){return false;},getBoundingClientRect(){return {left:0,top:0,width:390,height:700};}};
+ const {project}=applyOperations(emptyProject({id:'audio-loop-test',name:'Audio Loop Test'}),[
+  {kind:'registerAsset',asset:{id:'a.amb',hash:'sha256:'+'1'.repeat(64),mime:'audio/mpeg',bytes:3,rights:'CC0',provenance:'test'}},
+  {kind:'registerAsset',asset:{id:'a.win',hash:'sha256:'+'2'.repeat(64),mime:'audio/mpeg',bytes:3,rights:'CC0',provenance:'test'}},
+  {kind:'createScene',scene:{id:'scene.win',label:'Win',role:'end-card'}},
+  comp('play','native.button.v1',{width:120,height:80},{transform:[1,0,0,1,40,100]}),
+  comp('go','native.button.v1',{width:120,height:80},{transform:[1,0,0,1,200,100]}),
+  comp('sfx.amb.host','native.group.v1',{width:4,height:4},{assetSlots:[{slotId:'source',assetId:'a.amb'}]}),
+  comp('sfx.win.host','native.group.v1',{width:4,height:4},{assetSlots:[{slotId:'source',assetId:'a.win'}]}),
+  behavior('sfx.amb','sfx.amb.host','audio',{bus:'music',role:'ambient',loop:true,volume:.2,frequency:220,seconds:1}),
+  behavior('sfx.win','sfx.win.host','audio',{bus:'stinger',role:'win',loop:false,volume:.3,frequency:440,seconds:.4}),
+  binding('play.amb',{kind:'click',componentId:'play'},[{kind:'playAudio',behaviorId:'sfx.amb'}]),
+  binding('go.win',{kind:'click',componentId:'go'},[{kind:'changeScene',sceneId:'scene.win'}]),
+  binding('win.enter',{kind:'sceneEnter',sceneId:'scene.win'},[{kind:'playAudio',behaviorId:'sfx.win'}]),
+ ]);
+ project.assets[0].data='AAAA';
+ project.assets[1].data='AAAA';
+ const runtime=mountNative(project,canvas);
+ try{
+  listeners.get('pointerdown')?.({clientX:80,clientY:140,pointerId:1,isPrimary:true,isTrusted:true,button:0});
+  listeners.get('pointerup')?.({clientX:80,clientY:140,pointerId:1,isPrimary:true,isTrusted:true,button:0});
+  for(let i=0;i<10&&!sources.length;i++)await Promise.resolve();
+  assert.equal(sources[0].loop,true,'ambient music must loop');
+  assert.ok(sources[0].buffer.length<20000,'looping audio trims MP3 silence padding and crossfades');
+  const out=sources[0].buffer.getChannelData(0);
+  assert.ok(Math.abs(out[0]-out[out.length-1])<.1,'loop seam must be continuous');
+  listeners.get('pointerdown')?.({clientX:240,clientY:140,pointerId:2,isPrimary:true,isTrusted:true,button:0});
+  listeners.get('pointerup')?.({clientX:240,clientY:140,pointerId:2,isPrimary:true,isTrusted:true,button:0});
+  for(let i=0;i<10&&sources.length<2;i++)await Promise.resolve();
+  assert.equal(runtime.state().scene,'scene.win');
+  assert.equal(sources[1].loop,false,'ending stinger must play once and not loop');
+ }finally{
+  runtime.destroy();
+  for(const [key,descriptor]of prior)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+ }
+});
+
+test('FPS tap-anywhere fires on press anywhere outside joystick while still supporting drag-look',()=>{
+ const h=harness([
+  variable('shots'),
+  comp('stage','native.stage3d.v1',{width:390,height:700,cameraFov:70,landscapeCameraFov:52,introLift:0},{order:-10}),
+  comp('reticle','native.rectangle.v1',{width:40,height:40},{transform:[1,0,0,1,175,330],order:1}),
+  comp('joy','native.group.v1',{width:140,height:140},{transform:[1,0,0,1,10,520],order:2}),
+  behavior('joy.stick','joy','virtual-joystick',{mode:'fixed',radiusPx:60,deadZone:0}),
+  behavior('fps','stage','fps-controller-3d',{x:0,y:1.6,z:6,yaw:0,pitch:0,moveSpeed:0,lookSensitivity:.01,aimJoystickBehaviorId:'joy.stick',aimMode:'delta',lookMode:'drag'}),
+  binding('shoot',{kind:'click',componentId:'stage'},[{kind:'add',variableId:'shots',value:1}]),
+ ]);
+ try{
+  // Pressing inside joystick must NOT misfire
+  h.event('pointerdown',60,580,1,true);
+  h.event('pointermove',90,580,1,true);
+  assert.equal(h.runtime.state().variables.shots,0);
+  // Pressing on center reticle (or anywhere outside joystick) fires immediately AND supports drag-look
+  h.event('pointerdown',195,350,2,false);
+  assert.equal(h.runtime.state().variables.shots,1);
+  h.event('pointerup',195,350,2,false);
+  h.event('pointerup',90,580,1,true);
+  // Pressing open sky fires and dragging turns camera
+  const yawBefore=h.runtime.state().physics3d.fps.stage.yaw;
+  h.event('pointerdown',300,200,3,true);
+  assert.equal(h.runtime.state().variables.shots,2);
+  h.event('pointermove',340,200,3,true);
+  h.event('pointerup',340,200,3,true);
+  assert.notEqual(h.runtime.state().physics3d.fps.stage.yaw,yawBefore);
+ }finally{h.close();}
+});
+
 test('virtual-joystick, fps-controller-3d, raycast3d, and spawnAt3d reject invalid targets',()=>{
  assert.throws(()=>applyOperations(emptyProject({id:'bad-joy',name:'Bad joy'}),[comp('stage','native.stage3d.v1'),behavior('stage.joy','stage','virtual-joystick',{mode:'fixed',radiusPx:50,deadZone:.1})]),/E_NATIVE_PROPERTY/);
  assert.throws(()=>applyOperations(emptyProject({id:'bad-fps',name:'Bad fps'}),[comp('box','native.rectangle.v1'),behavior('box.fps','box','fps-controller-3d',{x:0,y:1.6,z:0,yaw:0,pitch:0,moveSpeed:5,lookSensitivity:.005})]),/E_NATIVE_PHYSICS/);
