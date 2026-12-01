@@ -14,9 +14,16 @@ on:
         description: 'Existing GitHub Release tag matching the checked-out package version'
         type: string
         default: ''
+      rebuild_tag:
+        description: 'Existing Git tag to rebuild and publish with this workflow'
+        type: string
+        default: ''
 
 permissions:
   contents: write
+
+env:
+  RELEASE_BUILD_TAG: ${{ inputs.rebuild_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
   build-native:
@@ -32,7 +39,7 @@ jobs:
             bin: playable
           - target: darwin-x64
             rust_target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             bin: playable
           - target: linux-x64-gnu
             rust_target: x86_64-unknown-linux-gnu
@@ -49,6 +56,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.rebuild_tag && format('refs/tags/{0}', inputs.rebuild_tag) || github.ref }}
       - name: Install Rust toolchain and target
         shell: bash
         run: |
@@ -75,7 +84,14 @@ jobs:
     if: ${{ always() && (needs.build-native.result == 'success' || needs.build-native.result == 'skipped') }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Validate release mode
+        if: ${{ inputs.release_tag && inputs.rebuild_tag }}
+        run: |
+          echo "Choose either release_tag or rebuild_tag."
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.rebuild_tag && format('refs/tags/{0}', inputs.rebuild_tag) || github.ref }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -97,9 +113,9 @@ jobs:
             const path = require("node:path");
             const crypto = require("node:crypto");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const tag = process.env.GITHUB_REF_NAME?.startsWith("v") ? process.env.GITHUB_REF_NAME : "v" + pkg.version;
+            const tag = process.env.RELEASE_BUILD_TAG || "v" + pkg.version;
             const version = tag.replace(/^v/, "");
-            if (version !== pkg.version) throw new Error(`Release tag ${tag} does not match package.json ${pkg.version}`);
+            if (tag !== "v" + pkg.version) throw new Error(`Release tag ${tag} does not match package.json ${pkg.version}`);
             const targets = {};
             const sums = [];
             for (const dir of fs.readdirSync("dist/native").sort()) {
@@ -159,19 +175,20 @@ jobs:
           chmod +x dist/release-assets/linux-x64-gnu-playable
           node --test tests/native/distribution-cli.test.mjs
       - name: Upload GitHub Release assets
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_BUILD_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/release-assets/* --clobber
+          if gh release view "${RELEASE_BUILD_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_BUILD_TAG}" dist/release-assets/* --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" dist/release-assets/* \
-              --title "Tora ${GITHUB_REF_NAME}" \
+            gh release create "${RELEASE_BUILD_TAG}" dist/release-assets/* \
+              --verify-tag \
+              --title "Tora ${RELEASE_BUILD_TAG}" \
               --generate-notes
           fi
       - name: Publish npm packages
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_npm == true
+        if: env.RELEASE_BUILD_TAG != '' || inputs.publish_npm == true
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
