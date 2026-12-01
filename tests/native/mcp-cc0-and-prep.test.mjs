@@ -10,6 +10,7 @@ import {createMcpServer} from '../../scripts/lean/native/mcp-server.mjs';
 import {RemoteCc0Fetcher} from '../../scripts/lean/native/remote-cc0-fetcher.mjs';
 import {exportProjectFile} from '../../scripts/lean/native/local-bundle.mjs';
 import {createEditorServer} from '../../scripts/lean/editor.mjs';
+import {makeSimpleGlb,makePatternPng} from '../helpers/cc0-3d-fixtures.mjs';
 
 const publicDns=async()=>[{address:'93.184.216.34',family:4}];
 const response=(body,init={})=>new globalThis.Response(body,{status:200,...init});
@@ -213,7 +214,7 @@ test('MCP tora_prep_assets binds provenance into tora_upload_assets, survives ex
  assert.equal(audioStage.value.status,'STAGED');
 });
 
-test('HTTP API exposes parity routes for /api/assets/catalog, /api/assets/prep, and /api/projects/:id/stage-cc0',async t=>{
+test('MCP and HTTP expose the same remote 3D fetch, search and staging options',async t=>{
  const ws=await mkdtemp(resolve('/tmp/tora-http-cc0-'));
  t.after(()=>rm(ws,{recursive:true,force:true}));
  const store=new ProjectStore(resolve(ws,'.tora/native-projects'),{workspaceRoot:ws});
@@ -258,4 +259,46 @@ test('HTTP API exposes parity routes for /api/assets/catalog, /api/assets/prep, 
  const head=await svc.read('http-cc0');
  assert.equal(head.project.assets.length,1);
  assert.equal(dirname(resolve(ws,prepJson.outputs[0].filePath)).startsWith(resolve(ws,'.tora/prepared-assets')),true);
+
+ const fetchArgs={
+  sourceUrl:'https://kenney.nl/media/models.zip',packId:'models',fileFilter:'Models',fileFilters:['panel.glb'],kind:'mesh',
+  mode:'auto',maxTextureSide:128,targetTriangles:32,targetBytes:160_000,targetHeightMeters:1,pivotMode:'origin',
+  upAxis:'y',preserveGeometry:false,preserveResolution:false,preserveNamedNodes:true,maxFiles:1,
+ };
+ const archive=makeZip([['License.txt','CC0 1.0 Universal'],['Models/panel.glb',makeSimpleGlb(makePatternPng(128,128))]]);
+ const fetcher=new RemoteCc0Fetcher({workspaceRoot:ws,lookup:publicDns,fetchImpl:async()=>response(archive)});
+ const call=await mcpSession(createMcpServer({workspaceRoot:ws,remoteFetcher:fetcher}));
+ assert.equal((await call('tora_brief')).isError,false);
+ const fetched=await call('tora_fetch_cc0_pack',fetchArgs);
+ assert.equal(fetched.isError,false,JSON.stringify(fetched.value));
+ assert.equal(fetched.value.files.length,1);
+ const mesh=fetched.value.files[0];
+ assert.ok(mesh.masterSha256&&mesh.subNodes.includes('panel'));
+ assert.equal(mesh.modelOptions.pivotMode,'origin');
+ const post=(path,body)=>globalThis.fetch(base+path,{method:'POST',headers,body:JSON.stringify(body)});
+ const cachedRes=await post('/api/assets/fetch-cc0',fetchArgs);
+ assert.equal(cachedRes.status,200);
+ const cached=await cachedRes.json();
+ assert.equal(cached.cached,true);
+ assert.equal(cached.files[0].id,mesh.id);
+ const httpCatalog=await (await globalThis.fetch(base+'/api/assets/catalog?kind=mesh&query=panel')).json();
+ assert.equal(httpCatalog.assets[0].id,mesh.id);
+ const mcpCatalog=await call('tora_list_assets',{kind:'mesh',query:'panel'});
+ assert.equal(mcpCatalog.value.assets[0].id,mesh.id);
+
+ const newProject=await post('/api/projects',{id:'http-mesh',name:'HTTP mesh'});
+ assert.equal(newProject.status,201);
+ const httpMesh=await newProject.json();
+ const mcpMesh=await call('tora_create',{id:'mcp-mesh',name:'MCP mesh'});
+ assert.equal(mcpMesh.isError,false,JSON.stringify(mcpMesh.value));
+ const items=[{sourceId:mesh.id,assetId:'panel',maxTextureSide:64,targetTriangles:32,preserveGeometry:true}];
+ const httpStaged=await post('/api/projects/http-mesh/stage-cc0',{expected:{revisionId:httpMesh.revisionId,contentHash:httpMesh.contentHash},items});
+ assert.equal(httpStaged.status,201);
+ const mcpStaged=await call('tora_stage_cc0_assets',{id:'mcp-mesh',expected:mcpMesh.value.expected,items});
+ assert.equal(mcpStaged.isError,false,JSON.stringify(mcpStaged.value));
+ const [httpAsset]=(await httpStaged.json()).assets,[mcpAsset]=mcpStaged.value.assets;
+ assert.equal(httpAsset.hash,mcpAsset.hash);
+ assert.notEqual(httpAsset.hash,mesh.sha256);
+ assert.equal(httpAsset.optimization.originalHash,mesh.masterSha256);
+ assert.ok(httpAsset.optimization.decodedTextureBytes<=64*64*4);
 });

@@ -42,21 +42,28 @@ but human speaker/headphone audition and creative suitability remain separate.
 
 The BYOK creator uses the same validated transaction and media pipeline. Its three
 asset-source modes are enforced server-side: uploads only, uploads plus verified
-CC0, or verified CC0 only. The local catalog records dimensions/durations, style
-families, hashes, authors, source URLs, and license evidence. Live fetching is
-limited to HTTPS Kenney and CC0-filtered OpenGameArt sources, with public-DNS and
-redirect checks, streaming/ZIP limits, media normalization, and immutable cache
-receipts under `.tora/remote-asset-cache/`. Offline or unverifiable remote results
-fall back to local matches and are never staged as verified remote media. A build
-is capped at 12 model turns and four minutes, supports cancellation/retry, and
-persists progress in the intake's `build.json`. Provider use remains billable to
-the creator's connected key.
+CC0, or verified CC0 only. The local catalog records dimensions/durations, 3D
+mesh facts, style families, hashes, authors, source URLs, and license evidence.
+Discovery searches Kenney, Quaternius, and CC0-filtered OpenGameArt. Automatic
+3D fetching was verified with Kenney and OpenGameArt. The fetcher checks that the download
+and each redirect use HTTPS and an allowed origin with public DNS. It applies
+streaming and ZIP limits and stores normalized media with immutable v2 receipts
+under `.tora/remote-asset-cache/`. Each file and model dependency must pass the
+license checks in its nearest directory scope. Same-directory license conflicts
+fail closed. Each 3D preparation variant has a distinct stageable ID and a
+retained lossless master. The receipt records skipped models and their causes.
+Quaternius pages that only expose an external drive return structured
+manual-download guidance. Connectivity failures return local and cached matches.
+Downloads with unverifiable license evidence are rejected. A build is capped at
+12 model turns and four minutes, supports cancellation and retry, and persists
+progress in the intake's `build.json`. Provider use remains billable to the
+creator's connected key.
 
 ## HTTP boundary
 
 Mutations require the exact local Origin and Host, `Content-Type: application/json`,
 and a body no larger than 1 MiB, except project/intake asset uploads, which allow
-12 MiB to carry an 8 MiB raw file in base64 JSON. IDs are local identifiers, never filesystem paths.
+12 MiB to carry an 8 MB raw file in base64 JSON. IDs are local identifiers, never filesystem paths.
 Project IDs use lowercase letters, digits, and hyphens, start with a letter, and
 contain 2–48 characters. Object/record IDs permit lowercase letters, digits,
 underscores, dots, and hyphens, start with a letter, and contain at most 96 characters.
@@ -70,6 +77,12 @@ underscores, dots, and hyphens, start with a letter, and contain at most 96 char
 | `GET /api/creation/capabilities` | Registered visual/behavior contracts, typed defaults, constraints, units, operations, limits, conditions, and actual targets |
 | `POST /api/projects` | `{id,name,kind:"native-scene",androidUrl?}` → empty default scene and working revision |
 | `GET /api/projects` | Valid projects, kind, and native working revision |
+| `GET /api/assets/catalog` | Search verified local/cached assets and optionally live CC0 providers with `query`, `kind`, `styleFamily`, `includeRemote`, and `limit` |
+| `POST /api/assets/fetch-cc0` | Fetch a verified CC0 pack with `sourceUrl`, optional `fileFilter`/`fileFilters`, `kind`, 3D optimization options (`targetTriangles`, texture/byte targets, pivot/up-axis, preservation flags), and `maxFiles`; full parity with `tora_fetch_cc0_pack` |
+| `POST /api/assets/prep` | Prepare one or more workspace image/model items through the same hash-bound pipeline as `tora_prep_assets` |
+| `POST /api/projects/:id/stage-cc0` | `{expected,items}` stages verified assets atomically with optional per-item 3D overrides and retained-master lineage |
+| `GET /api/demos` | List only demos whose source assets are installed or whose projects are already materialized; lean npm installs return `{demos:[]}` |
+| `POST /api/demos/open` | Materialize an available demo, or return `422 E_DEMO_ASSETS_UNAVAILABLE` when its source pack is absent |
 | `GET /api/projects/:id?revision=ID` | Chosen immutable revision, or the working head when the query is absent |
 | `POST /api/projects/:id/transactions/preview` | Validate a transaction; return its digest, affected records, dependencies, asset references, and warnings |
 | `POST /api/projects/:id/transactions` | Build and atomically commit the exact previewed transaction |
@@ -79,7 +92,7 @@ underscores, dots, and hyphens, start with a letter, and contain at most 96 char
 | `POST /api/review-intakes/:id/submit` | `{}` or `{mode:"auto"\|"byok"\|"mcp"}`. A verified Gemini/OpenAI/Anthropic connection starts an asynchronous BYOK build; otherwise the existing `$0` MCP handoff is queued. |
 | `POST /api/review-intakes/:id/cancel` | `{}` aborts the active BYOK build and preserves its uploads and partial draft. |
 | `POST /api/review-intakes/:id/retry` | `{}` resumes a failed/cancelled BYOK build without re-uploading assets. |
-| `POST /api/projects/:id/assets` | `{expected,asset:{id,mime,data,rights,optimize?,preserveResolution?,maxTextureSide?,preserveGeometry?,useOriginal?}}`; raw base64 up to 8 MiB (local MCP `filePath` supports up to 32 MiB for `.glb`/`.gltf`/`.obj`), non-destructive optimization, per-revision lineage tracking, real delivery decode validation, then one revision. `useOriginal:true` or a retained `sourceHash` may replace `data` when re-optimizing an existing asset |
+| `POST /api/projects/:id/assets` | `{expected,asset:{id,mime,data,rights,optimize?,preserveResolution?,maxTextureSide?,preserveGeometry?,targetTriangles?,useOriginal?}}` or batch `{expected,assets:[...]}`; raw base64 up to 8 MB (local MCP `filePath` supports up to 32 MiB for `.glb`/`.gltf`/`.obj`), non-destructive optimization, per-revision lineage tracking, real delivery decode validation, then one revision. `useOriginal:true` or a retained `sourceHash` may replace `data` when re-optimizing an existing asset |
 | `GET /api/projects/:id/assets/:assetId` | Asset hash, MIME, byte count, rights declaration, and provenance |
 | `GET /api/projects/:id/render?revision=ID` | Verified, lowered asset bytes and artifact identity for editor rendering |
 
@@ -246,6 +259,10 @@ the existing `.tora/editor-state` service, not a rescue-specific save directory.
 | Path nodes / edges / agents per network document | 64 / 128 / 64 |
 | Processed events / actions per frame | 256 / 1,024 |
 | Raw image/audio upload / optimized delivery asset | 8,000,000 / 700,000 bytes |
+| Raw 3D model upload / optimized delivery asset | 32 MiB via workspace `filePath` / 700,000 bytes |
+| 3D automatic soft target / explicit byte target | 250,000 / 4,096–700,000 bytes |
+| 3D triangle target / texture delivery cap | 32–50,000 / 16–1,024 px per side |
+| 3D skins / joints per skin / animation clips | 4 / 64 / 16 (`LINEAR` or `STEP`) |
 | Other individual assets (including Tora meshes) | 700,000 bytes |
 
 The simulation uses a 1/60-second fixed step and at most five catch-up steps per

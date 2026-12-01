@@ -229,9 +229,11 @@ export class NativeService{
      if(error.code==='ENOENT')throw Error('E_ASSET_ORIGINAL_UNAVAILABLE',{cause:error});
      throw error;
     });
+    check(hash(bytes)===originalHash,'E_NATIVE_ASSET_HASH');
     if(!provenance&&lineage?.originalHash===originalHash){
      opts.provenance=current.project.assets.find(asset=>asset.id===input.id)?.provenance;
     }
+    if(lineage?.dependencyManifestHash&&lineage.originalHash===originalHash)opts.dependencyManifestHash=lineage.dependencyManifestHash;
     return registerSourceBytes(projectRoot,input,bytes,opts);
    }
    return registerSource(projectRoot,input,opts);

@@ -3,43 +3,43 @@
   "profileId": "mintegral-appgrowth-single-html",
   "networkId": "mintegral",
   "channelId": "appgrowth-single-html",
-  "rulesVersion": "2026-10-21-review-1",
-  "reviewedAt": "2026-10-21",
+  "rulesVersion": "2026-11-29-review-1",
+  "reviewedAt": "2026-11-29",
   "sources": [
     {
       "id": "assets",
       "url": "https://helpcenter.mintegral.com/en/docs/asset-specs",
       "title": "Mintegral AppGrowth asset specifications",
-      "checkedAt": "2026-10-21",
+      "checkedAt": "2026-11-29",
       "notes": "Single HTML row and companion artwork documented."
     },
     {
       "id": "upload",
       "url": "https://helpcenter.mintegral.com/en/docs/creative-guide-step-by-step/creative-review-process-guide",
       "title": "Mintegral creative upload guide",
-      "checkedAt": "2026-10-21",
+      "checkedAt": "2026-11-29",
       "notes": "Current guide still documents URL/ZIP upload; it does not verify the exact single-HTML submission path."
     },
     {
       "id": "preview",
       "url": "https://helpcenter.mintegral.com/en/docs/playable-ad-guide",
       "title": "Mintegral playable testing guide",
-      "checkedAt": "2026-10-21",
-      "notes": "Mindworks redirect resolves to Playturbo. Public tester is accessible and accepts ZIP only; its linked PDF now supplies the vendor API contract. Probe did not reach Test Success."
+      "checkedAt": "2026-11-29",
+      "notes": "The Mindworks guide redirects to Playturbo. The public tester and its linked contract remain accessible."
     },
     {
       "id": "contract",
       "url": "https://www.playturbo.com/_nuxt/doc/en-doc.86decc5.pdf",
       "title": "Mindworks / Playturbo required playable test items",
-      "checkedAt": "2026-10-21",
-      "notes": "Downloaded PDF is linked by the live official tester. Documents install/gameReady/gameEnd/gameRetry host methods, gameStart/gameClose callbacks and ZIP naming/layout; not a MRAID integration."
+      "checkedAt": "2026-11-29",
+      "notes": "The live tester links this PDF. It documents install, gameReady, gameEnd, gameRetry, gameStart, gameClose and ZIP layout."
     },
     {
       "id": "tester",
       "url": "https://www.playturbo.com/review",
       "title": "Live official Playturbo playable tester",
-      "checkedAt": "2026-10-21",
-      "notes": "Anonymous file input accepts .zip. Exploratory Probe.zip accepted; initial partial lifecycle checks, HTML failure, and subsequent hosted-iframe timeouts. No engine artifact or successful official result."
+      "checkedAt": "2026-11-29",
+      "notes": "Public ZIP tester is accessible. The prior exploratory probe encountered HTML validation errors and hosted-iframe timeouts. Acceptance of the engine artifact remains unverified."
     }
   ],
   "rules": {

@@ -21,9 +21,9 @@ export const PLATFORM_TARGETS=Object.freeze({
 export function packageVersion(packageRoot=PACKAGE_ROOT){
  try{
   const parsed=JSON.parse(readFileSync(resolve(packageRoot,'package.json'),'utf8'));
-  return typeof parsed.version==='string'&&parsed.version?parsed.version:'0.1.0';
+  return typeof parsed.version==='string'&&parsed.version?parsed.version:'0.2.0';
  }catch{
-  return '0.1.0';
+  return '0.2.0';
  }
 }
 

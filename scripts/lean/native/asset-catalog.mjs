@@ -149,14 +149,14 @@ export class AssetCatalog{
   const words=String(query).toLowerCase().split(/\s+/).filter(Boolean);
   return [...this.entries.values()].filter(entry=>
    (!kind||entry.kind===kind)&&(!styleFamily||entry.styleFamily===styleFamily)&&
-   words.every(word=>(entry.name+' '+entry.tags.join(' ')+' '+entry.packTitle).toLowerCase().includes(word))
+   words.every(word=>(entry.name+' '+entry.tags.join(' ')+' '+entry.packTitle+' '+(entry.subNodes??[]).join(' ')+' '+(entry.animations??[]).join(' ')).toLowerCase().includes(word))
   ).sort((a,b)=>a.styleFamily.localeCompare(b.styleFamily)||a.name.localeCompare(b.name)).slice(0,Math.min(100,Math.max(1,limit))).map(compact);
  }
  get(ids){
   return ids.map(id=>{const entry=this.entries.get(id);if(!entry)throw Error('E_ASSET_NOT_FOUND');return entry;});
  }
  summary(){
-  const entries=[...this.entries.values()],families=new Set(entries.filter(entry=>entry.kind==='sprite').map(entry=>entry.styleFamily));
+  const entries=[...this.entries.values()],families=new Set(entries.filter(entry=>entry.kind==='sprite'||entry.kind==='mesh').map(entry=>entry.styleFamily));
   return {assets:entries.length,sprites:entries.filter(entry=>entry.kind==='sprite').length,audio:entries.filter(entry=>entry.kind==='audio').length,meshes:entries.filter(entry=>entry.kind==='mesh').length,styleFamilies:[...families].sort()};
  }
  async bytes(id){const [entry]=this.get([id]);return safeFile(entry.absolutePath);}

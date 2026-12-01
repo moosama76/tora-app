@@ -7,7 +7,8 @@ import {promisify} from 'node:util';
 import {check} from './document.mjs';
 import {hash} from './compiler.mjs';
 import {readUploadFile,safeFile} from './assets.mjs';
-import {resolveCc0SourceItem} from './cc0-staging.mjs';
+import {compactAssetProvenance,resolveCc0SourceItem} from './cc0-staging.mjs';
+import {pivotMode} from './cc0-inputs.mjs';
 import {mapWithConcurrency} from './concurrency.mjs';
 import {requireNativeTool} from './native-bin.mjs';
 import {assertStorePath} from './store-path.mjs';
@@ -28,17 +29,6 @@ function inferAssetMime(path,bytes){
  if(ext==='.png')return 'image/png';
  if(ext==='.jpg'||ext==='.jpeg')return 'image/jpeg';
  throw Error('E_NATIVE_ASSET_MIME');
-}
-
-function compactProvenanceJson(payload){
- const full=JSON.stringify(payload);
- if(full.length<=2048)return full;
- const trimmed={...payload,prepOperations:(payload.prepOperations??[]).slice(0,4)};
- const medium=JSON.stringify(trimmed);
- if(medium.length<=2048)return medium;
- delete trimmed.licenseEvidence;
- delete trimmed.prepOperations;
- return JSON.stringify(trimmed).slice(0,2048);
 }
 
 function normalizeImagePrepOptions(item,index){
@@ -70,7 +60,7 @@ function normalizeModelPrepOptions(item,index){
  if(item.targetTriangles!==undefined)opts.targetTriangles=item.targetTriangles;
  if(item.targetBytes!==undefined)opts.targetBytes=item.targetBytes;
  if(item.targetHeightMeters!==undefined)opts.targetHeightMeters=item.targetHeightMeters;
- if(item.pivotMode!==undefined)opts.pivotMode=item.pivotMode;
+ if(item.pivotMode!==undefined){check(pivotMode.enum.includes(item.pivotMode),'E_PREP_ARGUMENT');opts.pivotMode=item.pivotMode;}
  if(item.upAxis!==undefined)opts.upAxis=item.upAxis;
  return opts;
 }
@@ -98,7 +88,7 @@ export async function prepAssets({workspaceRoot,items,catalog,remoteFetcher}){
    const hasSource=typeof item.sourceId==='string'&&item.sourceId.length>0;
    check(hasFile!==hasSource,'E_PREP_ARGUMENT');
 
-   let bytes,mime,rights,provenance,sourceFile;
+   let bytes,mime,rights,provenance,sourceFile,sourceDependencies;
    if(hasFile){
     const isModelExt=MODEL_EXTS.has(extname(item.filePath).toLowerCase());
     bytes=await readUploadFile(ws,item.filePath,isModelExt?MODEL_MAX_SOURCE:8_000_000);
@@ -116,7 +106,8 @@ export async function prepAssets({workspaceRoot,items,catalog,remoteFetcher}){
    }else{
     const src=await resolveCc0SourceItem(item.sourceId,{catalog,remoteFetcher});
     check(IMAGE_MIMES.has(src.mime)||src.mime==='model/gltf-binary','E_NATIVE_ASSET_MIME');
-    bytes=src.bytes;
+    bytes=src.master?.bytes??src.bytes;
+    sourceDependencies=src.master?.dependencies;
     mime=src.mime;
     sourceFile=src.provenance?.sourceFile??item.sourceId;
     rights=src.rights;
@@ -177,7 +168,7 @@ export async function prepAssets({workspaceRoot,items,catalog,remoteFetcher}){
        sourceFile,
        rights,
        provenance,
-       dependencies:report.dependencies??[],
+       dependencies:sourceDependencies??report.dependencies??[],
        master:report.master&&masterBytes?{file:report.master.file,sha256:report.master.sha256,bytes:masterBytes}:null,
       });
      }
@@ -359,7 +350,7 @@ export async function resolvePreparedProvenance(workspaceRoot,filePath,bytes){
  };
  return {
   rights:entry.rights,
-  provenance:compactProvenanceJson(mergedProvenance),
+  provenance:compactAssetProvenance(mergedProvenance),
   styleFamily:entry.provenance?.styleFamily??null,
   ...(master?{master}:{}),
  };

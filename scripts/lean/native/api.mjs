@@ -15,6 +15,7 @@ import {listDemosWithStatus,materializeDemo} from './demos.mjs';
 import {AssetCatalog} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
+import {fetchCc0Properties} from './cc0-inputs.mjs';
 import {prepAssets} from './asset-prep.mjs';
 import {PACKAGE_ROOT} from '../runtime-paths.mjs';
 import {projectWinCueTrack,replaceProjectWinCue,winCuePreview} from './win-cues.mjs';
@@ -181,8 +182,8 @@ export function nativeApi(service,connection=new ReviewConnection(service.store.
   return true;
  }
  if(assetsFetchRoute){
-  check(exact(body,['sourceUrl','packId','fileFilter'])&&typeof body.sourceUrl==='string','E_NATIVE_ARGUMENT');
-  json(200,await cc0Fetcher.fetchPackWithFallback({sourceUrl:body.sourceUrl,packId:body.packId,fileFilter:body.fileFilter}));
+  check(exact(body,Object.keys(fetchCc0Properties))&&typeof body.sourceUrl==='string','E_NATIVE_ARGUMENT');
+  json(200,await cc0Fetcher.fetchPackWithFallback(body));
   return true;
  }
  if(assetsPrepRoute){

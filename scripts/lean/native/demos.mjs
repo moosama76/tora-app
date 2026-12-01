@@ -1,6 +1,6 @@
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {resolve} from 'node:path';
+import {dirname,resolve} from 'node:path';
 import {ProjectStore} from '../project-store.mjs';
 import {EditorState} from '../editor-state.mjs';
 import {NativeService} from './service.mjs';
@@ -11,6 +11,14 @@ import {authorProjectThroughService} from './author-primitive-proofs.mjs';
 import {authorSkyBlasterThroughService} from './author-fps.mjs';
 import {closeSharedBrowser} from './browser-pool.mjs';
 import {networkTargetIds} from './network-targets.mjs';
+import {PACKAGE_ROOT} from '../runtime-paths.mjs';
+
+const DEMO_ASSET_PLANS=Object.freeze({
+ 'tiny-harvest':['assets/kenney-harvest/plan.json'],
+ 'traffic-tycoon':['assets/tora-traffic/plan.json','assets/tora-traffic/audio-plan.json'],
+ 'mini-golf':['assets/tora-golf/plan.json','assets/tora-golf/audio-plan.json'],
+ 'sky-blaster':['assets/tora-fps/plan.json','assets/tora-fps/audio-plan.json'],
+});
 
 export const DEMO_ALIASES=Object.freeze({
  'tiny-harvest-win-cta':'tiny-harvest',
@@ -82,6 +90,24 @@ async function removeProjectDir(service,projectId){
  }
 }
 
+export async function demoAssetsAvailable(rawId){
+ const plans=DEMO_ASSET_PLANS[resolveDemoId(rawId)];
+ if(!plans)return false;
+ try{
+  const paths=await Promise.all(plans.map(async relative=>{
+   const planPath=resolve(PACKAGE_ROOT,relative);
+   const plan=JSON.parse(await readFile(planPath,'utf8'));
+   return plan.assets
+    ?plan.assets.map(asset=>resolve(dirname(planPath),asset.file))
+    :plan.files.map(asset=>resolve(PACKAGE_ROOT,asset.file));
+  }));
+  const files=await Promise.all(paths.flat().map(path=>stat(path)));
+  return files.every(file=>file.isFile());
+ }catch{
+  return false;
+ }
+}
+
 export async function materializeDemo(service,rawId,{overwrite=false}={}){
  const meta=getDemoMetadata(rawId);
  if(!meta)throw Error('E_NATIVE_NOT_FOUND');
@@ -93,6 +119,7 @@ export async function materializeDemo(service,rawId,{overwrite=false}={}){
    created:false,editorUrl:`/?project=${encodeURIComponent(id)}`,
   };
  }
+ if(!await demoAssetsAvailable(id))throw Error('E_DEMO_ASSETS_UNAVAILABLE');
  // Clean any empty draft or overwritten directory before authoring cleanly through NativeService
  await removeProjectDir(service,id);
  if(id==='tiny-harvest'){
@@ -122,7 +149,7 @@ export async function listDemosWithStatus(service){
  const demos=[];
  for(const meta of DEMO_PROJECTS){
   const installed=existing.has(meta.id)&&await isPopulatedProject(service,meta.id);
-  demos.push({...meta,installed});
+  if(installed||await demoAssetsAvailable(meta.id))demos.push({...meta,installed});
  }
  return demos;
 }

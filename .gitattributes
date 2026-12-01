@@ -18,6 +18,11 @@ fixtures/** -text
 # Preserve downloaded Harvest sources and the exact bytes referenced by provenance.
 assets/kenney-harvest/source/** -text
 
+# These downloaded CC0 notices retain their original CRLF and catalog hashes.
+assets/free-audio/arcade-pop/source/INFO.txt -text -whitespace
+assets/kenney-food-starter/License.txt -text -whitespace
+assets/kenney-space-salvage/source/space-shooter-redux/License.txt -text -whitespace
+
 # Trusted compiled bundles/shells and historical evidence carry exact SHA identities.
 crates/packer/trusted/** -text
 docs/evidence/** -text
@@ -44,8 +49,3 @@ docs/evidence/** -text
 *.gz binary
 *.pdf binary
 *.nul binary
-
-# Keep the original bytes for the catalog’s CC0 license hashes.
-assets/free-audio/arcade-pop/source/INFO.txt -text -whitespace
-assets/kenney-food-starter/License.txt -text -whitespace
-assets/kenney-space-salvage/source/space-shooter-redux/License.txt -text -whitespace

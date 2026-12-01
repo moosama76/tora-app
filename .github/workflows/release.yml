@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: 'Existing GitHub Release tag to package/publish without rebuilding Rust (e.g. v0.1.0)'
+        description: 'Existing GitHub Release tag matching the checked-out package version'
         type: string
         default: ''
 
@@ -99,6 +99,7 @@ jobs:
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             const tag = process.env.GITHUB_REF_NAME?.startsWith("v") ? process.env.GITHUB_REF_NAME : "v" + pkg.version;
             const version = tag.replace(/^v/, "");
+            if (version !== pkg.version) throw new Error(`Release tag ${tag} does not match package.json ${pkg.version}`);
             const targets = {};
             const sums = [];
             for (const dir of fs.readdirSync("dist/native").sort()) {
@@ -150,12 +151,12 @@ jobs:
           npm run packer:check
           npm run browsers:install -- --with-deps
       - name: Build CLI + platform npm packages
-        run: node scripts/build-cli-package.mjs --bin-dir dist/release-assets
+        run: node scripts/build-cli-package.mjs --bin-dir dist/release-assets --require-all-native
       - name: Isolated zero-Rust smoke test
         env:
-          TORA_NATIVE_BIN: ${{ github.workspace }}/dist/release-assets/linux-x64-gnu-playable
+          TORA_SMOKE_BIN_DIR: ${{ github.workspace }}/dist/release-assets
         run: |
-          chmod +x "$TORA_NATIVE_BIN"
+          chmod +x dist/release-assets/linux-x64-gnu-playable
           node --test tests/native/distribution-cli.test.mjs
       - name: Upload GitHub Release assets
         if: startsWith(github.ref, 'refs/tags/v')

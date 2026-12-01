@@ -2,7 +2,8 @@
 import {Buffer} from 'node:buffer';
 import {resolve} from 'node:path';
 import {check,identifier} from './document.mjs';
-import {registerSource} from './assets.mjs';
+import {registerSourceBytes} from './assets.mjs';
+import {validStageCc0Item} from './cc0-inputs.mjs';
 import {mapWithConcurrency} from './concurrency.mjs';
 
 export function extractStyleFamily(asset){
@@ -70,16 +71,19 @@ export async function resolveCc0SourceItem(sourceId,{catalog,remoteFetcher}){
     sourceId:file.id,
     mime:file.mime,
     bytes,
+    ...(cached.master?{master:cached.master}:{}),
     rights:`${receipt.author}, CC0-1.0. ${receipt.sourceUrl}`,
     styleFamily:file.styleFamily,
     provenance:{
      origin:'remote-cc0',
      sourceId:receipt.sourceId,
+     sourceAssetId:file.id,
      sourceFile:file.path,
      sourceHash:file.sha256,
      author:receipt.author,
      license:'CC0-1.0',
-     licenseEvidence:receipt.licenseEvidence,
+     licenseEvidence:file.licenseEntry==='page.html'?`page:${receipt.sourceUrl}`:file.licenseEntry?`archive:${file.licenseEntry}`:receipt.licenseEvidence,
+     ...(file.licenseEntry?{licenseEntry:file.licenseEntry}:{}),
      sourceUrl:receipt.sourceUrl,
      archiveSha256:receipt.archiveSha256,
      styleFamily:file.styleFamily,
@@ -99,7 +103,7 @@ export async function stageVerifiedCc0Assets({service,projectId,expected,items,c
  const resolved=[];
  const seenTargetIds=new Set();
  for(const item of items){
-  check(item&&typeof item==='object'&&typeof item.sourceId==='string','E_NATIVE_ARGUMENT');
+  check(validStageCc0Item(item),'E_NATIVE_ARGUMENT');
   const source=await resolveCc0SourceItem(item.sourceId,{catalog,remoteFetcher});
   const targetId=item.assetId??item.sourceId;
   check(identifier(targetId),'E_NATIVE_ASSET');
@@ -110,6 +114,9 @@ export async function stageVerifiedCc0Assets({service,projectId,expected,items,c
    targetId,
    optimize:item.optimize,
    preserveResolution:item.preserveResolution,
+   maxTextureSide:item.maxTextureSide,
+   targetTriangles:item.targetTriangles,
+   preserveGeometry:item.preserveGeometry,
   });
  }
 
@@ -120,13 +127,15 @@ export async function stageVerifiedCc0Assets({service,projectId,expected,items,c
   const input={
    id:item.targetId,
    mime:item.mime,
-   data:item.bytes.toString('base64'),
    rights:item.rights,
    ...(item.optimize!==undefined?{optimize:item.optimize}:{}),
    ...(item.preserveResolution!==undefined?{preserveResolution:item.preserveResolution}:{}),
+   ...(item.maxTextureSide!==undefined?{maxTextureSide:item.maxTextureSide}:{}),
+   ...(item.targetTriangles!==undefined?{targetTriangles:item.targetTriangles}:{}),
+   ...(item.preserveGeometry!==undefined?{preserveGeometry:item.preserveGeometry}:{}),
   };
-  const provenance=JSON.stringify(item.provenance);
-  const metadata=await registerSource(projectRoot,input,{provenance});
+  const provenance=compactAssetProvenance(item.provenance);
+  const metadata=await registerSourceBytes(projectRoot,input,item.bytes,{provenance,...(item.master?{master:item.master}:{})});
   return metadata;
  });
 
@@ -138,7 +147,7 @@ export async function stageVerifiedCc0Assets({service,projectId,expected,items,c
  });
  const envelope={format:'tora-transaction-1',expected,operations};
  const preview=await service.preview(projectId,envelope);
- const committed=await service.transact(projectId,{...envelope,previewDigest:preview.previewDigest});
+ const committed=await service.transact(projectId,{...envelope,previewDigest:preview.previewDigest},{registeredAssets:registered});
  return {
   ...committed,
   assets:registered.map(({optimization,...record})=>({...record,...(optimization?{optimization}:{})})),

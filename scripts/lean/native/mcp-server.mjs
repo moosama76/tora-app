@@ -10,15 +10,17 @@ import {ProjectStore} from '../project-store.mjs';
 import {EditorState} from '../editor-state.mjs';
 import {NativeService} from './service.mjs';
 import {NativeAgentTools} from './agent-tools.mjs';
+import {packageVersion} from './native-bin.mjs';
+import {fetchCc0Properties,pivotMode,stageCc0ItemSchema} from './cc0-inputs.mjs';
 import {availablePacks,capabilities,capabilitiesForPacks,capabilitySummary,compactCapabilities} from './contracts.mjs';
 import {NativeReview} from './review.mjs';
 import {reviewRoutingFlags} from './review-resolver.mjs';
 import {ReviewIntake} from './review-intake.mjs';
 import {targets} from './network-targets.mjs';
-import {composeStarter,listStarters,starterInputProperties} from './starters.mjs';
 import {AssetCatalog} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
+import {composeStarter,listStarters,starterInputProperties} from './starters.mjs';
 import {prepAssets} from './asset-prep.mjs';
 import {closeSharedBrowser,getSharedBrowser} from './browser-pool.mjs';
 import {PACKAGE_ROOT,defaultStoreRoot,resolveWorkspaceRoot} from '../runtime-paths.mjs';
@@ -27,8 +29,7 @@ const string={type:'string'},boolean={type:'boolean'},integer={type:'integer'},s
 const expected={type:'object',properties:{revisionId:string,contentHash:string},required:['revisionId','contentHash'],additionalProperties:false};
 const assetSchema={type:'object',properties:{id:string,mime:{type:'string',enum:['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary','model/gltf+json','model/obj']},data:string,sourceHash:string,useOriginal:boolean,maxTextureSide:integer,preserveGeometry:boolean,targetTriangles:integer,rights:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['id','mime','rights'],additionalProperties:false};
 const sliceGridSchema={type:'object',properties:{cols:integer,rows:integer,margin:integer,spacing:integer,trimCells:boolean,skipEmpty:boolean,maxFrames:integer,outputMode:{type:'string',enum:['frames','strip']}},required:['cols','rows'],additionalProperties:false};
-const prepItemSchema={type:'object',properties:{filePath:string,sourceId:string,outputPrefix:string,rights:string,styleFamily:string,mode:{type:'string',enum:['auto','lossless','none']},maxTextureSide:integer,preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,preserveNodes:strings,targetTriangles:integer,targetBytes:integer,targetHeightMeters:{type:'number'},pivotMode:{type:'string',enum:['preserve','center','bottom-center']},upAxis:{type:'string',enum:['auto','y','z']},crop:{type:'array',items:integer},trim:boolean,alphaThreshold:integer,paddingPx:integer,resize:{type:'array',items:integer},maxSide:integer,allowDeform:boolean,sliceGrid:sliceGridSchema},additionalProperties:false};
-const stageCc0ItemSchema={type:'object',properties:{sourceId:string,assetId:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['sourceId'],additionalProperties:false};
+const prepItemSchema={type:'object',properties:{filePath:string,sourceId:string,outputPrefix:string,rights:string,styleFamily:string,mode:{type:'string',enum:['auto','lossless','none']},maxTextureSide:integer,preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,preserveNodes:strings,targetTriangles:integer,targetBytes:integer,targetHeightMeters:{type:'number'},pivotMode,upAxis:{type:'string',enum:['auto','y','z']},crop:{type:'array',items:integer},trim:boolean,alphaThreshold:integer,paddingPx:integer,resize:{type:'array',items:integer},maxSide:integer,allowDeform:boolean,sliceGrid:sliceGridSchema},additionalProperties:false};
 
 export const tools=[];
 function define(name,description,properties={},required=[],readOnly=false){tools.push({name:'tora_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,openWorldHint:false}});}
@@ -40,8 +41,8 @@ define('compose_starter','Create a new editable playable draft with a complete w
 define('create','Create an empty editable native project. Read tora_brief first.',{id:string,name:string,androidUrl:string},['id','name']);
 define('inspect','Inspect current state and revision identity. Use tree:true for a compact scene outline, narrow with ids/search, or full:true for the complete project.',{id:string,revisionId:string,ids:strings,fields:strings,search:string,full:boolean,tree:boolean,sceneId:string},['id'],true);
 define('edit','Preview and commit native operations against expected revision. Supply operations or commitPreviewDigest (not both). Scope lists intended changed IDs; scopeCreates:true auto-allows brand-new records whose pre-existing targets are in scope.',{id:string,expected,operations:{type:'array',items:{type:'object'}},scope:strings,previewOnly:boolean,previewDigest:string,commitPreviewDigest:string,scopeCreates:boolean},['id','expected','scope']);
-define('list_assets','Search verified local and cached CC0 assets with dimensions and style families. Set includeRemote:true to also search allowlisted Kenney/OpenGameArt CC0 packs.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:string,includeRemote:boolean,limit:integer},[],true);
-define('fetch_cc0_pack','Fetch, license-verify, and cache one allowlisted Kenney or OpenGameArt CC0 pack into the active workspace cache.',{sourceUrl:string,packId:string,fileFilter:string},['sourceUrl']);
+define('list_assets','Search verified local and cached CC0 assets with dimensions, 3D facts, and style families. Set includeRemote:true to also search allowlisted Kenney, Quaternius, and OpenGameArt CC0 packs.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:string,includeRemote:boolean,limit:integer},[],true);
+define('fetch_cc0_pack','Fetch, license-verify, optimize, and cache one allowlisted Kenney, Quaternius, or OpenGameArt CC0 pack into the active workspace cache. Supports 2D, audio, and bounded 3D model preparation.',fetchCc0Properties,['sourceUrl']);
 define('stage_cc0_assets','Stage up to 32 verified local or cached remote CC0 assets into a project in one atomic revision with server-enforced provenance and single visual style family.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
 define('prep_assets','Prepare directory-based OBJ/glTF/GLB models with local dependencies, or prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
 define('upload_asset','Upload images, audio and 3D models. Local GLB, OBJ and glTF file paths support 32 MiB. Use prep_assets for multi-file models. Supply base64 data, a workspace filePath, or sourceHash from a retained original. Auto is default; lossless/none and preserveResolution are optional.',{id:string,expected,filePath:string,asset:assetSchema},['id','expected','asset']);
@@ -157,13 +158,14 @@ export function createMcpServer({
   if(!['tora_inspect'].includes(name)&&!briefRead)throw Error('E_MCP_READ_BRIEF_FIRST');
   if(name==='tora_compose_starter')return composeStarter(args,{service,catalog:assetCatalog,remoteFetcher:cc0Fetcher,workspaceRoot:ws});
   if(name==='tora_fetch_cc0_pack'){
-   const receipt=await cc0Fetcher.fetchPackWithFallback({sourceUrl:args.sourceUrl,packId:args.packId,fileFilter:args.fileFilter});
+   const receipt=await cc0Fetcher.fetchPackWithFallback(args);
    return {
     online:receipt.online!==false,
     ...(receipt.warning?{warning:receipt.warning}:{}),
     ...(receipt.error?{error:receipt.error}:{}),
     ...(receipt.sourceId?{sourceId:receipt.sourceId,provider:receipt.provider,packTitle:receipt.packTitle,author:receipt.author,license:receipt.license,sourceUrl:receipt.sourceUrl,cached:Boolean(receipt.cached)}:{}) ,
-    files:(receipt.files??[]).map(({id,name:fileName,path,kind,mime,bytes,sha256,width,height,durationSec,styleFamily})=>({id,name:fileName,path,kind,mime,bytes,sha256,styleFamily,...(width!==undefined?{width,height}:{}),...(durationSec!==undefined?{durationSec}:{})})),
+    files:(receipt.files??[]).map(({storedPath,masterStoredPath,...file})=>{void storedPath;void masterStoredPath;return file;}),
+    skippedModels:receipt.skippedModels??[],totalMatchingModels:receipt.totalMatchingModels??0,truncated:Boolean(receipt.truncated),remainingModelPaths:receipt.remainingModelPaths??[],
     ...(receipt.fallbackLocalMatches?{fallbackLocalMatches:receipt.fallbackLocalMatches}:{}),
    };
   }
@@ -219,7 +221,7 @@ export function createMcpServer({
   const notification=!Object.hasOwn(request,'id');
   if(notification){if(request.method==='notifications/initialized'&&initialized)ready=true;return;}
   const {id,method}=request;
-  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:'0.1.0'},capabilities:{tools:{}},instructions:'Use tora_brief before authoring. Follow current production rules and inspect actual visual output. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
+  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:packageVersion(PACKAGE_ROOT)},capabilities:{tools:{}},instructions:'Use tora_brief before authoring. Follow current production rules and inspect actual visual output. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
   if(method==='ping')return {jsonrpc:'2.0',id,result:{}};
   if(!ready)return error(id,-32000,'Initialize first');
   if(method==='tools/list')return {jsonrpc:'2.0',id,result:{tools}};

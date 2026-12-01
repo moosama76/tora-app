@@ -1,24 +1,42 @@
 import {Buffer} from 'node:buffer';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {registerSource,safeFile} from './assets.mjs';
+import {registerSourceBytes} from './assets.mjs';
 import {AssetCatalog,assertAssetSourceAllowed,inspectMedia} from './asset-catalog.mjs';
 import {NativeAgentTools} from './agent-tools.mjs';
-import {check,exact} from './document.mjs';
+import {check,exact,identifier} from './document.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {mapWithConcurrency} from './concurrency.mjs';
-import {assertSingleVisualStyleFamily} from './cc0-staging.mjs';
+import {assertSingleVisualStyleFamily,compactAssetProvenance,resolveCc0SourceItem} from './cc0-staging.mjs';
+import {fetchCc0Properties,stageCc0ItemSchema,validStageCc0Item} from './cc0-inputs.mjs';
 
 const identity=value=>({revisionId:value.revisionId,contentHash:value.contentHash});
-const compactAsset=asset=>({id:asset.id,name:asset.name,mime:asset.mime,kind:asset.kind??(asset.mime.startsWith('image/')?'sprite':'audio'),bytes:asset.bytes,width:asset.width,height:asset.height,durationSec:asset.durationSec,styleFamily:asset.styleFamily,license:asset.license??'creator-declared',source:asset.source??'studio',sourceUrl:asset.sourceUrl,author:asset.author});
+function compactAsset(asset){
+ const kind=asset.kind??(asset.mime.startsWith('image/')?'sprite':asset.mime.startsWith('model/')?'mesh':'audio');
+ const facts={id:asset.id,name:asset.name,mime:asset.mime,kind,bytes:asset.bytes,width:asset.width,height:asset.height,
+  durationSec:asset.durationSec,styleFamily:asset.styleFamily,license:asset.license??'creator-declared',
+  source:asset.source??'studio',sourceUrl:asset.sourceUrl,author:asset.author};
+ if(kind==='mesh'){
+  const {subNodes=[],animations=[]}=asset;
+  Object.assign(facts,{triangles:asset.triangles,textureBytes:asset.textureBytes,
+   subNodes:subNodes.slice(0,6),subNodeCount:asset.subNodeCount??subNodes.length,
+   animations:animations.slice(0,4),animationCount:asset.animationCount??animations.length});
+ }
+ return facts;
+}
+const conciseSkippedModels=items=>items.slice(0,8).map(({path,code,reason})=>({path,code,reason:String(reason??'').slice(0,240)}));
+const assetPick=({id,name,kind,styleFamily})=>({id,name,kind,styleFamily});
+const sameStagingSource=(stored,requested)=>stored.sourceHash===requested.sourceHash&&
+ (!stored.sourceAssetId||stored.sourceAssetId===requested.sourceAssetId)&&
+ JSON.stringify(stored.stageOptions)===JSON.stringify(requested.stageOptions);
 function bounded(value,limit=24_000){
  const text=JSON.stringify(value);if(Buffer.byteLength(text)>limit)throw Error('E_CREATOR_TOOL_RESPONSE_LIMIT');return value;
 }
 export const creatorToolDefinitions=[
  {name:'discover_contracts',description:'Discover exact Tora contracts before authoring. Use packs for complete domains, names for individual descriptors, or both. Use format:"compact" for concise schema with units.',parameters:{type:'object',properties:{names:{type:'array',items:{type:'string'},maxItems:16},packs:{type:'array',items:{type:'string'},maxItems:7},format:{type:'string',enum:['full','compact']}},additionalProperties:false}},
  {name:'list_assets',description:'List creator uploads and verified local CC0 media with dimensions and provenance. Optionally search allowlisted live CC0 providers.',parameters:{type:'object',properties:{query:{type:'string'},kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:{type:'string'},includeRemote:{type:'boolean'}},additionalProperties:false}},
- {name:'fetch_remote_pack',description:'Fetch and verify one allowlisted Kenney or OpenGameArt CC0 pack. Returns cached normalized media and license receipts.',parameters:{type:'object',properties:{sourceUrl:{type:'string'},packId:{type:'string'},fileFilter:{type:'string'}},required:['sourceUrl'],additionalProperties:false}},
- {name:'stage_assets',description:'Stage verified uploaded, local catalog, or fetched remote assets into the draft in one atomic revision. Asset-source slider and one visual style family are enforced.',parameters:{type:'object',properties:{intakeAssetIds:{type:'array',items:{type:'string'}},catalogAssetIds:{type:'array',items:{type:'string'}},remoteAssetIds:{type:'array',items:{type:'string'}}},additionalProperties:false}},
+ {name:'fetch_remote_pack',description:'Fetch and verify one allowlisted Kenney, Quaternius, or OpenGameArt CC0 pack. Returns cached normalized 2D, audio, or 3D media and license receipts.',parameters:{type:'object',properties:fetchCc0Properties,required:['sourceUrl'],additionalProperties:false}},
+ {name:'stage_assets',description:'Stage verified uploaded, local catalog, or cached remote assets into the draft. Use remoteItems to set a target asset ID or per-model preparation options. Asset-source mode and one visual style family are enforced.',parameters:{type:'object',properties:{intakeAssetIds:{type:'array',items:{type:'string'}},catalogAssetIds:{type:'array',items:{type:'string'}},remoteAssetIds:{type:'array',items:{type:'string'}},remoteItems:{type:'array',items:stageCc0ItemSchema}},additionalProperties:false}},
  {name:'inspect_draft',description:'Inspect draft revision, records, and dependencies with bounded results. Use tree:true for a compact scene outline.',parameters:{type:'object',properties:{ids:{type:'array',items:{type:'string'}},search:{type:'string'},tree:{type:'boolean'},sceneId:{type:'string'}},additionalProperties:false}},
  {name:'apply_operations',description:'Preview and atomically commit a tora-transaction-1 operation batch. Register assets only through stage_assets.',parameters:{type:'object',properties:{operations:{type:'array',items:{type:'object'}},summary:{type:'string'}},required:['operations','summary'],additionalProperties:false}},
  {name:'run_qa',description:'Compile and run static, acoustic, four-viewport, and interaction Creative QA. Returned screenshots must be visually inspected before finishing.',parameters:{type:'object',properties:{target:{type:'string',enum:['standalone-browser-draft','unity-ads-ua-playable','applovin-growth-playable']}},additionalProperties:false}},
@@ -27,7 +45,7 @@ export const creatorToolDefinitions=[
 
 export class IntakeCreatorTools{
  constructor(service,intakes,intake,{catalog,fetcher,onProgress=()=>{},signal}={}){
-  this.service=service;this.intakes=intakes;this.intake=intake;this.catalog=catalog??new AssetCatalog();this.fetcher=fetcher??new RemoteCc0Fetcher({catalog:this.catalog});this.onProgress=onProgress;this.signal=signal;this.agent=new NativeAgentTools(service);this.remote=new Map();this.qaCount=0;this.lastQa=null;this.finished=null;
+  this.service=service;this.intakes=intakes;this.intake=intake;this.catalog=catalog??new AssetCatalog();this.fetcher=fetcher??new RemoteCc0Fetcher({workspaceRoot:service.store.workspaceRoot,catalog:this.catalog});this.onProgress=onProgress;this.signal=signal;this.agent=new NativeAgentTools(service);this.qaCount=0;this.lastQa=null;this.finished=null;
  }
  async execute(name,args={}){
   if(this.signal?.aborted)throw Error('E_BUILD_CANCELLED');
@@ -59,17 +77,43 @@ export class IntakeCreatorTools{
    const localMatches=(result.assets??[]).filter(item=>!item.isRemotePack&&(item.mime||!item.sourceUrl));
    localAssets=[...studio,...localMatches];
   }
-  const query=String(args.query??'').toLowerCase();
-  const filteredLocal=localAssets.filter(asset=>(!args.kind||asset.kind===args.kind)&&(!args.styleFamily||asset.styleFamily===args.styleFamily)&&(!query||JSON.stringify(asset).toLowerCase().includes(query))).slice(0,40);
-  const filteredRemote=remotePacks.slice(0,12);
-  return bounded({mode,online,warning,assets:filteredLocal,remotePacks:filteredRemote,fallbackLocalMatches:fallbackLocalMatches.slice(0,12),localCatalog:this.catalog.summary()});
+  const words=String(args.query??'').toLowerCase().split(/\s+/).filter(Boolean);
+  const matching=localAssets.filter(asset=>{
+   if(args.kind&&asset.kind!==args.kind||args.styleFamily&&asset.styleFamily!==args.styleFamily)return false;
+   if(!words.length)return true;
+   const searchable=JSON.stringify(asset).toLowerCase();
+   return words.every(word=>searchable.includes(word));
+  });
+  const filteredLocal=matching.slice(0,40).map(compactAsset);
+  const filteredRemote=remotePacks.slice(0,12),fallback=fallbackLocalMatches.slice(0,12).map(assetPick);
+  let assets=filteredLocal,packs=filteredRemote,truncated=matching.length>40||remotePacks.length>12;
+  const payload=()=>({mode,online,warning,assets,remotePacks:packs,...(!online?{fallbackLocalMatches:fallback}:{}),...(truncated?{truncated}:{}),localCatalog:this.catalog.summary()});
+  while(Buffer.byteLength(JSON.stringify(payload()))>=24_000&&assets.length){assets=assets.slice(0,-1);truncated=true;}
+  while(Buffer.byteLength(JSON.stringify(payload()))>=24_000&&packs.length){packs=packs.slice(0,-1);truncated=true;}
+  return bounded(payload());
  }
  async fetchRemotePack(args){
-  check(exact(args,['sourceUrl','packId','fileFilter']),'E_CREATOR_TOOL_ARGUMENT');assertAssetSourceAllowed(this.intake.assetSource??'studio-assets','remote');
+  check(exact(args,Object.keys(fetchCc0Properties))&&typeof args.sourceUrl==='string','E_CREATOR_TOOL_ARGUMENT');assertAssetSourceAllowed(this.intake.assetSource??'studio-assets','remote');
   await this.onProgress({phase:'assets',stepLabel:'Verifying licensed CC0 assets…'});
-  const receipt=await this.fetcher.fetchPackWithFallback({...args,signal:this.signal});
-  for(const file of receipt.files??[])this.remote.set(file.id,{file,receipt});
-  return bounded(receipt);
+  let receipt;
+  try{receipt=await this.fetcher.fetchPackWithFallback({...args,signal:this.signal});}
+  catch(error){
+   if(error.detail?.skippedModels){
+    const skippedModels=conciseSkippedModels(error.detail.skippedModels);
+    error.detail={...error.detail,skippedModels,...(skippedModels.length<error.detail.skippedModels.length?{truncated:true}:{})};
+   }
+   throw error;
+  }
+  const {licenseEvidence,files:allFiles=[],remainingModelPaths:allRemaining=[],skippedModels:allSkipped=[],fallbackLocalMatches,...summary}=receipt;
+  const compactEvidence=licenseEvidence&&Buffer.byteLength(licenseEvidence)<=1024?licenseEvidence:undefined;
+  let files=allFiles.map(file=>({...compactAsset(file),path:file.path,sha256:file.sha256,licenseEntry:file.licenseEntry}));
+  let remainingModelPaths=allRemaining.slice(0,16),skippedModels=conciseSkippedModels(allSkipped);
+  let truncated=Boolean(receipt.truncated)||remainingModelPaths.length<allRemaining.length||skippedModels.length<allSkipped.length;
+  const output=()=>({...summary,...(compactEvidence?{licenseEvidence:compactEvidence}:{}),files,remainingModelPaths,skippedModels,...(fallbackLocalMatches?{fallbackLocalMatches:fallbackLocalMatches.slice(0,12).map(assetPick)}:{}),...(truncated?{truncated}:{})});
+  while(Buffer.byteLength(JSON.stringify(output()))>24_000&&files.length){files=files.slice(0,-1);truncated=true;}
+  while(Buffer.byteLength(JSON.stringify(output()))>24_000&&remainingModelPaths.length){remainingModelPaths=remainingModelPaths.slice(0,-1);truncated=true;}
+  while(Buffer.byteLength(JSON.stringify(output()))>24_000&&skippedModels.length){skippedModels=skippedModels.slice(0,-1);truncated=true;}
+  return bounded(output());
  }
  async ensureDraft(){
   try{return await this.service.read(this.intake.projectId);}catch(error){
@@ -79,31 +123,42 @@ export class IntakeCreatorTools{
   }
  }
  async stageAssets(args){
-  check(exact(args,['intakeAssetIds','catalogAssetIds','remoteAssetIds']),'E_CREATOR_TOOL_ARGUMENT');await this.catalog.load();
+  check(exact(args,['intakeAssetIds','catalogAssetIds','remoteAssetIds','remoteItems']),'E_CREATOR_TOOL_ARGUMENT');
+  const {intakeAssetIds=[],catalogAssetIds=[],remoteAssetIds=[],remoteItems=[]}=args;
+  check([intakeAssetIds,catalogAssetIds,remoteAssetIds].every(ids=>Array.isArray(ids)&&ids.length<=64&&ids.every(identifier))&&Array.isArray(remoteItems)&&remoteItems.length<=64&&remoteItems.every(validStageCc0Item),'E_CREATOR_TOOL_ARGUMENT');
+  const requests=[...remoteAssetIds.map(sourceId=>({sourceId})),...remoteItems];
+  const ids=new Set([...intakeAssetIds,...catalogAssetIds,...requests.map(item=>item.assetId??item.sourceId)]);
+  check(ids.size<=64&&[...ids].every(identifier),'E_ASSET_LIMIT');
+  await this.catalog.load();
   const current=await this.ensureDraft();
-  const ids=new Set([...(args.intakeAssetIds??[]),...(args.catalogAssetIds??[]),...(args.remoteAssetIds??[])]);check(ids.size<=64,'E_ASSET_LIMIT');
   const candidates=[];
-  for(const id of args.intakeAssetIds??[]){
+  for(const id of intakeAssetIds){
    const asset=this.intake.assets.find(entry=>entry.id===id);check(asset,'E_ASSET_NOT_FOUND');const {bytes,mime}=await this.intakes.sourceAsset(this.intake.id,asset);
    candidates.push({id,mime,bytes,rights:this.intake.rights,source:'studio',styleFamily:this.intake.projectId,provenance:{origin:'studio-original',studio:this.intake.studio,sourceFile:asset.name,sourceHash:asset.hash,intakeId:this.intake.id,styleFamily:this.intake.projectId}});
   }
-  for(const entry of this.catalog.get(args.catalogAssetIds??[])){
+  for(const entry of this.catalog.get(catalogAssetIds)){
    const bytes=await this.catalog.bytes(entry.id);candidates.push({...entry,bytes,source:'local'});
   }
-  for(const id of args.remoteAssetIds??[]){
-   const remote=this.remote.get(id);check(remote,'E_ASSET_NOT_FOUND');const {file,receipt}=remote,bytes=await safeFile(resolve(this.fetcher.cacheRoot,receipt.cacheKey,file.storedPath));
-   const provenance={origin:'remote-cc0',sourceId:receipt.sourceId,sourceFile:file.path,sourceHash:file.sha256,author:receipt.author,license:'CC0-1.0',licenseEvidence:receipt.licenseEvidence,sourceUrl:receipt.sourceUrl,archiveSha256:receipt.archiveSha256,styleFamily:file.styleFamily};
-   candidates.push({id:file.id,mime:file.mime,bytes,rights:`${receipt.author}, CC0-1.0. ${receipt.sourceUrl}`,source:'remote',styleFamily:file.styleFamily,provenance});
+  for(const {sourceId,assetId,...input} of requests){
+   assertAssetSourceAllowed(this.intake.assetSource??'studio-assets','remote');
+   const source=await resolveCc0SourceItem(sourceId,{remoteFetcher:this.fetcher});
+   const stageOptions=Object.keys(input).length?Object.fromEntries(Object.entries(input).sort(([a],[b])=>a.localeCompare(b))):undefined;
+   candidates.push({...source,id:assetId??sourceId,input,provenance:{...source.provenance,...(stageOptions?{stageOptions}:{})}});
   }
   const existingById=new Map(current.project.assets.map(asset=>[asset.id,asset]));
   const pendingById=new Map(),plan=[];
   for(const item of candidates){
    assertAssetSourceAllowed(this.intake.assetSource??'studio-assets',item.source);
    const existing=existingById.get(item.id);
-   if(existing){check(existing.hash===item.provenance.sourceHash,'E_ASSET_DUPLICATE_ID');plan.push({existing});continue;}
+   if(existing){
+    let provenance;
+    try{provenance=JSON.parse(existing.provenance);}catch{provenance=null;}
+    check(sameStagingSource({sourceHash:existing.hash,...provenance},item.provenance),'E_ASSET_DUPLICATE_ID');
+    plan.push({existing});continue;
+   }
    if(pendingById.has(item.id)){
     const prior=pendingById.get(item.id);
-    check(prior.provenance.sourceHash===item.provenance.sourceHash,'E_ASSET_DUPLICATE_ID');
+    check(sameStagingSource(prior.provenance,item.provenance),'E_ASSET_DUPLICATE_ID');
     plan.push({duplicateOf:item.id});continue;
    }
    pendingById.set(item.id,item);plan.push({item});
@@ -111,15 +166,13 @@ export class IntakeCreatorTools{
   const toRegister=[...pendingById.values()],projectRoot=resolve(this.service.store.root,this.intake.projectId);
   assertSingleVisualStyleFamily(current.project.assets,toRegister);
   const registeredList=await mapWithConcurrency(toRegister,4,async item=>{
-   const metadata=await registerSource(projectRoot,{id:item.id,mime:item.mime,data:item.bytes.toString('base64'),rights:item.rights},{provenance:JSON.stringify(item.provenance)});
-   const record={...metadata};delete record.optimization;
-   return record;
+   return registerSourceBytes(projectRoot,{id:item.id,mime:item.mime,rights:item.rights,...item.input},item.bytes,{provenance:compactAssetProvenance(item.provenance),...(item.master?{master:item.master}:{})});
   });
   const registeredById=new Map(registeredList.map(asset=>[asset.id,asset]));
   if(registeredList.length){
-   const envelope={format:'tora-transaction-1',expected:identity(current),operations:registeredList.map(asset=>({kind:'registerAsset',asset}))};
+   const envelope={format:'tora-transaction-1',expected:identity(current),operations:registeredList.map(metadata=>{const {optimization,...asset}=metadata;void optimization;return {kind:'registerAsset',asset};})};
    const preview=await this.service.preview(this.intake.projectId,envelope);
-   await this.service.transact(this.intake.projectId,{...envelope,previewDigest:preview.previewDigest});
+   await this.service.transact(this.intake.projectId,{...envelope,previewDigest:preview.previewDigest},{registeredAssets:registeredList});
    this.lastQa=null;
   }
   const staged=plan.map(entry=>entry.existing??registeredById.get(entry.duplicateOf??entry.item.id));

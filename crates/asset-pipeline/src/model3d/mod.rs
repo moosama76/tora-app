@@ -1168,7 +1168,7 @@ pub fn prep_model_bundle(
         let master_opts = OptimizeModelOptions {
             mode: OptimizeMode::Lossless,
             preserve_geometry: true,
-            preserve_resolution: true,
+            preserve_resolution: options.preserve_resolution,
             preserve_named_nodes: options.preserve_named_nodes,
             preserve_nodes: options.preserve_nodes.clone(),
             max_texture_side: Some(MODEL_MAX_TEXTURE_SIDE),

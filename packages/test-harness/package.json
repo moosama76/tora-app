@@ -1,6 +1,6 @@
 {
   "name": "@playable/test-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -14,6 +14,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@playable/adapters": "0.1.0"
+    "@playable/adapters": "0.2.0"
   }
 }

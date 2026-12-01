@@ -109,6 +109,7 @@ export async function registerSourceBytes(root,input,raw,options={}){
  const originalMime=options.master?'model/gltf-binary':input.mime;
  check(Buffer.isBuffer(original)&&original.length>0&&original.length<=(modelExt?modelSourceLimit:optimizable?8_000_000:700_000),'E_NATIVE_ASSET_SIZE');
  const originalHash=hash(original),folder=resolve(root,'sources/assets'),originals=resolve(folder,'originals');
+ if(options.master?.sha256)check(originalHash===options.master.sha256,'E_NATIVE_ASSET_HASH');
  await noLinks(folder);await mkdir(originals,{recursive:true});const stage=await mkdtemp(resolve(folder,'.decode-'));
  try{
   let bytes=original,mime=input.mime,optimization,imageOptimized=false;
@@ -135,6 +136,10 @@ export async function registerSourceBytes(root,input,raw,options={}){
      const manifest=Buffer.from(JSON.stringify(options.master.dependencies)),digest=hash(manifest);
      await writeContent(resolve(originals,digest.slice(7)),manifest);
      optimization.dependencyManifestHash=digest;
+    }else if(options.dependencyManifestHash){
+     const manifest=await readOriginal(root,options.dependencyManifestHash);
+     check(hash(manifest)===options.dependencyManifestHash,'E_NATIVE_ASSET_HASH');
+     optimization.dependencyManifestHash=options.dependencyManifestHash;
     }
    }else if(mime==='audio/wav'||mime==='audio/mpeg'){
     const result=await optimizeAudio(original,mime,{mode:optimize,stagingDir:stage});bytes=result.bytes;mime=result.mime;

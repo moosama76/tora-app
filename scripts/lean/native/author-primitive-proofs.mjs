@@ -5,6 +5,7 @@ import process from 'node:process';
 import {emptyProject,applyOperations} from './document.mjs';
 import {NativeAgentTools} from './agent-tools.mjs';
 import {registerSource} from './assets.mjs';
+import {PACKAGE_ROOT} from '../runtime-paths.mjs';
 
 const create=(id,contract,x,y,width,height,extra={})=>({
  kind:'createComponent',
@@ -29,10 +30,10 @@ const layout=(id,x,y,scaleX,scaleY=scaleX)=>behavior(id+'.landscape',id,'respons
 const press=(id)=>behavior(id+'.press',id,'press-feedback',{scaleDown:.92,springBackSeconds:.16,liftShadow:true});
 
 async function loadGameAssets(visualPlanPath,audioPlanPath){
- const plan=JSON.parse(await readFile(resolve(visualPlanPath),'utf8'));
- const audioPlan=JSON.parse(await readFile(resolve(audioPlanPath),'utf8'));
+ const plan=JSON.parse(await readFile(resolve(PACKAGE_ROOT,visualPlanPath),'utf8'));
+ const audioPlan=JSON.parse(await readFile(resolve(PACKAGE_ROOT,audioPlanPath),'utf8'));
  const visualRecords=await Promise.all(plan.files.map(async entry=>{
-  const data=await readFile(entry.file);
+  const data=await readFile(resolve(PACKAGE_ROOT,entry.file));
   return {
    id:entry.id,hash:entry.sha256,mime:entry.mime??'image/png',bytes:data.length,data:data.toString('base64'),
    rights:`${plan.source.author}; ${plan.source.license}; ${plan.source.sourceUrl}; attribution required: no`,
@@ -40,7 +41,7 @@ async function loadGameAssets(visualPlanPath,audioPlanPath){
   };
  }));
  const audioRecords=await Promise.all(audioPlan.files.map(async entry=>{
-  const data=await readFile(entry.file);
+  const data=await readFile(resolve(PACKAGE_ROOT,entry.file));
   return {
    id:entry.id,hash:entry.sha256,mime:entry.mime,bytes:data.length,data:data.toString('base64'),
    rights:entry.rights,

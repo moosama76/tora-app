@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {RemoteCc0Fetcher,assertRemoteUrl,readZipEntries} from '../../scripts/lean/native/remote-cc0-fetcher.mjs';
 
@@ -37,6 +38,9 @@ test('remote origin, DNS, redirect, and streaming bounds reject unsafe sources',
  const {root}=await fixture(t);assert.throws(()=>assertRemoteUrl('http://kenney.nl/assets/cats'),/E_REMOTE_ASSET_ORIGIN/);assert.throws(()=>assertRemoteUrl('https://localhost/asset'),/E_REMOTE_ASSET_ORIGIN/);assert.throws(()=>assertRemoteUrl('https://127.0.0.1/asset'),/E_REMOTE_ASSET_ORIGIN/);
  const redirect=new RemoteCc0Fetcher({cacheRoot:root,fetchImpl:async()=>response(null,{status:302,headers:{location:'https://example.com/file'}}),lookup:publicDns});await assert.rejects(redirect.fetchPack({sourceUrl:'https://kenney.nl/assets/cats'}),/E_REMOTE_ASSET_ORIGIN/);
  const privateDns=new RemoteCc0Fetcher({cacheRoot:root,fetchImpl:async()=>response(''),lookup:async()=>[{address:'127.0.0.1',family:4}]});await assert.rejects(privateDns.fetchPack({sourceUrl:'https://kenney.nl/assets/cats'}),/E_REMOTE_ASSET_ORIGIN/);
+ const mappedDns=new RemoteCc0Fetcher({cacheRoot:root,fetchImpl:async()=>assert.fail('must not reach private DNS records'),lookup:async()=>[...(await publicDns()),{address:'::ffff:c0a8:1',family:6}]});
+ await assert.rejects(mappedDns.download('https://kenney.nl/asset.png'),/E_REMOTE_ASSET_ORIGIN/);
+ assert.throws(()=>assertRemoteUrl('https://kenney.nl:8443/asset.png'),/E_REMOTE_ASSET_ORIGIN/);
  const bounded=new RemoteCc0Fetcher({cacheRoot:root,fetchImpl:async()=>response(Buffer.alloc(11)),lookup:publicDns});await assert.rejects(bounded.download('https://kenney.nl/asset.png',{maxBytes:10}),/E_REMOTE_ASSET_SIZE/);
 });
 test('unverifiable licenses and hostile ZIP entries are rejected',async t=>{
@@ -45,6 +49,7 @@ test('unverifiable licenses and hostile ZIP entries are rejected',async t=>{
   const fetcher=new RemoteCc0Fetcher({cacheRoot:root,fetchImpl:async()=>response(`<p>${license}</p>`),lookup:publicDns});await assert.rejects(fetcher.fetchPack({sourceUrl:'https://opengameart.org/content/not-cc0'}),/E_ASSET_LICENSE_UNVERIFIED/);
  }
  assert.throws(()=>readZipEntries(zip([['../escape.png',png]])),/E_REMOTE_ASSET_ARCHIVE/);
+ assert.throws(()=>readZipEntries(zip([['Art/cat.png',png],['ART/CAT.PNG',png]])),/E_REMOTE_ASSET_ARCHIVE/);
  const bomb=zip([['License.txt','CC0 1.0'],['small.png',png]]),signature=Buffer.from('small.png'),at=bomb.indexOf(signature),centralAt=bomb.indexOf(signature,at+signature.length),entry=centralAt-46;bomb.writeUInt32LE(64_000_001,entry+24);assert.throws(()=>readZipEntries(bomb),/E_REMOTE_ASSET_ARCHIVE_LIMIT/);
 });
 test('offline fetch returns local CC0 fallback matches without failing the build',async t=>{
@@ -67,4 +72,54 @@ test('cache keys isolate fileFilter subsets, ZIP skips directory entries, and se
  assert.equal(searched.online,true);
  assert.deepEqual(searched.remotePacks.map(p=>p.sourceUrl),['https://kenney.nl/assets/racing-pack','https://kenney.nl/assets/sports-pack']);
  assert.match(searched.warning,/opengameart/);
+});
+
+test('audio selection reads only matching media and validates cancellation and argument failures',async t=>{
+ const {root,png}=await fixture(t),wav=await readFile('assets/free-audio/casual-warm/audio/tap.wav');
+ const archive=zip([['License.txt','CC0 1.0 Universal'],['Texture.png',png],['Audio/tap.wav',wav],['Audio/reward.wav',wav]]);
+ const path=Buffer.from('Texture.png'),centralPath=archive.lastIndexOf(path);
+ archive.writeUInt32LE(64_000_001,centralPath-46+24);
+ const fetcher=new RemoteCc0Fetcher({cacheRoot:root,lookup:publicDns,fetchImpl:async()=>response(archive)});
+ const sourceUrl='https://kenney.nl/media/mixed.zip';
+ const receipt=await fetcher.fetchPack({sourceUrl,kind:'audio',fileFilters:['tap']});
+ assert.deepEqual(receipt.files.map(file=>[file.path,file.kind]),[['Audio/tap.wav','audio']]);
+ await assert.rejects(fetcher.fetchPackWithFallback({sourceUrl,pivotMode:'preserve'}),/E_NATIVE_ARGUMENT/);
+ const controller=new globalThis.AbortController();controller.abort();
+ await assert.rejects(fetcher.download(sourceUrl,{signal:controller.signal}),/E_BUILD_CANCELLED/);
+});
+
+test('mesh discovery uses the live CC0 term and Quaternius card titles',async t=>{
+ const {root}=await fixture(t),urls=[];
+ const fetcher=new RemoteCc0Fetcher({cacheRoot:root,lookup:publicDns,fetchImpl:async url=>{
+  urls.push(url);
+  if(url==='https://quaternius.com/')return response('<a href="/packs/modulardungeon.html"><img alt=""></a><div class="PackText">Modular Dungeons Pack</div>');
+  return response('');
+ }});
+ const result=await fetcher.search({query:'dungeons pack',kind:'mesh',includeRemote:true});
+ assert.ok(urls.includes('https://opengameart.org/art-search-advanced?keys=dungeons%20pack&field_art_type_tid%5B%5D=10&field_art_licenses_tid%5B%5D=4'));
+ assert.deepEqual(result.remotePacks.map(pack=>[pack.provider,pack.kindHint]),[['quaternius','mesh']]);
+});
+
+test('verified download redirects return manual guidance and do not visit the external host',async t=>{
+ const {root}=await fixture(t),urls=[];
+ const sourceUrl='https://quaternius.com/packs/example.html',zipUrl='https://quaternius.com/example.zip',external='https://drive.google.com/drive/folders/example';
+ const fetcher=new RemoteCc0Fetcher({cacheRoot:root,lookup:publicDns,fetchImpl:async url=>{
+  urls.push(url);
+  if(url===sourceUrl)return response(`<p>CC0 1.0</p><a href="${zipUrl}">Download</a>`);
+  return response(null,{status:302,headers:{location:external}});
+ }});
+ await assert.rejects(fetcher.fetchPack({sourceUrl,kind:'mesh'}),error=>error.message==='E_REMOTE_ASSET_ORIGIN'&&error.detail.externalDownloadUrl===external&&error.detail.downloadMode==='manual-workspace-import');
+ assert.deepEqual(urls,[sourceUrl,zipUrl]);
+});
+
+test('cache reads recheck nearest licenses and fail if an immutable receipt cannot be reused',async t=>{
+ const {root,png}=await fixture(t),sourceUrl='https://kenney.nl/media/cats.zip';
+ const license='CC0 1.0 Universal\nYou are free to:\nCommercial and non-commercial use.\n',files=[['License.txt',license],['Cats/cat.png',png]],archive=zip(files);
+ const fetcher=new RemoteCc0Fetcher({cacheRoot:root,lookup:publicDns,fetchImpl:async()=>response(archive)});
+ const result=await fetcher.fetchPack({sourceUrl,kind:'sprite'});
+ const folder=resolve(root,result.cacheKey),changed=zip([...files,['Cats/License.txt','CC BY-NC 4.0']]);
+ await writeFile(resolve(folder,'archive.bin'),changed);
+ await writeFile(resolve(folder,'receipt.json'),JSON.stringify({...result,archiveSha256:'sha256:'+createHash('sha256').update(changed).digest('hex')}));
+ assert.equal(await fetcher.getCachedFile(result.files[0].id),null);
+ await assert.rejects(fetcher.fetchPackWithFallback({sourceUrl,kind:'sprite'}),/E_REMOTE_ASSET_CACHE/);
 });

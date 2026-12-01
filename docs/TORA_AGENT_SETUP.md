@@ -13,7 +13,7 @@ npx @tora-editor/tora init --client cursor   # or perch | claude-code | codex | 
 npx @tora-editor/tora doctor                 # verify Node, prebuilt native binary, Chromium & workspace
 ```
 
-`tora init` resolves or downloads the SHA-256-verified prebuilt `playable` binary, ensures Playwright Chromium is installed, and non-destructively configures your MCP client to run `npx -y @tora-editor/tora mcp --workspace <your-workspace>`. Use `--dry-run` to preview edits without modifying files.
+`tora init` resolves or downloads the SHA-256-verified prebuilt `playable` binary, ensures Playwright Chromium is installed, and merges Tora into your client's tool configuration. Use `--dry-run` to preview edits without modifying files.
 
 ### From a Source Checkout
 
@@ -93,22 +93,22 @@ The connected client discovers exact argument schemas via MCP `tools/list`.
 | `tora_compose` | Compile a structured creative concept and prepared assets into an editable playable |
 | `tora_inspect` | Read project state, compact scene outline (`tree: true`, optional `sceneId`), records, dependencies, and revision identity |
 | `tora_edit` | Preview and atomically commit scoped operations against the expected revision (`scopeCreates: true` for reference-safe new records; `commitPreviewDigest` to commit cached previews without re-sending `operations`) |
-| `tora_list_assets` | Search verified local & cached remote CC0 assets with dimensions and style families (`includeRemote: true` searches allowlisted Kenney/OpenGameArt packs) |
-| `tora_fetch_cc0_pack` | Download, license-verify, optimize, and cache one allowlisted Kenney/OpenGameArt CC0 pack into `.tora/remote-asset-cache` (stable pack `styleFamily` across filtered fetches) |
-| `tora_stage_cc0_assets` | Atomically stage up to 32 verified local/cached CC0 assets into a project with server-enforced provenance and single visual style family |
-| `tora_prep_assets` | Faithfully prepare PNG/JPEG files mechanically (`crop`, `trim`, `resize`/`maxSide`, `sliceGrid` frames/strip) into `.tora/prepared-assets` with hash-bound provenance receipts |
-| `tora_upload_asset` | Upload raw PNG/JPEG/WAV/MP3 up to 8 MiB with rights metadata and automatic non-destructive optimization, or register a Tora mesh. Automatically binds provenance receipts for `.tora/prepared-assets` files |
-| `tora_upload_assets` | Batch upload and optimize up to 32 assets in one atomic revision (prefer workspace `filePath` to avoid the 12 MiB MCP frame limit; automatically binds `.tora/prepared-assets` provenance and checks `styleFamily`) |
+| `tora_list_assets` | Search verified local & cached remote CC0 sprites, audio, and meshes with dimensions, 3D facts, and style families (`includeRemote: true` searches allowlisted Kenney, Quaternius, and CC0-filtered OpenGameArt packs) |
+| `tora_fetch_cc0_pack` | Download from an allowed origin, verify CC0, and cache optimized 2D/audio up to 8,000,000 bytes or GLB/glTF/OBJ up to 32,000,000 bytes in `.tora/remote-asset-cache`. Supports `fileFilters`, `kind`, texture/triangle/byte targets, `pivotMode:"origin"\|"center"\|"bottom-center"`, and per-model skip diagnostics. External-only Quaternius downloads return manual workspace-import guidance |
+| `tora_stage_cc0_assets` | Atomically stage up to 32 verified local/cached CC0 assets with provenance, retained 3D masters, optional per-item texture/triangle overrides, and single visual style family enforcement |
+| `tora_prep_assets` | Prepare PNG/JPEG mechanically (`crop`, `trim`, `resize`/`maxSide`, `sliceGrid`) or directory-based OBJ/glTF/GLB through `prep-3d` into `.tora/prepared-assets` with hash-bound provenance, dependency manifests, and lossless 3D masters. Use the returned `subNodes` for named parts and `animations` to select `animate-3d` clips |
+| `tora_upload_asset` | Upload raw PNG/JPEG/WAV/MP3 up to 8 MB or workspace GLB/glTF/OBJ up to 32 MiB with rights metadata and automatic non-destructive optimization. Supports `useOriginal`, `sourceHash`, prepared provenance, texture/triangle overrides, and `pivotMode:"origin"\|"center"\|"bottom-center"` via prep |
+| `tora_upload_assets` | Batch upload and optimize up to 32 assets in one atomic revision (prefer workspace `filePath` to avoid the 12 MiB MCP frame limit; preserves prepared provenance, dependency lineage, and `styleFamily`) |
 | `tora_render` | Write an editable HTML scene preview artifact for visual inspection |
-| `tora_qa` | Run static, acoustic, 4-viewport layout, primary-interaction, and post-SLA motion filmstrip QA (`screenshots/filmstrip-interaction.png` + real-play `filmstrip-end-card.png`; opt-in `recordVideo: true` writes `screenshots/gameplay.webm`) |
-| `tora_export` | Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a multi-network batch (`targets: [...]`, `outputDir`), or a `.tora.json` project bundle. Google/Mintegral/TikTok write deterministic ZIPs |
+| `tora_qa` | Run static, acoustic, 4-viewport layout, primary-interaction, and post-SLA motion filmstrip QA (`screenshots/filmstrip-interaction.png` + real-play `filmstrip-end-card.png`; opt-in `recordVideo: true` writes `screenshots/gameplay.webm`; `fitTargetBudget:true` verifies a fitted export variant) |
+| `tora_export` | Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a multi-network batch (`targets: [...]`, `outputDir`), or a `.tora.json` project bundle. Google/Mintegral/TikTok write deterministic ZIPs. `fitTargetBudget:true` deterministically re-optimizes referenced media from retained masters without mutating the stored revision |
 | `tora_history` | Save, undo, or redo project revisions |
 | `tora_review_*` / `tora_intake_*` | Claim and resolve visual review notes or studio intake briefs from the local editor |
 
 ### Fast Token-Saving Workflow
 
 1. **Discover cheaply:** `tora_brief({})` once (save `digests` for `alreadyRead` on re-reads), `tora_capabilities({ summary: true })`, then `tora_capabilities({ packs: [...], format: "compact" })`.
-2. **Source, prep & batch assets:** Use `tora_list_assets` / `tora_fetch_cc0_pack` + `tora_stage_cc0_assets` for verified CC0 packs (single visual style family enforced), or run `tora_prep_assets` (`trim` / `crop` / `resize` / `sliceGrid`) followed by `tora_upload_assets` (automatically preserving hash-bound provenance and `styleFamily`).
+2. **Source, prep & batch assets:** Use `tora_list_assets` / `tora_fetch_cc0_pack` + `tora_stage_cc0_assets` for verified CC0 2D/3D/audio packs (single visual style family enforced), or run `tora_prep_assets` (`trim` / `crop` / `resize` / `sliceGrid`, or `prep-3d` for model bundles) followed by `tora_upload_assets` (automatically preserving hash-bound provenance, dependency lineage, and `styleFamily`).
 3. **Inspect & edit leanly:** Use `tora_inspect({ id, tree: true })` before targeted `ids` reads; use `tora_edit` with `scopeCreates: true` (existing targets still require explicit `scope`) and `commitPreviewDigest` when committing a reviewed `PREVIEW`.
 4. **Triage motion & layout, then inspect full-size:** Use `screenshots/contact-sheet.png` and `screenshots/filmstrip-interaction.png` (plus opt-in `recordVideo: true` → `screenshots/gameplay.webm`) to inspect layout, animation, and particle payoff mid-build, then inspect the individual full-size viewport PNGs and real playback before final delivery.
 5. **Batch export:** `tora_export({ id, targets: [...], outputDir })` compiles targets in parallel, reuses verified QA receipts where unchanged (note: cached passes are shared across MCP/HTTP/intake keyed by artifact, checker, and Playwright/Chromium version, so a borderline 150 ms timing pass remains cached until the artifact, checker, browser version, or stored screenshots change), runs Creative QA serially for every target before writing any files, and then writes all artifacts atomically.
@@ -126,7 +126,7 @@ npm run dev:editor
 ```
 
 Open `http://127.0.0.1:8001/?view=new` (configurable via `EDITOR_PORT`) to:
-- Inspect and play built-in demos (*Tiny Harvest*, *Traffic Tycoon*, *Mini Golf 3D*).
+- Inspect and play all four showcase demos (*Tiny Harvest*, *Traffic Tycoon*, *Mini Golf 3D*, *Sky Blaster 3D*) when running from a source checkout. Lean npm installations omit demo packs and hide unavailable demo actions.
 - Drop in assets and create `$0` MCP handoff briefs, or optionally connect a verified BYOK API key (Google Gemini, OpenAI, or Anthropic Claude) for in-browser builds and visual revision notes.
 - Export standalone drafts plus Unity Ads, AppLovin, Meta, Google Ads, ironSource / LevelPlay, Mintegral, and TikTok builds.
 

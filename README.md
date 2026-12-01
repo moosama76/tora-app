@@ -5,7 +5,7 @@
 
 - **Fast Local Setup:** Install with `npx` using Node.js `>= 22`. Native binaries and headless Chromium set up automatically.
 - **Works With Your Existing AI Agent:** Connects locally over MCP — no cloud credit burn, no vendor lock-in, and your assets never leave your machine.
-- **Real Assets & Auto-Optimization:** Drop studio PNG/JPEG/WAV/MP3 files up to 8 MiB (auto-optimized to `<= 700 KB` with untouched masters kept) or pull verified CC0 Kenney/OpenGameArt packs with license receipts.
+- **Real Assets & Auto-Optimization:** Drop studio PNG/JPEG/WAV/MP3 files up to 8 MB or GLB/glTF/OBJ models up to 32 MiB, with delivery assets optimized to `<= 700 KB` and masters retained. Fetch CC0 2D, 3D, and audio assets with license receipts when the provider serves a verified download on an allowed origin. Search spans Kenney, Quaternius, and OpenGameArt. Quaternius packs hosted on external drives require manual workspace import.
 - **Editable 2D & 3D Scene Graph:** Revision-checked, undoable scene documents instead of fragile throwaway HTML rewrites.
 - **Built-In Creative QA:** Automated 4-viewport mobile layout, audio unlock/level checks, 8-frame interaction motion filmstrips, and optional WebM capture.
 - **7 Free Ad-Network Exporters:** Unity Ads, AppLovin, Meta, Google Ads, ironSource / LevelPlay, Mintegral, and TikTok — all open source.
@@ -73,7 +73,11 @@ Open `my-playable` in your AI client and describe the playable you want:
 
 > *"Build a 2D portrait playable ad where the player taps matching crates to fill a delivery truck before time runs out, using verified CC0 Kenney sprites and audio. Run Creative QA and show me the contact sheet and motion filmstrip."*
 
-Your agent can upload studio files from your workspace (`tora_upload_assets`), search/fetch/slice verified CC0 packs (`tora_list_assets`, `tora_fetch_cc0_pack`, `tora_prep_assets`, `tora_stage_cc0_assets`), edit scenes atomically (`tora_edit`), run 4-viewport + motion QA (`tora_qa`), and export for ad networks (`tora_export`).
+Or start a 3D concept:
+
+> *"Build a portrait 3D treasure hunt using a verified CC0 chest from OpenGameArt, with bounded mesh optimization, a reward for each discovery, and a Store CTA. Inspect the rendered WebGL output before export."*
+
+Your agent can upload studio files from your workspace (`tora_upload_assets`), search/fetch/prepare verified CC0 2D/3D/audio packs (`tora_list_assets`, `tora_fetch_cc0_pack`, `tora_prep_assets`, `tora_stage_cc0_assets`), bind GLB models and animation clips (`native.mesh3d.v1`, `animate-3d`), edit scenes atomically (`tora_edit`), run 4-viewport + motion QA (`tora_qa`), and export with optional target-budget fitting (`tora_export`).
 
 ### 4. Playtest & leave visual review notes (optional)
 
@@ -83,7 +87,7 @@ Launch the local browser Studio UI anytime:
 npx @tora-editor/tora editor
 ```
 
-Open `http://127.0.0.1:8001/?view=new` to play demos, test your builds at phone aspect ratios, upload assets visually, pin review notes for your MCP agent, or try BYOK providers (Gemini, OpenAI, Anthropic, OpenRouter, local Ollama/vLLM).
+Open `http://127.0.0.1:8001/?view=new` to create projects, test your builds at phone aspect ratios, upload assets visually, pin review notes for your MCP agent, or try BYOK providers (Gemini, OpenAI, Anthropic, OpenRouter, local Ollama/vLLM). The lean npm installation omits showcase asset packs; use the hosted showcase or a source checkout for demos.
 
 ---
 
@@ -113,13 +117,16 @@ npx @tora-editor/tora check tiktok.zip --network tiktok-ads-playable --confirm-r
 
 ## Built-In Showcase Demos
 
-Open `npx @tora-editor/tora editor` to play and inspect all three built-in demos:
+Play all four demos in the hosted showcase or from a source checkout with `npm run dev:editor`:
 
 | Demo | Engine Mode | Core Loop |
 |---|---|---|
 | **Tiny Harvest** | 2D Native + Match-3 | Cozy farm crop-matching with particle rewards, SFX/music, and Store CTA end card |
 | **Traffic Tycoon** | 2D Native + Path Economy | Tap-to-dispatch intersection management with path networks and escalating feedback |
 | **Mini Golf 3D** | 3D Native (`Stage3D` + `Physics3D`) | Drag-to-aim miniature golf with camera follow, bounces, capture zone, and celebration |
+| **Sky Blaster 3D** | 3D Native WebGL2 FPS | Aim, lock on, and clear flying security bots across floating sky islands |
+
+The `npx @tora-editor/tora editor` package stays lean by omitting these demo asset packs. Its Demos UI is hidden unless a demo is already materialized; no broken demo buttons are shown.
 
 ---
 

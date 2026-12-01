@@ -14,6 +14,9 @@ import {hash} from '../../scripts/lean/native/compiler.mjs';
 import {exportProjectFile,importProjectFile} from '../../scripts/lean/native/local-bundle.mjs';
 import {createMcpServer} from '../../scripts/lean/native/mcp-server.mjs';
 import {readRevisionLineage} from '../../scripts/lean/native/asset-lineage.mjs';
+import {RemoteCc0Fetcher} from '../../scripts/lean/native/remote-cc0-fetcher.mjs';
+import {stageVerifiedCc0Assets} from '../../scripts/lean/native/cc0-staging.mjs';
+import {zip} from '../helpers/cc0-3d-fixtures.mjs';
 
 const run=promisify(execFile);
 
@@ -297,7 +300,7 @@ test('fresh-store editable bundle import preserves non-default lossless GLB hash
  );
 });
 
-test('fitted Meta export passes packer and QA with exact artifactHash parity while ordinary Meta export still fails E_UPLOAD_SIZE',async t=>{
+test('Meta budget fitting uses staged CC0 masters and checks the exact fitted artifact',async t=>{
  await mkdir('.tora',{recursive:true});
  const root=await mkdtemp(resolve('.tora/model3d-fit-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
@@ -318,17 +321,25 @@ test('fitted Meta export passes packer and QA with exact artifactHash parity whi
  const glb2=makeTexturedGlb(makeRgbPng(440,440,{seed:29,level:1}),'hull_b');
  assert.ok(glb1.length>450_000&&glb1.length<690_000,`glb1 size=${glb1.length}`);
  assert.ok(glb2.length>450_000&&glb2.length<690_000,`glb2 size=${glb2.length}`);
- await writeFile(resolve(root,'hull_a.glb'),glb1);
- await writeFile(resolve(root,'hull_b.glb'),glb2);
-
- const up=await service.uploadBatch(id,{
+ const archive=zip([['License.txt','CC0 1.0 Universal'],['hull_a.glb',glb1],['hull_b.glb',glb2]]);
+ const fetcher=new RemoteCc0Fetcher({
+  workspaceRoot:root,
+  lookup:async()=>[{address:'93.184.216.34',family:4}],
+  fetchImpl:async()=>new globalThis.Response(archive),
+ });
+ const receipt=await fetcher.fetchPack({sourceUrl:'https://kenney.nl/media/models.zip',kind:'mesh',mode:'none'});
+ const staged=await stageVerifiedCc0Assets({
+  service,projectId:id,remoteFetcher:fetcher,
   expected:{revisionId:created.revisionId,contentHash:created.contentHash},
-  assets:[
-   {id:'hull_a',mime:'model/gltf-binary',optimize:'none',rights:'Test fixture'},
-   {id:'hull_b',mime:'model/gltf-binary',optimize:'none',rights:'Test fixture'},
-  ],
- },{workspaceRoot:root,filePaths:['hull_a.glb','hull_b.glb']});
- assert.equal(up.assets.length,2);
+  items:receipt.files.map(file=>({sourceId:file.id,assetId:file.name.replace(/\.glb$/,'')})),
+ });
+ assert.equal(staged.assets.length,2);
+ const lineage=await readRevisionLineage(resolve(store.root,id),staged.revisionId);
+ for(const file of receipt.files){
+  const assetId=file.name.replace(/\.glb$/,'');
+  assert.equal(lineage[assetId].originalHash,file.masterSha256);
+  assert.equal(lineage[assetId].deliveryHash,file.sha256);
+ }
 
  await commit(service,id,[
   {kind:'createComponent',component:{id:'stage',contract:'native.stage3d.v1',sceneId:'scene.play',parameters:{width:390,height:700}}},
@@ -357,6 +368,7 @@ test('fitted Meta export passes packer and QA with exact artifactHash parity whi
  assert.ok(fitted.manifest.bytes<=2_000_000,`fitted bytes=${fitted.manifest.bytes}`);
  assert.equal(fitted.manifest.budgetOptimization?.fitTargetBudget,true);
  assert.ok(fitted.manifest.budgetOptimization.steps.length>=1);
+ assert.ok(fitted.manifest.budgetOptimization.steps.some(step=>step.kind==='model'&&step.source==='master'));
  assert.equal(fitted.manifest.sourceContentHash,head.contentHash);
  assert.notDeepEqual(fitted.manifest.assetHashes,storedHashes,'manifest.assetHashes must report delivered fitted hashes');
  assert.equal(fitted.creativeQa.artifactHash,fitted.manifest.artifactHash,'QA receipt hash MUST equal delivered artifact hash');

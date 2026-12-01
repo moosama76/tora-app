@@ -212,6 +212,92 @@ fn normal_map_stays_lossless_png_and_constant_orm_collapses() {
 }
 
 #[test]
+fn prep_downscales_large_gl_texture_for_master_and_delivery() {
+    let tmp = TempDir::new();
+    let texture = RgbaImage::from_fn(2048, 2048, |x, y| {
+        Rgba([(x % 251) as u8, (y % 241) as u8, 160, 255])
+    });
+    let texture_png = encode_baseline_png(&texture).unwrap();
+    let mut bin = Vec::new();
+    for value in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+        bin.extend_from_slice(&value.to_le_bytes());
+    }
+    let uv_offset = bin.len();
+    for value in [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0] {
+        bin.extend_from_slice(&value.to_le_bytes());
+    }
+    let index_offset = bin.len();
+    for value in [0u16, 1, 2] {
+        bin.extend_from_slice(&value.to_le_bytes());
+    }
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    let texture_offset = bin.len();
+    bin.extend_from_slice(&texture_png);
+    let gltf = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "panel", "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "textures": [{"source": 0}],
+        "images": [{"bufferView": 3, "mimeType": "image/png"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+            {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"}
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 36, "byteStride": 12},
+            {"buffer": 0, "byteOffset": uv_offset, "byteLength": 24, "byteStride": 8},
+            {"buffer": 0, "byteOffset": index_offset, "byteLength": 6},
+            {"buffer": 0, "byteOffset": texture_offset, "byteLength": texture_png.len()}
+        ],
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    fs::write(tmp.0.join("large.glb"), glb::write(&gltf, &bin).unwrap()).unwrap();
+    let report = prep_model_bundle(
+        &tmp.0,
+        "large.glb",
+        &PrepModelOptions {
+            emit_lossless_master: Some(true),
+            max_texture_side: Some(256),
+            preserve_resolution: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let dimensions = |bytes: &[u8]| {
+        let (json, bin) = glb::parse(bytes).unwrap();
+        let view = &json["bufferViews"][json["images"][0]["bufferView"].as_u64().unwrap() as usize];
+        let offset = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let length = view["byteLength"].as_u64().unwrap() as usize;
+        let png = &bin[offset..offset + length];
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        (
+            u32::from_be_bytes(png[16..20].try_into().unwrap()),
+            u32::from_be_bytes(png[20..24].try_into().unwrap()),
+        )
+    };
+    let master_dimensions = dimensions(&report.master.unwrap().bytes);
+    let delivery_dimensions = dimensions(&report.outputs[0].bytes);
+    assert!(master_dimensions.0 <= 1024 && master_dimensions.1 <= 1024);
+    assert!(delivery_dimensions.0 <= 256 && delivery_dimensions.1 <= 256);
+    assert!(master_dimensions.0 > delivery_dimensions.0);
+    let preserve_resolution = prep_model_bundle(
+        &tmp.0,
+        "large.glb",
+        &PrepModelOptions {
+            emit_lossless_master: Some(true),
+            max_texture_side: Some(256),
+            preserve_resolution: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(preserve_resolution.unwrap_err().code, "E_MODEL_TEXTURE");
+}
+
+#[test]
 fn qem_simplifier_reduces_subdivided_grid_deterministically_and_preserves_bounds() {
     let grid = 12usize;
     let mut pos_bytes = Vec::new();

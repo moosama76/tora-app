@@ -3,27 +3,48 @@ import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
-import {chmod,copyFile,mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,mkdtemp,readFile,rename,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import process from 'node:process';
 import {clearTimeout,setTimeout} from 'node:timers';
+import {pathToFileURL} from 'node:url';
 import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {PACKAGE_ROOT} from '../../scripts/lean/runtime-paths.mjs';
-import {ensureNativeBinary,platformTarget,resolveNativeTool} from '../../scripts/lean/native/native-bin.mjs';
-import {buildMcpClientEntry,mergeJsonMcpConfig,runCli} from '../../bin/tora.mjs';
+import {ensureNativeBinary,packageVersion,platformTarget,resolveNativeTool} from '../../scripts/lean/native/native-bin.mjs';
+import {buildMcpClientEntry,mergeJsonMcpConfig} from '../../bin/tora.mjs';
 import {buildCliPackage} from '../../scripts/build-cli-package.mjs';
 
 const sha256=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
 
-async function chmodRecursive(dir,mode){
+async function setTreeWritable(dir,writable){
  const {readdir,lstat}=await import('node:fs/promises');
  const info=await lstat(dir);
  if(info.isSymbolicLink())return;
  if(info.isDirectory()){
-  for(const entry of await readdir(dir))await chmodRecursive(resolve(dir,entry),mode);
+  for(const entry of await readdir(dir))await setTreeWritable(resolve(dir,entry),writable);
  }
- await chmod(dir,mode);
+ const mode=info.mode&0o777;
+ await chmod(dir,writable?mode|0o200:mode&~0o222);
+}
+
+function packForSmoke(packageDir,destination){
+ const packed=spawnSync(process.platform==='win32'?'npm.cmd':'npm',[
+  'pack','--json','--ignore-scripts','--pack-destination',destination,'--cache',resolve(destination,'.npm-cache'),
+ ],{cwd:packageDir,encoding:'utf8'});
+ assert.ifError(packed.error);
+ assert.equal(packed.status,0,packed.stderr||packed.stdout);
+ const [entry]=JSON.parse(packed.stdout);
+ assert.ok(entry?.filename,`npm pack returned no filename for ${packageDir}`);
+ return resolve(destination,entry.filename);
+}
+
+async function extractPackage(tarball,installedDir){
+ const parent=dirname(installedDir);
+ const extracted=spawnSync('tar',['-xzf',tarball,'-C',parent],{encoding:'utf8'});
+ assert.ifError(extracted.error);
+ assert.equal(extracted.status,0,extracted.stderr);
+ await rename(resolve(parent,'package'),installedDir);
 }
 
 function startJsonRpcProcess(command,args,{cwd,env}){
@@ -82,7 +103,7 @@ test('native-bin resolves explicit env, cache, and verifies SHA-256 on prebuilt 
  assert.throws(()=>resolveNativeTool('cli',{env:{TORA_NATIVE_BIN:resolve(tmp,'missing')}}),/E_NATIVE_BIN_NOT_FOUND/);
 
  // Tampered download fails SHA-256 verification before writing.
- const goodBytes=Buffer.from('#!/bin/sh\necho playable 0.1.0\n');
+ const goodBytes=Buffer.from(`#!/bin/sh\necho playable ${packageVersion(PACKAGE_ROOT)}\n`);
  const badManifest={targets:{[info.target]:{filename:`${info.target}-${info.bin}`,sha256:sha256(Buffer.from('different')),url:'https://example.invalid/playable'}}};
  await assert.rejects(
   ensureNativeBinary({
@@ -167,10 +188,6 @@ test('tora init merges Cursor config non-destructively and supports --dry-run',a
  assert.deepEqual(merged.mcpServers.tora,entry);
  const backup=JSON.parse(await readFile(cursorCfg+'.bak','utf8'));
  assert.equal(backup.mcpServers.tora,undefined);
-
- // CLI doctor succeeds in source checkout.
- const doctorCode=await runCli(['doctor','--workspace',PACKAGE_ROOT]);
- assert.equal(doctorCode,0);
 });
 
 test('tora init connects Perch from a workspace and preserves other servers and rules',async t=>{
@@ -205,45 +222,59 @@ test('tora init connects Perch from a workspace and preserves other servers and 
  assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
 });
 
-test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + export) and editor review from read-only node_modules',async t=>{
+test('packed CLI and native optional dependency run zero-Rust MCP and editor from read-only node_modules',async t=>{
  const sandbox=await mkdtemp(resolve('/tmp/tora-pack-smoke-'));
  const stagedOut=resolve(sandbox,'staged');
  const pkgHost=resolve(sandbox,'host');
  const userWs=resolve(sandbox,'user-game');
  const binDir=resolve(sandbox,'native-bin');
  const installedPkg=resolve(pkgHost,'node_modules/@tora-editor/tora');
+ const hostInfo=platformTarget();
+ assert.ok(hostInfo,'supported host native package target');
+ const installedNativePkg=resolve(pkgHost,'node_modules/@tora-editor',hostInfo.pkg.split('/')[1]);
  t.after(async()=>{
-  await chmodRecursive(installedPkg,0o755).catch(()=>{});
+  await setTreeWritable(installedPkg,true).catch(()=>{});
+  await setTreeWritable(installedNativePkg,true).catch(()=>{});
   await rm(sandbox,{recursive:true,force:true});
  });
 
- // 1. Stage the publishable CLI package and verify starter CC0 size budget.
- const built=await buildCliPackage({outRoot:stagedOut});
+ // 1. Stage both publishable packages with the real host native binary and verify starter CC0 size budget.
+ await mkdir(binDir,{recursive:true});
+ let sourceBin;
+ if(process.env.TORA_SMOKE_BIN_DIR){
+  const candidates=[resolve(process.env.TORA_SMOKE_BIN_DIR,hostInfo.target,hostInfo.bin),resolve(process.env.TORA_SMOKE_BIN_DIR,`${hostInfo.target}-${hostInfo.bin}`)];
+  for(const candidate of candidates){
+   if(await stat(candidate).then(info=>info.isFile()).catch(()=>false)){
+    sourceBin=candidate;
+    break;
+   }
+  }
+ }else sourceBin=resolveNativeTool('cli')?.command;
+ assert.ok(sourceBin,'TORA_SMOKE_BIN_DIR or a locally compiled playable binary is required');
+ const stagedBin=resolve(binDir,`${hostInfo.target}-${hostInfo.bin}`);
+ await copyFile(sourceBin,stagedBin);
+ const built=await buildCliPackage({outRoot:stagedOut,binDir});
  assert.ok(built.starterBytes<=1_500_000,`starter CC0 should be <= 1.5 MB, got ${built.starterBytes}`);
  const stagedPkgJson=JSON.parse(await readFile(resolve(built.cliDir,'package.json'),'utf8'));
  assert.equal(stagedPkgJson.name,'@tora-editor/tora');
  assert.deepEqual(Object.keys(stagedPkgJson.bin),['tora']);
  assert.deepEqual(Object.keys(stagedPkgJson.dependencies).sort(),['ajv','playwright']);
+ const version=packageVersion(PACKAGE_ROOT);
+ assert.equal(stagedPkgJson.optionalDependencies[hostInfo.pkg],version);
+ const nativePlatform=built.platformDirs.find(entry=>entry.target===hostInfo.target);
+ assert.ok(nativePlatform);
+ const nativePackage=JSON.parse(await readFile(resolve(nativePlatform.dir,'package.json'),'utf8'));
+ assert.equal(nativePackage.name,hostInfo.pkg);
+ assert.equal(nativePackage.version,version);
 
  // 2. Pack via npm pack and extract into an isolated host node_modules with ONLY ajv + playwright (no esbuild/typescript/three!).
- const packed=spawnSync(process.platform==='win32'?'npm.cmd':'npm',['pack','--pack-destination',sandbox],{
-  cwd:built.cliDir,
-  env:{...process.env,HOME:sandbox,USERPROFILE:sandbox,npm_config_cache:resolve(sandbox,'.npm-cache')},
-  encoding:'utf8',
- });
- assert.equal(packed.status,0,packed.stderr||packed.stdout);
- const tgzName=packed.stdout.trim().split('\n').pop().trim();
- const tgzPath=resolve(sandbox,tgzName);
-
+ const cliTarball=packForSmoke(built.cliDir,sandbox);
+ const nativeTarball=packForSmoke(nativePlatform.dir,sandbox);
  await mkdir(resolve(pkgHost,'node_modules/@tora-editor'),{recursive:true});
  await mkdir(resolve(pkgHost,'node_modules/.bin'),{recursive:true});
  await mkdir(userWs,{recursive:true});
- await mkdir(binDir,{recursive:true});
-
- const untar=spawnSync('tar',['-xzf',tgzPath,'-C',resolve(pkgHost,'node_modules/@tora-editor')],{encoding:'utf8'});
- assert.equal(untar.status,0,untar.stderr);
- const {rename}=await import('node:fs/promises');
- await rename(resolve(pkgHost,'node_modules/@tora-editor/package'),installedPkg);
+ await extractPackage(cliTarball,installedPkg);
+ await extractPackage(nativeTarball,installedNativePkg);
 
  // Link only declared runtime deps (ajv@8 + transitive deps, playwright, playwright-core) — explicitly NOT esbuild, typescript, or three.
  await symlink(resolve(PACKAGE_ROOT,'packages/creative-project/node_modules/ajv'),resolve(pkgHost,'node_modules/ajv'));
@@ -256,24 +287,28 @@ test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + ex
  const binLink=resolve(pkgHost,'node_modules/.bin/tora');
  await symlink(resolve(installedPkg,'bin/tora.mjs'),binLink);
 
- // Copy built playable binary outside the repo and strip cargo/rustc from PATH.
- const nativeTool=resolveNativeTool('cli');
- assert.ok(nativeTool,'playable binary must be built for smoke test');
- const copiedBin=resolve(binDir,process.platform==='win32'?'playable.exe':'playable');
- await copyFile(nativeTool.command,copiedBin);
- if(process.platform!=='win32')await chmod(copiedBin,0o755);
+ for(const [module,exercise] of [['check-harvest-outcome-audio.mjs','exerciseHarvestOutcomeAudio'],['check-salvage.mjs','exerciseSalvageOutcomeAudio']]){
+  const checker=pathToFileURL(resolve(installedPkg,'scripts/lean/native',module));
+  assert.equal(typeof (await import(checker.href))[exercise],'function');
+ }
 
- // Make installed package directory read-only to prove zero writes into node_modules/.
- await chmodRecursive(installedPkg,0o555);
+ // Make both installed packages read-only to prove zero writes into node_modules/.
+ await setTreeWritable(installedPkg,false);
+ await setTreeWritable(installedNativePkg,false);
+ const emptyCache=resolve(sandbox,'empty-native-cache');
+ await mkdir(emptyCache,{recursive:true});
 
  const noRustEnv={
   ...process.env,
   PATH:`${dirname(process.execPath)}:/usr/bin:/bin`,
-  TORA_NATIVE_BIN:copiedBin,
+  TORA_CACHE_DIR:emptyCache,
   PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH??resolve(process.env.HOME??'','.cache/ms-playwright'),
   HOME:sandbox,
   USERPROFILE:sandbox,
  };
+ delete noRustEnv.TORA_NATIVE_BIN;
+ delete noRustEnv.TORA_NATIVE_BIN_DIR;
+ delete noRustEnv.TORA_SMOKE_BIN_DIR;
  delete noRustEnv.TORA_PROJECT_STORE;
  delete noRustEnv.TORA_WORKSPACE_ROOT;
  delete noRustEnv.TORA_PLAYABLE_BRIEF;
@@ -281,19 +316,44 @@ test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + ex
  // Verify npm executable bin runs --version cleanly without Rust.
  const ver=spawnSync(binLink,['--version'],{cwd:userWs,env:noRustEnv,encoding:'utf8'});
  assert.equal(ver.status,0,ver.stderr);
- assert.match(ver.stdout,/^tora 0\.1\.0/);
+ assert.equal(ver.stdout.trim(),`tora ${version}`);
 
- // 3. Launch the exact MCP command (`tora mcp --workspace <userWs>`, no --store flag!).
- const mcp=startJsonRpcProcess(binLink,['mcp','--workspace',userWs],{cwd:userWs,env:noRustEnv});
+ const doctor=spawnSync(binLink,['doctor','--json','--workspace',userWs],{cwd:userWs,env:noRustEnv,encoding:'utf8'});
+ assert.equal(doctor.status,0,doctor.stderr);
+ const doctorJson=JSON.parse(doctor.stdout);
+ assert.equal(doctorJson.mode,'packaged');
+ assert.equal(doctorJson.nativeBinary.source,'optional-dep');
+ assert.equal(doctorJson.nativeBinary.command,resolve(installedNativePkg,'bin',hostInfo.bin));
+ assert.equal(doctorJson.nativeBinary.version.trim(),`playable ${version}`);
+ assert.equal(doctorJson.nativeBinary.ok,true);
+
+ // 3. Launch the exact MCP entry generated for Perch from the installed package.
+ const setup=spawnSync(binLink,['init','--client','perch','--skip-browsers','--no-download'],{cwd:userWs,env:noRustEnv,encoding:'utf8'});
+ assert.equal(setup.status,0,setup.stderr);
+ assert.match(setup.stdout,/Verified Tora brief and capabilities/);
+ const {servers:{tora:entry}}=JSON.parse(await readFile(resolve(userWs,'.perch/mcp.json'),'utf8'));
+ assert.equal(entry.type,'stdio');
+ assert.deepEqual(entry.args,[resolve(installedPkg,'bin/tora.mjs'),'mcp','--workspace',userWs]);
+ const mcp=startJsonRpcProcess(entry.command,entry.args,{cwd:userWs,env:noRustEnv});
  t.after(()=>mcp.close());
  const initRes=await mcp.request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'smoke',version:'1'}});
  assert.equal(initRes.result?.serverInfo?.name,'tora',mcp.stderr());
+ assert.equal(initRes.result?.serverInfo?.version,version);
  mcp.notify('notifications/initialized');
 
  const brief=await mcp.call('tora_brief',{});
  assert.equal(brief.isError,false,JSON.stringify(brief.value));
  assert.equal(brief.value.workspace,userWs);
  assert.equal(brief.value.store,resolve(userWs,'.tora/native-projects'));
+
+ await mkdir(resolve(userWs,'model'),{recursive:true});
+ await copyFile(resolve(PACKAGE_ROOT,'fixtures/native/ding-dang-assets/cat_0.png'),resolve(userWs,'model/albedo.png'));
+ await writeFile(resolve(userWs,'model/crate.mtl'),'newmtl crate\nKd 1 1 1\nmap_Kd albedo.png\n');
+ await writeFile(resolve(userWs,'model/crate.obj'),'mtllib crate.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\no crate\nusemtl crate\nf 1/1 2/2 3/3\n');
+ const prepped=await mcp.call('tora_prep_assets',{items:[{filePath:'model/crate.obj',outputPrefix:'crate',maxTextureSide:64,rights:'Smoke test fixture'}]});
+ assert.equal(prepped.isError,false,JSON.stringify(prepped.value));
+ assert.equal(prepped.value.outputs[0].mime,'model/gltf-binary');
+ assert.ok(prepped.value.outputs[0].dependencies.length>=3);
 
  // Offline starter CC0 catalog must return real verified sprites without network!
  const listed=await mcp.call('tora_list_assets',{kind:'sprite'});
@@ -304,10 +364,14 @@ test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + ex
 
  const created=await mcp.call('tora_create',{id:'smoke-pack',name:'Smoke Pack',androidUrl:'https://play.google.com/store/apps/details?id=com.tora.smoke'});
  assert.equal(created.isError,false,JSON.stringify(created.value));
+ const modelUploaded=await mcp.call('tora_upload_assets',{id:'smoke-pack',expected:created.value.expected,items:[{filePath:prepped.value.outputs[0].filePath,asset:{id:'crate-model',mime:'model/gltf-binary',rights:'Smoke test fixture'}}]});
+ assert.equal(modelUploaded.isError,false,JSON.stringify(modelUploaded.value));
+ assert.equal(modelUploaded.value.assets[0].mime,'model/gltf-binary');
+ assert.equal(modelUploaded.value.assets[0].optimization.originalMime,'model/gltf-binary');
 
  const staged=await mcp.call('tora_stage_cc0_assets',{
   id:'smoke-pack',
-  expected:created.value.expected,
+  expected:modelUploaded.value.expected,
   items:[{sourceId:carAsset.id,assetId:'hero-car'}],
  });
  assert.equal(staged.isError,false,JSON.stringify(staged.value));
@@ -377,4 +441,10 @@ test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + ex
  assert.equal(projectsRes.status,200);
  const projectsJson=await projectsRes.json();
  assert.ok(projectsJson.projects.some(p=>p.id==='smoke-pack'),'editor sees MCP-created workspace project');
+ const demosRes=await globalThis.fetch(editorUrl+'/api/demos');
+ assert.equal(demosRes.status,200);
+ assert.deepEqual(await demosRes.json(),{demos:[]});
+ const missingDemo=await globalThis.fetch(editorUrl+'/api/demos/open',{method:'POST',headers:{'Content-Type':'application/json',Origin:editorUrl},body:JSON.stringify({id:'tiny-harvest'})});
+ assert.equal(missingDemo.status,422);
+ assert.deepEqual(await missingDemo.json(),{error:'E_DEMO_ASSETS_UNAVAILABLE'});
 });

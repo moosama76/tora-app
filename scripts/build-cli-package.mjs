@@ -105,10 +105,11 @@ async function copyStarterCc0(cliDir){
 export async function buildCliPackage({
  outRoot=resolve(ROOT,'dist/packages'),
  binDir,
+ requireAllNative=false,
  version,
 }={}){
  const rootPkg=JSON.parse(await readFile(resolve(ROOT,'package.json'),'utf8'));
- const pkgVersion=version??rootPkg.version??'0.1.0';
+ const pkgVersion=version??rootPkg.version??'0.2.0';
  const cliDir=resolve(outRoot,'tora');
  await rm(outRoot,{recursive:true,force:true});
  await mkdir(cliDir,{recursive:true});
@@ -197,17 +198,16 @@ export async function buildCliPackage({
   };
   await writeFile(resolve(dir,'package.json'),JSON.stringify(platPkg,null,2)+'\n','utf8');
   await cp(resolve(ROOT,'LICENSE'),resolve(dir,'LICENSE'));
-  if(binDir){
-   const candidates=[
+  const binary=binDir&&[
     resolve(binDir,info.target,info.bin),
     resolve(binDir,`${info.target}-${info.bin}`),
-   ];
-   const found=candidates.find(p=>existsSync(p));
-   if(found){
-    const dst=resolve(dir,'bin',info.bin);
-    await cp(found,dst);
-    if(osName!=='win32')await chmod(dst,0o755);
-   }
+  ].find(p=>existsSync(p));
+  if(binary){
+   const dst=resolve(dir,'bin',info.bin);
+   await cp(binary,dst);
+   if(osName!=='win32')await chmod(dst,0o755);
+  }else if(requireAllNative){
+   throw Error(`Missing native binary for ${info.target} in ${binDir??'--bin-dir'}`);
   }
   platformDirs.push({target:info.target,pkg:info.pkg,dir});
  }
@@ -222,6 +222,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const binDir=binDirIdx!==-1?args[binDirIdx+1]:undefined;
  const outIdx=args.indexOf('--out');
  const outRoot=outIdx!==-1?resolve(args[outIdx+1]):resolve(ROOT,'dist/packages');
- const res=await buildCliPackage({outRoot,binDir});
+ const res=await buildCliPackage({outRoot,binDir,requireAllNative:args.includes('--require-all-native')});
  globalThis.console.log(`Built @tora-editor/tora v${res.version} in ${relative(ROOT,res.cliDir)} (${(res.totalCliBytes/1024/1024).toFixed(2)} MiB total, ${(res.starterBytes/1024).toFixed(1)} KiB offline starter CC0).`);
 }
