@@ -85,7 +85,7 @@ async function readVerifiedHostBundle(filename){
  if(typeof expected!=='string'||hash(script)!==expected)throw Error('E_NATIVE_HOST_CORRUPT');
  return script;
 }
-async function getHostInit(networkTarget){
+export async function getHostInit(networkTarget){
  const key=`${networkTarget.hostKind}:${networkTarget.mraidVersion??''}`;
  if(hostInitCache.has(key))return hostInitCache.get(key);
  let script;

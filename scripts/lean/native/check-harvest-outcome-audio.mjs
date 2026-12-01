@@ -3,10 +3,11 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL, URL} from 'node:url';
-import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import {hash} from './compiler.mjs';
-export const HARVEST_OUTCOME_CHECKER_VERSION='tora-outcome-audio-1:'+hash(await readFile(new URL(import.meta.url))+await readFile(new URL('./audio-analysis.mjs',import.meta.url)));
+import {CREATIVE_QA_CHECKER_VERSION,getHostInit} from './creative-qa.mjs';
+import {getNetworkTarget} from './network-targets.mjs';
+export const HARVEST_OUTCOME_CHECKER_VERSION='tora-outcome-audio-1:'+hash(await readFile(new URL(import.meta.url))+await readFile(new URL('./audio-analysis.mjs',import.meta.url))+CREATIVE_QA_CHECKER_VERSION);
 
 const boardId = 'harvest.board';
 const movesKey = 'harvest.moves';
@@ -51,6 +52,8 @@ function tracePlayback() {
  const start = AudioBufferSourceNode.prototype.start;
  AudioBufferSourceNode.prototype.start = function (...args) {
   const result = start.apply(this,args);
+  // Loop crossfades create a new buffer. Outcome checks identify one-shot cues.
+  if (this.loop) return result;
   const asset = decoded.get(this.buffer);
   if (!asset) throw Error('Could not identify the packaged audio buffer');
   const {variables} = globalThis.toraRuntime.state();
@@ -128,11 +131,7 @@ export async function exerciseHarvestOutcomeAudio(artifact,{
   const useIdleClock = accelerateIdle && !evidenceDir && outcomes.includes('loss');
   if (useIdleClock) await page.addInitScript(installIdleClock);
   if (artifact.manifest.target === 'unity-ads-ua-playable') {
-   const host = await build({
-    entryPoints:[new URL('../../../packages/test-harness/src/mraid-host.ts',import.meta.url).pathname],
-    bundle:true,format:'iife',globalName:'MraidHost',write:false,platform:'browser',
-   });
-   await page.addInitScript(host.outputFiles[0].text+';MraidHost.installMraidHost({version:"3.0",state:"default",visible:true});');
+   await page.addInitScript(await getHostInit(getNetworkTarget(artifact.manifest.target)));
   }
   await page.goto(pathToFileURL(file).href);
   await page.waitForFunction(() => globalThis.toraRuntime?.state().network.ready);
@@ -170,7 +169,7 @@ export async function exerciseHarvestOutcomeAudio(artifact,{
    const finished = await state(page);
    assert.equal(finished.variables[movesKey],outcome==='win' ? 3 : 0);
    assert.equal(finished.audio.state,'running');
-   assert.deepEqual(finished.diagnostics,[]);
+   assert.deepEqual(finished.diagnostics,[],`Unexpected runtime diagnostics during ${outcome} playback`);
    const {started,now} = await page.evaluate(() => ({started:globalThis.harvestAudioEvidence,now:globalThis.performance.now()}));
    const outcomeCue = started.find(cue => outcome==='win' ? cue.moves===3 : cue.phase==='cta');
    evidence[outcome] = {moves:finished.variables[movesKey],started,outcomeAt:outcomeCue?.at??now};

@@ -3,14 +3,15 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL,URL} from 'node:url';
-import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import process from 'node:process';
 import {hash} from './compiler.mjs';
+import {CREATIVE_QA_CHECKER_VERSION,getHostInit} from './creative-qa.mjs';
+import {getNetworkTarget} from './network-targets.mjs';
 import {starSalvageModule,resolveSalvageRoles} from './modules/star-salvage.mjs';
 import {createProjectIndex} from './project-index.mjs';
 
-export const SALVAGE_OUTCOME_CHECKER_VERSION='tora-salvage-outcome-audio-1:'+hash(await readFile(new URL(import.meta.url))+await readFile(new URL('./audio-analysis.mjs',import.meta.url))+await readFile(new URL('./modules/star-salvage.mjs',import.meta.url)));
+export const SALVAGE_OUTCOME_CHECKER_VERSION='tora-salvage-outcome-audio-1:'+hash(await readFile(new URL(import.meta.url))+await readFile(new URL('./audio-analysis.mjs',import.meta.url))+await readFile(new URL('./modules/star-salvage.mjs',import.meta.url))+CREATIVE_QA_CHECKER_VERSION);
 const outcomeTimeoutMs=30_000;
 const state=page=>page.evaluate(()=>globalThis.toraRuntime.state());
 const project=page=>page.evaluate(()=>JSON.parse(globalThis.document.getElementById('project').textContent));
@@ -38,7 +39,10 @@ function tracePlayback(){
  };
  const start=AudioBufferSourceNode.prototype.start;
  AudioBufferSourceNode.prototype.start=function(...args){
-  const result=start.apply(this,args),asset=decoded.get(this.buffer);
+  const result=start.apply(this,args);
+  // Loop crossfades create a new buffer. Outcome checks identify one-shot cues.
+  if(this.loop)return result;
+  const asset=decoded.get(this.buffer);
   if(!asset)throw Error('Could not identify the packaged audio buffer');
   const {variables}=globalThis.toraRuntime.state();
   const entry={...asset,loop:this.loop,level:gains.get(this)?.gain.value??0,at:performance.now(),contextState:this.context.state,phase:variables['salvage.phase'],catches:variables['salvage.catches'],hits:variables['salvage.hits']};
@@ -71,8 +75,7 @@ async function replay(page){
 }
 async function hostScript(artifact){
  if(artifact.manifest.target!=='unity-ads-ua-playable')return null;
- const host=await build({entryPoints:[new URL('../../../packages/test-harness/src/mraid-host.ts',import.meta.url).pathname],bundle:true,format:'iife',globalName:'MraidHost',write:false,platform:'browser'});
- return host.outputFiles[0].text+';MraidHost.installMraidHost({version:"3.0",state:"default",visible:true});';
+ return getHostInit(getNetworkTarget(artifact.manifest.target));
 }
 function expectedCue(current,outcome){
  const resolution=resolveSalvageRoles(createProjectIndex(current)),cue=outcome==='win'?resolution.roles.rewardCue:resolution.roles.timeoutEvent.cue;
