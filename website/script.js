@@ -22,6 +22,9 @@ npx @tora-editor/tora doctor`,
 cd my-playable
 npx @tora-editor/tora init --client gemini
 npx @tora-editor/tora doctor`,
+  perch: `mkdir my-playable
+cd my-playable
+npx @tora-editor/tora init --client perch`,
   studio: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora editor`,

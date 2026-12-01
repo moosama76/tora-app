@@ -2,13 +2,13 @@
 import {multiplyMatrix,inverseMatrix,identityMatrix} from '../scene-document.mjs';
 import {createMatchBoard} from './match-board.mjs';
 import {createDropOccupancy,resolveDropZone,classifySwipe,createHoldCharge,createGestureTweens,computeJoystickVector} from './interaction-gestures.mjs';
-import {createInstanceSteering,seedFromText,findNearestByTeam,turnToward} from './instance-steering.mjs';
+import {createInstanceSteering,createRng,seedFromText,findNearestByTeam,turnToward} from './instance-steering.mjs';
 import {createEraseMask} from './erase-mask.mjs';
 import {createStrokeStore,strokeWalls,segmentHitsPolygon,segmentsIntersect} from './draw-stroke.mjs';
 import {stepPhysics,predictTrajectory} from './physics-2d.mjs';
 /* 3d:start */
 import {stepPhysics3d,predictTrajectory3d,ground3d,resolveWallSlide3d} from './physics-3d.mjs';
-import {createStage3dManager} from './stage-3d.mjs';
+import {contactOrigin3d,createStage3dManager} from './stage-3d.mjs';
 /* 3d:end */
 import {createPathNetwork} from './path-network.mjs';
 import {drawPixelText,measurePixelText} from './pixel-text.mjs';
@@ -100,7 +100,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(paintedLandscape!==viewport().landscape){cancelInput();render();}
  }
  for(const a of project.assets)if(a.mime.startsWith('image/')){const img=new Image();img.src='data:'+a.mime+';base64,'+a.data;images.set(a.id,img);}
- let scene=sceneId,variables={},instances=[],particles=[],animations=[],queue=[],contacts=new Set(),contactPairs=new Map(),time=0,ambientTime=0,serial=0,acc=0,last=0,paused=false,frameEvents=0,frameActions=0,halted=false,diagnostics=[],audio,audioUnlock,drag,hover,pressed,pressPointerId,raf,transition,selected,paint=[],pendingStore,floatingTexts=[],screenFlashes=[],shake,tutorialInputAt=0,tutorialHadInput=false,activeTutorialHands=0,started=network==='standalone',networkReady=network==='standalone',networkVisible=network==='standalone',closed=false,destroyed=false;
+ let scene=sceneId,variables={},instances=[],particles=[],animations=[],queue=[],contacts=new Set(),contactPairs=new Map(),time=0,ambientTime=0,serial=0,acc=0,last=0,paused=false,frameEvents=0,frameActions=0,halted=false,diagnostics=[],audio,audioUnlock,drag,hover,pressed,pressPointerId,raf,transition,delayedScene,selected,paint=[],pendingStore,floatingTexts=[],screenFlashes=[],shake,tutorialInputAt=0,tutorialHadInput=false,activeTutorialHands=0,started=network==='standalone',networkReady=network==='standalone',networkVisible=network==='standalone',closed=false,destroyed=false;
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
@@ -622,7 +622,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   };
  }
  /* 3d:end */
- function reset(){lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
+ function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
  function flushPendingMusic(){
   if(!audio||audio.state!=='running'||!pendingLoopAudio.size)return;
   const queued=[...pendingLoopAudio.values()];
@@ -850,7 +850,11 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(a.round)value=Math.round(value);if(!Number.isFinite(value)||Math.abs(value)>1e12){diagnose('Variable range exceeded');return;}const old=variables[a.variableId];variables[a.variableId]=value;if(old!==value)emit({kind:'variableChange',variableId:a.variableId,instanceId:event.instanceId});
  }
  else if(a.kind==='despawn'){const self=event.selfInstanceId??event.instanceId;if(a.target==='other')despawn(event.otherInstanceId);else if(a.target==='both'){despawn(self);despawn(event.otherInstanceId);}else despawn(self);}
- else if(a.kind==='changeScene')transition=a.sceneId;
+ else if(a.kind==='changeScene'){
+  if(a.delaySeconds>0){
+   if(a.sceneId!==scene)delayedScene??={sceneId:a.sceneId,at:time+a.delaySeconds};
+  }else transition=a.sceneId;
+ }
  else if(a.kind==='restart'){bridge?.notifyGameRetry?.();transition='__restart';}
  else if(a.kind==='cameraShake'){if(!reducedMotion?.matches)shake={intensity:a.intensity,seconds:a.seconds,elapsed:0};}
  else if(a.kind==='screenFlash'){screenFlashes.push({color:a.color,opacity:a.opacity,seconds:a.seconds,elapsed:0});if(screenFlashes.length>8)screenFlashes.shift();}
@@ -881,6 +885,30 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(isVectorConfetti&&p.coverage==='screen'){particles.push(...screenVectorConfetti(p));return;}
   const source=byId.get(behavior.componentId);
   const c=event.instanceId?[...runtimeNodes.values()].find(node=>node.instanceId===event.instanceId&&node.prototypeId===source.id)??source:source;
+  /* 3d:start */
+  if(p.origin==='contact-3d'){
+   if(reducedMotion?.matches)return;
+   const stage=findStage3dOf(c);
+   if(!stage)return;
+   const origin=contactOrigin3d(c,object,props,bodies3d);
+   const colors=[p.color,p.color2,p.color3].filter(Boolean);
+   const rng=createRng(seedFromText(c.id+':'+time.toFixed(3)));
+   const spread=(p.spread??360)*Math.PI/180,heading=(p.direction??-90)*Math.PI/180;
+   for(let n=0;n<p.count;n++){
+    const angle=heading+spread*(rng.next()-.5);
+    // This emitter uses the existing speed/gravity controls at 100 px per world unit.
+    const speed=p.speed/100*rng.between(.42,1.1);
+    particles.push({
+     ...origin,stageId:stage.id,shape:'contact-3d',confetti:isVectorConfetti,age:0,
+     vx:Math.cos(angle)*speed,vy:rng.between(.55,.95)*speed,vz:Math.sin(angle)*speed,
+     life:(p.lifetime??.5)*rng.between(.7,1),gravity:(p.gravity??300)/100,
+     color:colors[n%colors.length],size:rng.between(.024,.058),
+     spinX:rng.between(-13,13),spinZ:rng.between(-17,17),
+    });
+   }
+   return;
+  }
+  /* 3d:end */
   let matrix=transform(c),clipId;
   for(let parent=object(c.parentId);parent;parent=object(parent.parentId)){
    if(isConfetti&&parent.contract==='native.group.v1'&&props(parent).clip){clipId=parent.id;break;}
@@ -892,13 +920,20 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    {x:matrix[4]+c.parameters.width/2,y:matrix[5]+c.parameters.height/2};
   if(isPixelConfetti){particles.push(...pixelConfetti(p,position,clipId));return;}
   if(isVectorConfetti){particles.push(...vectorConfetti(p,position,clipId));return;}
+  const rng=createRng(seedFromText(c.id+':'+time.toFixed(3)));
   for(let n=0;n<p.count;n++){
-   const angle=(p.spread??360)===360?n*2.399963:-Math.PI/2+((n+.5)/p.count-.5)*(p.spread??360)*Math.PI/180;
-   const speed=p.speed*(.5+(n%7)/14);
+   const angle=-Math.PI/2+((n+rng.next())/p.count-.5)*(p.spread??360)*Math.PI/180;
+   const speed=p.speed*rng.between(.5,.95);
    particles.push({...position,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:p.lifetime??.7,gravity:p.gravity??250,color:p.color,shape:p.shape??'circle'});
   }
  }
- function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;if(next==='__restart')reset();else if(next!==scene){const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});}}}if(queue.length)diagnose('Event/action budget exhausted');}
+ function enterScene(next){
+  if(next==='__restart'){reset();return;}
+  if(next===scene)return;
+  delayedScene=undefined;
+  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
+ }
+ function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;enterScene(next);}}if(queue.length)diagnose('Event/action budget exhausted');}
  function world(c){return multiplyMatrix(c.parentId?world(object(c.parentId)):identityMatrix(),transform(c));}
  const point=(m,x,y)=>({x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5]});
  function geometry(c,m){const p=props(c),corners=[[0,0],[p.width,0],[p.width,p.height],[0,p.height]].map(([x,y])=>point(m,x,y));return {left:Math.min(...corners.map(p=>p.x)),right:Math.max(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),bottom:Math.max(...corners.map(p=>p.y))};}
@@ -923,7 +958,9 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    if(p.orientToMove)setComponentHeading(target,Math.atan2(j.ny,j.nx));
   }
  }
- function tick(dt){const stage=viewport();time+=dt;tickCanvas(dt);tickGestureInput(dt);tickJoysticks(dt);tickSteering(dt);tickOscillations();
+ function tick(dt){const stage=viewport();time+=dt;
+ if(delayedScene&&time>=delayedScene.at)enterScene(delayedScene.sceneId);
+ tickCanvas(dt);tickGestureInput(dt);tickJoysticks(dt);tickSteering(dt);tickOscillations();
  for(const [id,press]of pressStates)if(!press.held&&time-(press.releasedAt??time)>=press.behavior.springBackSeconds)pressStates.delete(id);
  if(shake){shake.elapsed+=dt;if(shake.elapsed>=shake.seconds)shake=undefined;}
  for(const flash of screenFlashes)flash.elapsed+=dt;screenFlashes=screenFlashes.filter(flash=>flash.elapsed<flash.seconds);
@@ -961,7 +998,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  animations=animations.filter(a=>object(a.targetId??a.componentId)&&(a.elapsed<a.parameters.seconds+(a.parameters.delay??0)||a.parameters.loop));
  for(const p of particles){
-  if(p.shape==='pixel-confetti'||p.shape==='confetti'){p.age+=dt;continue;}
+  if(p.age!==undefined){p.age+=dt;continue;}
   p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.gravity*dt;
  }
  particles=particles.filter(p=>p.life>(p.age??0));process();}
@@ -996,7 +1033,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   if(c.contract==='native.stage3d.v1'&&stage3dMgr&&renderBleed&&fullBleed3dIds.has(c.id)){
    clipStage(false);
-   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:stageClipRect.height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
+   // Keep the authored camera framing as the clip region expands to the physical canvas.
+   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:viewport().height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
    for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
     const local=entry.project({x:body.x,y:body.y,z:body.z},renderBleed.w,renderBleed.h);
     projected3d.set(bid,{x:renderBleed.x+local.x,y:renderBleed.y+local.y});
@@ -1041,7 +1079,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  /* 3d:start */
  if(c.contract==='native.stage3d.v1'&&stage3dMgr&&!fullBleed3dIds.has(c.id)){
   const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
-  const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
+  const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
    const local=entry.project({x:body.x,y:body.y,z:body.z},p.width,p.height);
    projected3d.set(bid,point(m,local.x,local.y));
@@ -1126,7 +1164,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(hoverDrop&&visible(hoverDrop.c)){const c=hoverDrop.c,p=props(c);ctx.save();ctx.transform(...world(c));ctx.strokeStyle=hoverDrop.highlightColor??'#ffffff';ctx.lineWidth=4;ctx.globalAlpha=.85;ctx.strokeRect(-4,-4,p.width+8,p.height+8);ctx.restore();}
   if(drag?.b.parameters.bringToFront){const c=object(drag.targetId);if(c)drawObject(c,c.parentId?world(object(c.parentId)):identityMatrix(),[],c.prototypeId);}
  }
- function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */stageClipRect=anchorBounds(stage);paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.shape==='pixel-confetti'||p.shape==='confetti')continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
+ function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */stageClipRect=anchorBounds(stage);paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.age!==undefined)continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
  function auditViewport(ids){
   const required=Array.isArray(ids)?[...new Set(ids)]:undefined;
   render();

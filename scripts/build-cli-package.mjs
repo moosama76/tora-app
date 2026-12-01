@@ -31,12 +31,20 @@ const STATIC_COPY_PATHS=[
  'assets/free-assets/catalog.json',
 ];
 const STARTER_CC0_FILES=[
+ 'assets/kenney-food-starter',
  'assets/kenney-racing/plan.json',
  'assets/kenney-racing/imported',
  'assets/kenney-racing/source/racing-pack/extracted/License.txt',
  'assets/kenney-harvest/source/interface-sounds/License.txt',
+ 'assets/kenney-harvest/source/music-jingles/license.txt',
+ 'assets/kenney-harvest/audio/victory.wav',
+ 'assets/kenney-harvest/source/music-jingles/OGG/jingles_NES/jingles_NES03.ogg',
+ 'assets/kenney-harvest/source/music-jingles/OGG/jingles_PIZZA/jingles_PIZZA03.ogg',
  'assets/free-audio/arcade-pop/source/INFO.txt',
  'assets/free-audio/arcade-pop/audio/ambient.wav',
+ 'assets/free-audio/arcade-pop/audio/reward.wav',
+ 'assets/free-audio/arcade-pop/audio/win.wav',
+ 'assets/free-audio/arcade-pop/audio/loss.wav',
 ];
 
 async function dirSize(path){

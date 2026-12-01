@@ -247,7 +247,7 @@ export class NativeService{
   const committed=await this.transact(id,{...envelope,previewDigest:preview.previewDigest},{registeredAssets:registered});
   return {...committed,assets:registered.map(({optimization,...record})=>({...record,...(optimization?{optimization}:{})}))};
  }
- async runQa(id,{revisionId,target='standalone-browser-draft',outputDir,motionFilmstrip=true,recordVideo=false,artifact:prebuiltArtifact,fitTargetBudget=false}={}){
+ async runQa(id,{revisionId,target='standalone-browser-draft',outputDir,motionFilmstrip=true,recordVideo=false,artifact:prebuiltArtifact,fitTargetBudget=false,reuseVideoReceipt=false}={}){
   assertNetworkTarget(target);
   const current=await this.read(id,revisionId),effectiveRevisionId=current.revisionId;
   const qaDirSuffix=(fitTargetBudget?'-fit':'')+(recordVideo?'-video':motionFilmstrip?'':'-nomotion');
@@ -256,15 +256,20 @@ export class NativeService{
   const artifactHash=artifact.manifest.artifactHash;
   const isDefaultRunner=this.qaRunner===defaultQaRunner;
   const cacheEnabled=this.useVerifyCache??isDefaultRunner;
-  const scenario=qaScenarioTag({motionFilmstrip,recordVideo})+(fitTargetBudget?';fit=1':'');
   let receiptKey;
   if(cacheEnabled){
    const browserVersion=await getPlaywrightBrowserVersion();
-   receiptKey=this.verifyCache.receiptKey({artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,scenario});
-   const cached=await this.verifyCache.read(receiptKey);
-   if(cached?.report?.ok===true&&cached.report.format===CREATIVE_QA_FORMAT&&typeof cached.outputDir==='string'){
+   const keyFor=video=>this.verifyCache.receiptKey({
+    artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,
+    scenario:qaScenarioTag({motionFilmstrip,recordVideo:video})+(fitTargetBudget?';fit=1':''),
+   });
+   receiptKey=keyFor(recordVideo);
+   const candidateKeys=[receiptKey,...(reuseVideoReceipt&&!recordVideo?[keyFor(true)]:[])];
+   for(const key of candidateKeys){
+    const cached=await this.verifyCache.read(key);
+    if(cached?.report?.ok!==true||cached.report.format!==CREATIVE_QA_FORMAT||typeof cached.outputDir!=='string')continue;
     if(await verifyAndCopyQaArtifacts(cached.outputDir,resolvedOut,cached.report,{motionFilmstrip,recordVideo,isDefaultRunner})){
-     return {...cached.report,artifactHash,cacheHit:true};
+     return {...cached.report,artifactHash,outputDir:resolvedOut,cacheHit:true};
     }
    }
   }
@@ -274,9 +279,9 @@ export class NativeService{
   if(cacheEnabled&&report?.ok===true&&receiptKey&&qaReportSatisfiesOptions(report,{motionFilmstrip,recordVideo,isDefaultRunner})){
    await this.verifyCache.write(receiptKey,{report:stampedReport,outputDir:resolvedOut});
   }
-  return {...stampedReport,cacheHit:false};
+  return {...stampedReport,outputDir:resolvedOut,cacheHit:false};
  }
- async export(id,{revisionId,target,fitTargetBudget=false}){check(typeof revisionId==='string','E_NATIVE_ARGUMENT');assertNetworkTarget(target);const {project,accepted}=await this.read(id,revisionId),artifact=await this.build(id,project,target,{fitTargetBudget}),outputDir=resolve(this.store.root,id,'qa',revisionId,target+(fitTargetBudget?'-fit':'')),creativeQa=requireCreativeQa(await this.runQa(id,{revisionId,target,outputDir,artifact,fitTargetBudget}));check(creativeQa.artifactHash===artifact.manifest.artifactHash,'E_CREATIVE_QA_HASH_MISMATCH');return {...artifact,creativeQa,manifest:{...artifact.manifest,accepted,creativeQa:{format:CREATIVE_QA_FORMAT,ok:true,blockers:0,warnings:creativeQa.warnings.length,artifactHash:creativeQa.artifactHash},checks:[...artifact.manifest.checks,'creative-qa']}};}
+ async export(id,{revisionId,target,fitTargetBudget=false}){check(typeof revisionId==='string','E_NATIVE_ARGUMENT');assertNetworkTarget(target);const {project,accepted}=await this.read(id,revisionId),artifact=await this.build(id,project,target,{fitTargetBudget}),outputDir=resolve(this.store.root,id,'qa',revisionId,target+(fitTargetBudget?'-fit':'')),creativeQa=requireCreativeQa(await this.runQa(id,{revisionId,target,outputDir,artifact,fitTargetBudget,reuseVideoReceipt:true}));check(creativeQa.artifactHash===artifact.manifest.artifactHash,'E_CREATIVE_QA_HASH_MISMATCH');return {...artifact,creativeQa,manifest:{...artifact.manifest,accepted,creativeQa:{format:CREATIVE_QA_FORMAT,ok:true,blockers:0,warnings:creativeQa.warnings.length,artifactHash:creativeQa.artifactHash},checks:[...artifact.manifest.checks,'creative-qa']}};}
  async exportBatch(id,{revisionId,targets,outputDir,fitTargetBudget=false}){
   check(Array.isArray(targets)&&targets.length>=1&&targets.length<=8&&new Set(targets).size===targets.length,'E_NATIVE_ARGUMENT');
   check(typeof outputDir==='string'&&outputDir.length>0,'E_AGENT_OUTPUT');
@@ -286,7 +291,7 @@ export class NativeService{
   const verified=[];
   for(const {target,artifact}of built){
    const qaDir=resolve(this.store.root,id,'qa',current.revisionId,target+(fitTargetBudget?'-fit':''));
-   const creativeQa=requireCreativeQa(await this.runQa(id,{revisionId:current.revisionId,target,outputDir:qaDir,artifact,fitTargetBudget}));
+   const creativeQa=requireCreativeQa(await this.runQa(id,{revisionId:current.revisionId,target,outputDir:qaDir,artifact,fitTargetBudget,reuseVideoReceipt:true}));
    check(creativeQa.artifactHash===artifact.manifest.artifactHash,'E_CREATIVE_QA_HASH_MISMATCH');
    verified.push({target,artifact,creativeQa});
   }

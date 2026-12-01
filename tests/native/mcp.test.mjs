@@ -10,10 +10,10 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {strategicConcept} from '../helpers/native-concept.mjs';
 
-async function client(t){
+async function client(t,{isolatedWorkspace=false}={}){
  await mkdir('reports',{recursive:true});const root=await mkdtemp(resolve('reports/tora-mcp-test-'));
  const brief=resolve(root,'playable.md');await writeFile(brief,'Playable test brief: preserve rewarding feedback.');
- const child=spawn(process.execPath,[resolve('scripts/lean/native/mcp-server.mjs')],{cwd:tmpdir(),env:{...process.env,TORA_PROJECT_STORE:resolve(root,'store'),TORA_PLAYABLE_BRIEF:brief},stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.execPath,[resolve('scripts/lean/native/mcp-server.mjs')],{cwd:tmpdir(),env:{...process.env,TORA_PROJECT_STORE:isolatedWorkspace?resolve(root,'.tora','store'):resolve(root,'store'),...(isolatedWorkspace?{TORA_WORKSPACE_ROOT:root}:{}),TORA_PLAYABLE_BRIEF:brief},stdio:['pipe','pipe','pipe']});
  let serial=0,stderr='';const pending=new Map();child.stderr.on('data',chunk=>stderr+=chunk);
  const lines=createInterface({input:child.stdout});
  lines.on('line',line=>{let response;try{response=JSON.parse(line);}catch(error){for(const p of pending.values())p.reject(error);return;}const p=pending.get(response.id);if(p){pending.delete(response.id);clearTimeout(p.timer);p.resolve(response);}});
@@ -43,7 +43,7 @@ test('MCP exposes current briefs and discoverable native tools from any working 
 });
 
 test('MCP roundtrip preserves edits, revisions, preview and editable exports',async t=>{
- const c=await client(t),id='mcp-proof';const created=c.value(await c.call('tora_create',{id,name:'MCP proof'}));
+ const c=await client(t,{isolatedWorkspace:true}),id='mcp-proof';const created=c.value(await c.call('tora_create',{id,name:'MCP proof'}));
  const operations=[{kind:'createComponent',component:{id:'label',contract:'native.text.v1',transform:[1,0,0,1,70,100],parameters:{text:'MCP roundtrip'}}},{kind:'createComponent',component:{id:'play',contract:'native.button.v1',transform:[1,0,0,1,80,250],parameters:{width:180,height:96}}},{kind:'putVariable',variable:{id:'score',label:'Score',type:'number',initial:0}},{kind:'putBinding',binding:{id:'play.tap',event:{kind:'click',componentId:'play'},actions:[{kind:'add',variableId:'score',value:1}]}}];
  const preview=c.value(await c.call('tora_edit',{id,expected:created.expected,operations,scope:[],previewOnly:true}));assert.equal(preview.status,'PREVIEW');
  assert.deepEqual(c.value(await c.call('tora_inspect',{id})).expected,created.expected);
@@ -51,9 +51,50 @@ test('MCP roundtrip preserves edits, revisions, preview and editable exports',as
  const inspected=c.value(await c.call('tora_inspect',{id,full:true}));assert.equal(inspected.project.components.find(x=>x.id==='label').parameters.text,'MCP roundtrip');
  const stale=await c.call('tora_edit',{id,expected:created.expected,operations,scope:['label']});assert.equal(stale.result.isError,true);assert.match(JSON.stringify(stale.result),/E_NATIVE_STALE/);
  const render=resolve(c.root,'preview.html');c.value(await c.call('tora_render',{id,output:render}));assert.match(await readFile(render,'utf8'),/MCP roundtrip/);
- const html=resolve(c.root,'playable.html');c.value(await c.call('tora_export',{id,output:html}));assert.match(await readFile(html,'utf8'),/MCP roundtrip/);
+ const html=resolve(c.root,'playable.html');c.value(await c.call('tora_export',{id,output:'playable.html'}));assert.match(await readFile(html,'utf8'),/MCP roundtrip/);
  const bundle=resolve(c.root,'project.tora.json');c.value(await c.call('tora_export',{id,format:'project',output:bundle}));assert.ok(JSON.stringify(JSON.parse(await readFile(bundle,'utf8'))).includes('MCP roundtrip'));
  c.value(await c.call('tora_history',{id,expected:edited.expected,action:'undo'}));assert.equal(c.value(await c.call('tora_inspect',{id,full:true})).project.components.length,0);
+});
+
+test('MCP composes complete editable drafts with verified starter assets and payout transitions',async t=>{
+ const c=await client(t,{isolatedWorkspace:true});
+ const discover=c.value(await c.call('tora_starters'));
+ assert.deepEqual(discover.starters.map(starter=>starter.id),['stack-and-serve','tap-targets']);
+ const rejected=await c.call('tora_compose_starter',{id:'stack-and-serve',starter:'stack-and-serve',art:{blue:'wrong-role'}});
+ assert.equal(rejected.result.isError,true);
+ assert.match(rejected.result.content[0].text,/E_STARTER_ART_ROLE/);
+ const lowContrast=await c.call('tora_compose_starter',{
+  id:'stack-and-serve',starter:'stack-and-serve',palette:{surface:'#392323'},
+ });
+ assert.equal(lowContrast.result.isError,true);
+ assert.match(lowContrast.result.content[0].text,/E_STARTER_CONTRAST/);
+ for(const {id:starter} of discover.starters){
+  const deliver=starter==='stack-and-serve';
+  const created=c.value(await c.call('tora_compose_starter',{id:starter,starter,ctaLabel:'Play today',winHoldSeconds:1.25,deliver}));
+  if(deliver){
+   assert.equal(created.qa.ok,true,JSON.stringify(created.qa));
+   assert.equal(created.qa.storeCta['end-card'].ok,true);
+   assert.equal(created.qa.storeCta.timeout.ok,true);
+   assert.equal(created.qa.videoReachedEndCard,true);
+   assert.match(await readFile(created.outputs.html,'utf8'),/Play today/);
+   const bundle=JSON.parse(await readFile(created.outputs.project,'utf8'));
+   assert.equal(bundle.project.revisionId,created.expected.revisionId);
+  }
+  assert.equal(created.status,'DRAFT');
+  const inspected=c.value(await c.call('tora_inspect',{id:starter,full:true}));
+  assert.deepEqual(inspected.expected,created.expected);
+  const {components,assets,scenes,eventBindings}=inspected.project;
+  assert.equal(components.find(component=>component.id==='scene.win.cta.label').parameters.text,'Play today');
+  assert.deepEqual(scenes.filter(scene=>scene.role==='end-card').map(scene=>scene.id),['scene.win','scene.timeout']);
+  assert.ok(eventBindings.some(binding=>binding.actions.some(action=>action.kind==='changeScene'&&action.sceneId==='scene.win'&&action.delaySeconds===1.25)));
+  assert.ok(assets.every(asset=>JSON.parse(asset.provenance).license==='CC0-1.0'));
+  const output=resolve(c.root,starter+'.html');
+  c.value(await c.call('tora_export',{id:starter,output}));
+  assert.match(await readFile(output,'utf8'),/Play today/);
+  const duplicate=await c.call('tora_compose_starter',{id:starter,starter,name:'Duplicate'});
+  assert.equal(duplicate.result.isError,true);
+  assert.deepEqual(c.value(await c.call('tora_inspect',{id:starter})).expected,created.expected);
+ }
 });
 
 test('MCP rejects unknown tools and invalid arguments without losing the session',async t=>{
@@ -347,8 +388,9 @@ test('flagged editor sound draft resolves through MCP without a provider',async 
  const sent=page.waitForResponse(response=>response.url()===endpoint&&response.request().method()==='POST');
  await page.locator('#review-submit').click();
  const response=await sent;
- assert.equal(response.ok(),true,await response.text());
- assert.equal((await response.json()).status,'candidate');
+ const responseText=await response.text();
+ assert.equal(response.ok(),true,responseText);
+ assert.equal(JSON.parse(responseText).status,'candidate',responseText);
  assert.deepEqual(submissions[0].notes[0].fields,['win-cue']);
  process.env.TORA_DETERMINISTIC_REVIEW='1';
  const candidate=clientSession.value(await clientSession.call('tora_review_resolve',{id,requestId:submissions[0].requestId}));

@@ -1078,6 +1078,15 @@ export async function openReview(projectId, initialMetadata) {
             <div class="tora-bubble-meta"><strong>Tora</strong><span>Ready</span></div>
             <p>Tell me what to change in this playable — copy, button text, timing, sound, or layout. Use <strong>🎯 Target</strong> to click a part on screen, or <strong>+</strong> to upload new sprites or audio.</p>
             <div class="tora-starter-row" id="review-quick-chips"></div>
+            <details id="review-win-sound" hidden>
+              <summary>Win sound</summary>
+              <div class="review-win-sound-controls">
+                <select id="review-win-sound-option" aria-label="Win sound"></select>
+                <button type="button" id="review-win-sound-preview">Listen</button>
+                <button type="button" id="review-win-sound-apply">Use sound</button>
+              </div>
+              <p id="review-win-sound-status" aria-live="polite"></p>
+            </details>
           </div>
           <div id="review-requests" class="tora-chat-turns"></div>
           <div id="review-active" class="tora-chat-turns"></div>
@@ -1167,6 +1176,11 @@ export async function openReview(projectId, initialMetadata) {
   const attachment = $('review-attachment');
   const feedbackStatus = $('review-status');
   const threadEl = $('review-thread');
+  const winSoundPanel = $('review-win-sound');
+  const winSoundSelect = $('review-win-sound-option');
+  const winSoundApply = $('review-win-sound-apply');
+  const winSoundStatus = $('review-win-sound-status');
+  let previewAudio;
   let exportTargets = [
     {id:'unity-ads-ua-playable',label:'Unity Ads',mraidVersion:'3.0',filenameSuffix:'unity',hostKind:'mraid',requiresStoreUrl:true,officialPreviewLabel:'Unity Ads Creative Testing tool'},
     {id:'applovin-growth-playable',label:'AppLovin',mraidVersion:'2.0',filenameSuffix:'applovin',hostKind:'mraid',requiresStoreUrl:true,officialPreviewLabel:'AppLovin Playable Preview',officialPreviewUrl:'https://p.applov.in/playablePreview?create=1'},
@@ -1271,10 +1285,106 @@ export async function openReview(projectId, initialMetadata) {
     };
   }
 
+  function stopWinSoundPreview() {
+    const running = previewAudio;
+    previewAudio = undefined;
+    if (running && running.state !== 'closed') void running.close().catch(() => {});
+  }
+
+  function updateWinSoundApply() {
+    const choice = metadata.winCue?.choices.find(item => item.key === winSoundSelect.value);
+    winSoundApply.disabled = !choice || choice.current || Boolean(candidateId);
+  }
+
+  function drawWinSoundControls() {
+    winSoundPanel.hidden = !metadata.winCue;
+    if (!metadata.winCue) return;
+    const {choices} = metadata.winCue;
+    const selected = winSoundSelect.value || choices.find(choice => choice.current)?.key || 'current';
+    const options = choices.map(choice => {
+      const option = reviewElement('option', choice.label + (choice.current ? ' (Current)' : ''));
+      option.value = choice.key;
+      return option;
+    });
+    if (!choices.some(choice => choice.current)) {
+      const current = reviewElement('option', 'Current win sound');
+      current.value = 'current';
+      options.unshift(current);
+    }
+    winSoundSelect.replaceChildren(...options);
+    if (options.some(option => option.value === selected)) winSoundSelect.value = selected;
+    updateWinSoundApply();
+  }
+
+  winSoundSelect.onchange = () => {
+    stopWinSoundPreview();
+    winSoundStatus.textContent = '';
+    updateWinSoundApply();
+  };
+  $('review-win-sound-preview').onclick = async () => {
+    const cue = metadata.winCue;
+    if (!cue) return;
+    stopWinSoundPreview();
+    const key = winSoundSelect.value;
+    const current = key === 'current' || cue.choices.some(choice => choice.key === key && choice.current);
+    const url = current ? prefix + '/win-cue?track=current' : '/api/catalog/win-cues/' + encodeURIComponent(key);
+    let context;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      context = previewAudio = new AudioContext();
+      const decode = async path => {
+        const response = await fetch(path);
+        if (!response.ok) throw Error('Could not load the sound.');
+        return context.decodeAudioData(await response.arrayBuffer());
+      };
+      await context.resume();
+      const [sound, music] = await Promise.all([
+        decode(url),
+        cue.musicVolume > 0 ? decode(prefix + '/win-cue?track=music') : undefined,
+      ]);
+      if (previewAudio !== context) return;
+      const start = context.currentTime + .04, impact = start + (music ? .24 : 0);
+      const gain = context.createGain();
+      gain.gain.value = cue.volume;
+      gain.connect(context.destination);
+      const source = context.createBufferSource();
+      source.buffer = sound;
+      source.connect(gain);
+      if (music) {
+        const backing = context.createBufferSource();
+        const mix = context.createGain();
+        backing.buffer = music;
+        backing.loop = true;
+        mix.gain.setValueAtTime(cue.musicVolume, start);
+        if (cue.duckMusic) mix.gain.setTargetAtTime(cue.musicVolume * .2, impact, .04);
+        backing.connect(mix);
+        mix.connect(context.destination);
+        backing.start(start);
+        backing.stop(impact + sound.duration);
+      }
+      source.onended = () => { if (previewAudio === context) stopWinSoundPreview(); };
+      source.start(impact);
+      winSoundStatus.textContent = music ? 'Preview with gameplay music' : 'Win sound preview';
+    } catch {
+      if (previewAudio === context) {
+        stopWinSoundPreview();
+        winSoundStatus.textContent = 'Could not preview the sound.';
+      }
+    }
+  };
+  winSoundApply.onclick = handle(async () => {
+    if (candidateId) throw Error('Choose Use this version or Discard before editing the win sound.');
+    stopWinSoundPreview();
+    await api('/win-cue', {expected: metadata.expected, key: winSoundSelect.value});
+    await updateMetadata();
+    winSoundStatus.textContent = 'Win sound saved.';
+  });
+
   function syncComparisonChoice() {
     $('review-before').dataset.selected = String(Boolean(candidateId) && comparisonVersion === 'before');
     $('review-after').dataset.selected = String(Boolean(candidateId) && comparisonVersion === 'after');
     $('review-replay-change').disabled = false;
+    updateWinSoundApply();
   }
 
   function paintOutline() {
@@ -1311,10 +1421,15 @@ export async function openReview(projectId, initialMetadata) {
         },
       });
     }
-    if (metadata.targets.some(t => t.id === 'ending')) {
+    if (metadata.winCue || metadata.targets.some(t => t.id === 'ending')) {
       chips.push({
         label: 'Change win sound',
         run: () => {
+          if (metadata.winCue) {
+            winSoundPanel.open = true;
+            winSoundSelect.focus();
+            return;
+          }
           selectMoment('end-card');
           toggleAttachment(true);
           targetMenu.value = 'ending';
@@ -1789,6 +1904,7 @@ export async function openReview(projectId, initialMetadata) {
     }
     drawQueued();
     drawQuickChips();
+    drawWinSoundControls();
     $('review-undo').hidden = !metadata.canUndo;
     updateExportButton();
     const isDraftStore = url => !url || url === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(url);

@@ -1,0 +1,61 @@
+{
+  "format": "tora-native-asset-plan-1",
+  "source": {
+    "id": "kenney-food-kit",
+    "author": "Kenney",
+    "sourceUrl": "https://kenney.nl/assets/food-kit",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseFile": "assets/kenney-food-starter/License.txt",
+    "licenseSha256": "sha256:32a081c2035dd4db47d850c83244da048165f0e53d71c076b76c1afc0590bc7f",
+    "archiveSha256": "sha256:cdad90853682499b94c9fda2f87678b24bfd8f3264e0ed323f6b6a27fd7c6f6f",
+    "attributionRequired": false
+  },
+  "visualDirection": "Miniature warm kitchen with low-poly food, softly lit props, and a high-contrast order ticket.",
+  "files": [
+    {
+      "id": "burger",
+      "file": "assets/kenney-food-starter/burger.glb",
+      "sha256": "sha256:5c0f1275e27046eb49b2a39310603115520e54464fae9281f061486fe1ec315b",
+      "processing": {
+        "kind": "embedded-texture-glb",
+        "sourceFile": "Models/GLB format/burger.glb",
+        "sourceSha256": "sha256:b982f15d980ef49f3aa295fda03b1926b0b9a29d3d000d139e111d734474c99b",
+        "embeddedDependency": "Textures/colormap.png"
+      }
+    },
+    {
+      "id": "plate",
+      "file": "assets/kenney-food-starter/plate.glb",
+      "sha256": "sha256:d3c644c508c143f149b83fa0ff9fd55582e345844efbd325e9bca359c48659c6",
+      "processing": {
+        "kind": "embedded-texture-glb",
+        "sourceFile": "Models/GLB format/plate.glb",
+        "sourceSha256": "sha256:4c1de567b854264b2a9407ec221d33dfd13c7fc18563ea1f33cb8abe3a3d11be",
+        "embeddedDependency": "Textures/colormap.png"
+      }
+    },
+    {
+      "id": "frying-pan",
+      "file": "assets/kenney-food-starter/frying-pan.glb",
+      "sha256": "sha256:3e61d48b623c00631d0947f441ed69cd6ab7d733bf41cb3c39480a52194efa8b",
+      "processing": {
+        "kind": "embedded-texture-glb",
+        "sourceFile": "Models/GLB format/frying-pan.glb",
+        "sourceSha256": "sha256:66cd36e3361d47f068cd1fc06df422b550058adde2017f306ed93dad7c3d2b9f",
+        "embeddedDependency": "Textures/colormap.png"
+      }
+    },
+    {
+      "id": "pot",
+      "file": "assets/kenney-food-starter/pot.glb",
+      "sha256": "sha256:2603dcea3b8b4c6ed2536923f25b182ad052e92f8e8cbe8d1c3b4ef13fbdcb55",
+      "processing": {
+        "kind": "embedded-texture-glb",
+        "sourceFile": "Models/GLB format/pot.glb",
+        "sourceSha256": "sha256:ba84c5ebd769849b7cb0365adf1f6044680e024ba29e0bc1bec93d54100f72b3",
+        "embeddedDependency": "Textures/colormap.png"
+      }
+    }
+  ]
+}

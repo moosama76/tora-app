@@ -11,7 +11,7 @@ import {saveRevisionLineage} from './asset-lineage.mjs';
 import {resolveNativeTool} from './native-bin.mjs';
 import {IS_SOURCE_CHECKOUT,PACKAGE_ROOT} from '../runtime-paths.mjs';
 const run=promisify(execFile);
-export async function exportProjectFile(service,id){const current=await service.read(id),assets=await lowerAssets(resolve(service.store.root,id),current.project.assets);return projectBundle(current.project,Object.fromEntries(assets.map(a=>[a.hash,a.data])));}
+export async function exportProjectFile(service,id,revisionId){const current=await service.read(id,revisionId),assets=await lowerAssets(resolve(service.store.root,id),current.project.assets);return projectBundle(current.project,Object.fromEntries(assets.map(a=>[a.hash,a.data])));}
 export async function importProjectFile(service,text,{copy=false}={}){
  await assertStorePath(service.store.root);await mkdir(service.store.root,{recursive:true});const stage=await mkdtemp(resolve(service.store.root,'.import-'));let reserved;
  try{

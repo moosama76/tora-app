@@ -8,6 +8,7 @@ import {setTimeout} from 'node:timers';
 import process from 'node:process';
 import {loadCatalog} from './catalog-cache.mjs';
 import {moduleForProject} from './modules/index.mjs';
+import {builtInPlaythrough} from './outcome-playthrough.mjs';
 import {isAudioMime,validateGlbHeader} from './media-validate.mjs';
 import {glbBudgetInfo} from './export-budget.mjs';
 import {getNetworkTarget} from './network-targets.mjs';
@@ -47,12 +48,13 @@ const canonical=value=>{
  return value;
 };
 const hash=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
-const [qaSourceBytes,mraidHostBytes,vendorHostBytes]=await Promise.all([
+const [qaSourceBytes,playthroughBytes,mraidHostBytes,vendorHostBytes]=await Promise.all([
  readFile(new URL(import.meta.url)),
+ readFile(new URL('./outcome-playthrough.mjs',import.meta.url)),
  readFile(new URL(IS_SOURCE_CHECKOUT?'../../../packages/test-harness/src/mraid-host.ts':'../../../crates/packer/trusted/mraid-host.iife.js',import.meta.url)),
  readFile(new URL(IS_SOURCE_CHECKOUT?'../../../packages/test-harness/src/vendor-hosts.ts':'../../../crates/packer/trusted/vendor-hosts.iife.js',import.meta.url)),
 ]);
-export const CREATIVE_QA_CHECKER_VERSION='tora-creative-qa-1:'+hash(Buffer.concat([qaSourceBytes,mraidHostBytes,vendorHostBytes]));
+export const CREATIVE_QA_CHECKER_VERSION='tora-creative-qa-1:'+hash(Buffer.concat([qaSourceBytes,playthroughBytes,mraidHostBytes,vendorHostBytes]));
 const DEFAULT_MOTION_OFFSETS_MS=Object.freeze([0,80,180,320,500,750,1050,1350]);
 const DEFAULT_ENDCARD_OFFSETS_MS=Object.freeze([0,150,350,650]);
 const MOTION_BEHAVIOR_KINDS=new Set(['emitter','animation','animate-3d','motion','physics-body','physics-3d','camera-follow','path-agent','oscillate','oscillate-3d']);
@@ -543,6 +545,45 @@ function meaningfulState(state){
 }
 function stateChanged(before,after){return JSON.stringify(canonical(meaningfulState(before)))!==JSON.stringify(canonical(meaningfulState(after)));}
 
+function endingScenes(project){
+ const cards=(project?.scenes??[]).filter(scene=>scene.role==='end-card');
+ const isTimeout=scene=>normalizeRole(scene.id)==='loss'||normalizeRole(scene.label)==='loss';
+ return {win:cards.filter(scene=>!isTimeout(scene)).map(scene=>scene.id),timeout:cards.filter(isTimeout).map(scene=>scene.id)};
+}
+
+function captureBrowserStore(){
+ globalThis.__toraQaStoreCalls=[];
+ globalThis.open=url=>{globalThis.__toraQaStoreCalls.push(String(url));return null;};
+}
+
+async function storeCalls(page,hostKind){
+ const entries={
+  mraid:['__mraidTest','open'],dapi:['__ironsourceTest','openStoreUrl'],meta:['__metaTest','onCTAClick'],
+  'google-exitapi':['__googleTest','exit'],mintegral:['__mintegralTest','install'],tiktok:['__tiktokTest','openAppStore'],
+ };
+ return page.evaluate(entry=>{
+  if(!entry)return globalThis.__toraQaStoreCalls??[];
+  const snapshot=globalThis[entry[0]]?.snapshot?.();
+  return (Array.isArray(snapshot)?snapshot:snapshot?.calls??[]).filter(call=>call.name===entry[1]);
+ },entries[hostKind]??null);
+}
+
+async function storeTarget(page,current){
+ const ids=(current.events??[]).filter(event=>event.kind==='click'&&current.eventBindings.some(
+  binding=>binding.eventId===event.id&&binding.actions.some(action=>action.kind==='store'),
+ )).map(event=>event.componentId);
+ return page.evaluate(ids=>{
+  const canvas=globalThis.document.querySelector('canvas');
+  const audit=globalThis.toraRuntime?.auditSceneLayout?.({ids,interactiveIds:ids});
+  const target=audit?.interactive?.find(row=>ids.includes(row.id));
+  if(!canvas||!target)return null;
+  const {bounds}=target,{width,height,scale}=audit.viewport,rect=canvas.getBoundingClientRect();
+  const x=rect.left+(rect.width-width*scale)/2+(bounds.left+bounds.right)/2*scale;
+  const y=rect.top+(rect.height-height*scale)/2+(bounds.top+bounds.bottom)/2*scale;
+  return x>=rect.left&&x<rect.right&&y>=rect.top&&y<rect.bottom?{componentId:target.id,x,y}:null;
+ },ids);
+}
+
 async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,network,browser:sharedBrowser}){
  const {chromium}=await import('playwright');
  const browser=sharedBrowser??await chromium.launch({headless:true});
@@ -558,17 +599,69 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
   const scriptUrl=networkTarget.hostKind==='google-exitapi'?'https://tpc.googlesyndication.com/pagead/gadgets/html5/api/exitapi.js':'https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/Playable/sdk/Playable-sdk.js';
   await context.route(scriptUrl,route=>route.fulfill({status:200,contentType:'application/javascript',body:'/* declared vendor host supplied by the QA mock */'}));
  }
+ const mockBrowserStore=!networkTarget||networkTarget.hostKind==='browser';
+ if(mockBrowserStore)await page.addInitScript(captureBrowserStore);
  const url=htmlPath?pathToFileURL(resolve(htmlPath)).href:undefined;
  const settleFrame=async targetPage=>{
-  await targetPage.waitForFunction(()=>(globalThis.toraRuntime?.state?.()?.model3d?.texturesPending??0)===0,{timeout:5000}).catch(()=>{});
+  await targetPage.waitForFunction(()=>(globalThis.toraRuntime?.state?.()?.model3d?.texturesPending??0)===0,undefined,{timeout:5000}).catch(()=>{});
   await targetPage.evaluate(async()=>{await globalThis.document.fonts?.ready;await new Promise(resolveFrame=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(resolveFrame)));});
+ };
+ const readProject=async targetPage=>project??await targetPage.evaluate(()=>{
+  const embedded=globalThis.document.getElementById('project');
+  return embedded?JSON.parse(embedded.textContent):null;
+ });
+ const playEnding=async(targetPage,session)=>{
+  const current=await readProject(targetPage);
+  if(!current)return {available:false,required:false};
+  const {win,timeout}=endingScenes(current),{descriptor}=moduleForProject(current);
+  if(descriptor?.qa?.playToEndCard)return {...await descriptor.qa.playToEndCard(targetPage,current),required:true};
+  if(!win.length)return {available:false,required:false};
+  const play=builtInPlaythrough(current);
+  if(play)return {available:await play(targetPage),required:true,mode:'real-play'};
+  const readScene=()=>targetPage.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
+  for(let attempt=0;attempt<24;attempt++){
+   const scene=await readScene();
+   if(win.includes(scene))return {available:true,required:true,mode:'real-play'};
+   if(timeout.includes(scene))break;
+   const target=await session.getPrimaryTarget(targetPage,true);
+   if(!target)break;
+   await session.prepareClick(target,targetPage);
+   await session.click(target,targetPage);
+   await targetPage.waitForTimeout(180);
+  }
+  const winBindings=current.eventBindings.filter(binding=>binding.actions.some(
+   action=>action.kind==='changeScene'&&win.includes(action.sceneId),
+  ));
+  const actionDelay=Math.max(0,...winBindings.flatMap(binding=>binding.actions.map(action=>action.delaySeconds??0)));
+  const arrival=current.events.some(event=>event.kind==='pathArrive'&&winBindings.some(binding=>binding.eventId===event.id));
+  await targetPage.waitForFunction(ids=>ids.includes(globalThis.toraRuntime?.state?.()?.scene),win,
+   {timeout:Math.max(arrival?6500:1500,actionDelay*1200+300)}).catch(()=>{});
+  return win.includes(await readScene())?{available:true,required:true,mode:'real-play'}:{available:false,required:true};
+ };
+ const verifyStore=async targetPage=>{
+  const current=await readProject(targetPage);
+  const before=await storeCalls(targetPage,networkTarget?.hostKind);
+  if(before.length)return {ok:false,reason:'early-store-open'};
+  const until=Date.now()+1400;
+  let target;
+  do{
+   target=await storeTarget(targetPage,current);
+   if(target)break;
+   await targetPage.waitForTimeout(50);
+  }while(Date.now()<until);
+  if(!target)return {ok:false,reason:'store-cta-missing'};
+  await targetPage.mouse.click(target.x,target.y);
+  const after=await storeCalls(targetPage,networkTarget?.hostKind);
+  const actualUrl=typeof after[0]==='string'?after[0]:after[0]?.args?.[0];
+  const ok=after.length===1&&(actualUrl===undefined||actualUrl===current.base.storeUrl);
+  return {ok,componentId:target.componentId,...(!ok?{reason:'store-cta-did-not-open'}:{})};
  };
  let closed=false;
  return {
   async setViewport(viewport){await page.setViewportSize(viewport);},
   async load(){
    await page.evaluate(()=>globalThis.toraRuntime?.destroy?.()).catch(()=>{});
-   if(url)await page.goto(url,{waitUntil:'load'});else{if(hostInit)await page.evaluate(hostInit);await page.setContent(html,{waitUntil:'load'});}
+   if(url)await page.goto(url,{waitUntil:'load'});else{await page.goto('about:blank');if(hostInit)await page.evaluate(hostInit);await page.setContent(html,{waitUntil:'load'});}
    await page.waitForFunction(()=>globalThis.toraRuntime);
    await settleFrame(page);
   },
@@ -580,8 +673,31 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
    },args);
   },
   async getState(){return page.evaluate(()=>globalThis.toraRuntime?.state?.()??null);},
-  async getPrimaryTarget(){
-   return page.evaluate(({authored,preferred})=>{
+  async armResponseMeasurement(){
+   await page.evaluate(()=>{
+    globalThis.__toraQaInputResponse=undefined;
+    globalThis.document.addEventListener('pointerdown',event=>{
+     const snapshot=()=>{
+      const state=globalThis.toraRuntime?.state?.();
+      if(!state)return null;
+      const observable={...state};
+      delete observable.time;
+      delete observable.input;
+      return JSON.stringify(observable);
+     };
+     const before=snapshot(),started=event.timeStamp;
+     const poll=()=>{
+      const elapsed=globalThis.performance.now()-started;
+      if(before!==snapshot())globalThis.__toraQaInputResponse=elapsed;
+      else if(elapsed<260)globalThis.requestAnimationFrame(poll);
+     };
+     globalThis.requestAnimationFrame(poll);
+    },{capture:true,once:true});
+   });
+  },
+  async readResponseMeasurement(){return page.evaluate(()=>globalThis.__toraQaInputResponse);},
+  async getPrimaryTarget(targetPage=page,activeScene=false){
+   return targetPage.evaluate(({authored,preferred,activeScene})=>{
     const embedded=globalThis.document.getElementById('project');
     const current=authored??(embedded?JSON.parse(embedded.textContent):undefined);
     const canvas=globalThis.document.querySelector('canvas');
@@ -590,12 +706,23 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     const bindings=new Map(current.eventBindings.map(binding=>[binding.eventId,binding]));
     const multiply=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
     const clickEvents=current.events.filter(event=>event.kind==='click'&&byId.has(event.componentId));
+    const liveState=activeScene?globalThis.toraRuntime?.state?.():null;
+    const scene=liveState?.scene??current.base.startScene;
+    const parameters=component=>({...component.parameters,...liveState?.components?.[component.id]?.parameters});
     const eligible=event=>{
      const component=byId.get(event.componentId);
-     return component.sceneId===current.base.startScene&&!component.prototype&&component.parameters?.visible!==false&&component.parameters?.enabled!==false;
+     if(component.sceneId!==scene||component.prototype||parameters(component).enabled===false)return false;
+     for(let node=component;node;node=byId.get(node.parentId)){
+      const params=parameters(node);
+      if(params.visible===false||params.opacity===0)return false;
+     }
+     return true;
     };
     let candidates=clickEvents.filter(event=>!preferred||event.componentId===preferred).filter(eligible).filter(event=>{
      const component=byId.get(event.componentId);
+     if(activeScene&&current.eventBindings.filter(binding=>binding.eventId===event.id).every(
+      binding=>binding.actions.every(action=>action.kind==='store'||action.kind==='restart'),
+     ))return false;
      return component.contract!=='native.group.v1'||component.parameters?.width>0&&component.parameters?.height>0;
     });
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='match-tile'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id+'.primary',componentId:behavior.componentId})).filter(eligible);
@@ -603,7 +730,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='aim-launch-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'aim-launch-3d',componentId:behavior.componentId})).filter(eligible);
     const liveInstances=globalThis.toraRuntime?.state?.()?.instances??[];
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters})).filter(eligible);
-    if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters,fromInstance:true})).filter(entry=>{const c=byId.get(entry.componentId);return c.sceneId===current.base.startScene&&c.prototype&&c.parameters?.visible!==false&&liveInstances.some(instance=>instance.prototypeId===c.id);});
+    if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters,fromInstance:true})).filter(entry=>{const c=byId.get(entry.componentId);return c.sceneId===scene&&c.prototype&&c.parameters?.visible!==false&&liveInstances.some(instance=>instance.prototypeId===c.id);});
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='swipe-input'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'swipe',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='virtual-joystick'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'joystick',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='hold-charge'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'hold',componentId:behavior.componentId})).filter(eligible);
@@ -627,12 +754,12 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      return {componentId:component.id,interaction:'aim-launch',x:rect.left+offsetX+pt.x*scale,y:rect.top+offsetY+pt.y*scale};
     }
     const local=target=>{
-     const authoredTransform=target.transform??[1,0,0,1,0,0],layout=responsive.get(target.id);
+     const authoredTransform=liveState?.components?.[target.id]?.transform??target.transform??[1,0,0,1,0,0],layout=responsive.get(target.id);
      if(!layout||!landscape)return authoredTransform;
      const result=[...authoredTransform];result[4]+=layout.x-authoredTransform[4];result[5]+=layout.y-authoredTransform[5];result[0]*=layout.scaleX;result[1]*=layout.scaleX;result[2]*=layout.scaleY;result[3]*=layout.scaleY;return result;
     };
     const world=target=>target.parentId?multiply(world(byId.get(target.parentId)),local(target)):local(target);
-    const matrix=world(component),width=component.parameters.width,height=component.parameters.height;
+    const matrix=world(component),{width,height}=parameters(component);
     const screen=pt=>({x:rect.left+offsetX+pt.x*scale,y:rect.top+offsetY+pt.y*scale});
     const liveMatches=candidates[0]?.fromInstance?liveInstances.filter(instance=>instance.prototypeId===component.id):[];
     const center=liveMatches.length?{x:liveMatches[0].x+width/2,y:liveMatches[0].y+height/2}:{x:matrix[0]*width/2+matrix[2]*height/2+matrix[4],y:matrix[1]*width/2+matrix[3]*height/2+matrix[5]};
@@ -661,108 +788,80 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      return {componentId:component.id,interaction:kind,x:from.x,y:from.y,endX:to.x,endY:to.y};
     }
     return {componentId:component.id,interaction:kind==='aim-launch'?'aim-launch':'click',...start};
-   },{authored:project??null,preferred:primaryComponentId??null});
+   },{authored:project??null,preferred:activeScene?null:primaryComponentId??null,activeScene});
   },
-  async prepareClick(target){if(target.interaction==='aim-launch')await page.mouse.move(target.x,target.y);},
-  async click(target){
-   if(target.interaction==='aim-launch'){await page.mouse.down();await page.mouse.move(target.x-64,target.y+28);await page.mouse.up();}
-   else if(target.interaction==='drag-drop'){await page.mouse.move(target.x,target.y);await page.mouse.down();await page.mouse.move(target.endX,target.endY,{steps:3});await page.mouse.up();}
-   else if(target.interaction==='swipe'){await page.mouse.move(target.x,target.y);await page.mouse.down();await page.mouse.move(target.endX,target.endY,{steps:3});await page.mouse.up();}
-   else if(target.interaction==='hold'){await page.mouse.move(target.x,target.y);await page.mouse.down();await page.waitForTimeout(55);await page.mouse.up();}
-   else if(target.interaction==='draw'||target.interaction==='erase'){await page.mouse.move(target.x,target.y);await page.mouse.down();await page.mouse.move(target.endX,target.endY,{steps:3});await page.mouse.up();}
-   else await page.mouse.click(target.x,target.y);
+  async prepareClick(target,targetPage=page){if(target.interaction==='aim-launch')await targetPage.mouse.move(target.x,target.y);},
+  async click(target,targetPage=page){
+   if(target.interaction==='aim-launch'){await targetPage.mouse.down();await targetPage.mouse.move(target.x-64,target.y+28);await targetPage.mouse.up();}
+   else if(target.interaction==='drag-drop'){await targetPage.mouse.move(target.x,target.y);await targetPage.mouse.down();await targetPage.mouse.move(target.endX,target.endY,{steps:3});await targetPage.mouse.up();}
+   else if(target.interaction==='swipe'){await targetPage.mouse.move(target.x,target.y);await targetPage.mouse.down();await targetPage.mouse.move(target.endX,target.endY,{steps:3});await targetPage.mouse.up();}
+   else if(target.interaction==='hold'){await targetPage.mouse.move(target.x,target.y);await targetPage.mouse.down();await targetPage.waitForTimeout(55);await targetPage.mouse.up();}
+   else if(target.interaction==='draw'||target.interaction==='erase'){await targetPage.mouse.move(target.x,target.y);await targetPage.mouse.down();await targetPage.mouse.move(target.endX,target.endY,{steps:3});await targetPage.mouse.up();}
+   else await targetPage.mouse.click(target.x,target.y);
   },
-  async enterEndCard(){
-   const current=project??await page.evaluate(()=>{const el=globalThis.document.getElementById('project');return el?JSON.parse(el.textContent):null;});
-   if(!current)return {available:false};
-   const endScenes=(current.scenes??[]).filter(scene=>scene.role==='end-card');
-   const {descriptor}=moduleForProject(current);
-   if(descriptor?.qa?.playToEndCard)return descriptor.qa.playToEndCard(page,current);
-   if(endScenes.length){
-    const target=await this.getPrimaryTarget();
-    if(target){
-     for(let tap=0;tap<12;tap++){
-      await page.mouse.click(target.x,target.y);
-      const sceneNow=await page.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
-      if(endScenes.some(scene=>scene.id===sceneNow))return {available:true,mode:'real-play'};
-     }
-    }
-    const winEndScene=endScenes.find(scene=>!/fail|loss|timeout/i.test(scene.id))??endScenes[0];
-    const ok=await page.evaluate(sceneId=>{
-     const canvas=globalThis.document.querySelector('canvas'),embedded=globalThis.document.getElementById('project');
-     if(!canvas||!embedded||typeof globalThis.ToraNative?.mountNative!=='function')return false;
-     globalThis.toraRuntime?.destroy?.();
-     globalThis.toraRuntime=globalThis.ToraNative.mountNative(JSON.parse(embedded.textContent),canvas,{edit:true,sceneId});
-     return true;
-    },winEndScene.id);
-    if(ok){
-     await settleFrame(page);
-     return {available:true,mode:'edit-layout'};
-    }
-   }
-   return {available:false};
-  },
+  async enterEndCard(){return playEnding(page,this);},
+  async verifyStore(){return verifyStore(page);},
   async enterTimeout(){
-   const current=project??await page.evaluate(()=>{const el=globalThis.document.getElementById('project');return el?JSON.parse(el.textContent):null;});
-   if(!current)return {available:false};
-   const {descriptor}=moduleForProject(current);
-   const phaseVariable=descriptor?.qa?.phaseVariable??current.variables?.find(variable=>/(?:^|\.)phase$/.test(variable.id))?.id;
-   const deadlineBehavior=(current.gameplay??[]).find(behavior=>behavior.kind==='timer'&&behavior.id===descriptor?.qa?.deadlineBehaviorId)??
-    (current.gameplay??[]).find(behavior=>behavior.kind==='timer'&&/deadline|timeout/i.test(behavior.id));
-   if(deadlineBehavior&&phaseVariable){
-    const deadlineSec=Number(deadlineBehavior.parameters?.seconds??20);
-    const timeoutPage=await context.newPage();
-    try{
-     await timeoutPage.setViewportSize({width:16,height:16});
-     if(hostInit)await timeoutPage.addInitScript(hostInit);
-     await timeoutPage.addInitScript(phase=>{
-      const orig=globalThis.requestAnimationFrame.bind(globalThis);
-      let queued=null,now=0,manual=true;
-      globalThis.requestAnimationFrame=cb=>{if(manual){queued=cb;return 1;}return orig(cb);};
-      globalThis.__pumpTimeout=steps=>{
-       let settled=0;
-       for(let i=0;i<steps&&queued;i++){
-        const cb=queued;queued=null;now+=80;cb(now);
-        if(globalThis.toraRuntime?.state?.()?.variables?.[phase]==='cta'&&++settled>=4)break;
-       }
-       manual=false;if(queued){const cb=queued;queued=null;orig(cb);}
-      };
-     },phaseVariable);
-     if(url)await timeoutPage.goto(url,{waitUntil:'load'});
-     else{await timeoutPage.goto('about:blank');await timeoutPage.setContent(html,{waitUntil:'load'});}
-     await timeoutPage.waitForFunction(()=>globalThis.toraRuntime);
-     await timeoutPage.mouse.click(8,8);
-     if(descriptor?.qa?.prepareTimeout)await descriptor.qa.prepareTimeout(timeoutPage,current);
-     await timeoutPage.waitForFunction(()=>globalThis.toraRuntime&&typeof globalThis.__pumpTimeout==='function');
-     const reached=await timeoutPage.evaluate(({steps,phase})=>{globalThis.__pumpTimeout(steps);return globalThis.toraRuntime?.state?.()?.variables?.[phase]==='cta';},{steps:Math.ceil((deadlineSec+1.5)/.08),phase:phaseVariable});
-     const timeoutState=await timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.());
-     if(descriptor?.qa?.validateTimeout&&!descriptor.qa.validateTimeout(timeoutState))throw Error('E_CREATIVE_TIMEOUT_OUTCOME');
-     if(!reached){await timeoutPage.close();return {available:false};}
-     return {
-     available:true,mode:'real-timeout',
-      async setViewport(vp){await timeoutPage.setViewportSize(vp);await timeoutPage.evaluate(()=>new Promise(r=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(r))));},
-      async screenshot(){return timeoutPage.screenshot({type:'png'});},
-      async getState(){return timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.()??null);},
-      async auditLayout(args){return timeoutPage.evaluate(opts=>globalThis.toraRuntime?.auditSceneLayout?.(opts)??null,args);},
-      async close(){await timeoutPage.close();},
+   const current=await readProject(page);
+   if(!current)return {available:false,required:false};
+   const {descriptor}=moduleForProject(current),{timeout}=endingScenes(current);
+   const phaseVariable=descriptor?.qa?.phaseVariable??null;
+   const lossBindings=current.eventBindings.filter(binding=>binding.actions.some(
+    action=>action.kind==='changeScene'&&timeout.includes(action.sceneId),
+   ));
+   const lossTimers=new Set(current.events.filter(event=>event.kind==='timer'&&lossBindings.some(binding=>binding.eventId===event.id))
+    .map(event=>event.behaviorId));
+   const timers=current.gameplay.filter(behavior=>behavior.kind==='timer');
+   const deadlineBehavior=timers.find(behavior=>behavior.id===descriptor?.qa?.deadlineBehaviorId)??
+    timers.find(behavior=>lossTimers.has(behavior.id))??timers.find(behavior=>/deadline|timeout/i.test(behavior.id));
+   const declaredTimeout=current.scenes.some(scene=>timeout.includes(scene.id)&&
+    /\b(timeout|deadline)\b/.test(semanticText(scene.id+' '+scene.label)));
+   const required=declaredTimeout||Boolean(deadlineBehavior&&(timeout.length||phaseVariable));
+   if(!required||!deadlineBehavior)return {available:false,required};
+   const deadlineSec=deadlineBehavior.parameters.seconds;
+   const timeoutPage=await context.newPage();
+   try{
+    await timeoutPage.setViewportSize(DEFAULT_VIEWPORTS[1]);
+    if(hostInit)await timeoutPage.addInitScript(hostInit);
+    else await timeoutPage.addInitScript(captureBrowserStore);
+    await timeoutPage.addInitScript(({phase,scenes})=>{
+     const original=globalThis.requestAnimationFrame.bind(globalThis);
+     let frame,now=0,manual=true;
+     globalThis.requestAnimationFrame=callback=>{if(!manual)return original(callback);frame=callback;return 1;};
+     globalThis.__pumpTimeout=steps=>{
+      const reached=()=>{const state=globalThis.toraRuntime?.state?.();return scenes.includes(state?.scene)||Boolean(phase&&state?.variables?.[phase]==='cta');};
+      for(let i=0;i<steps&&frame&&!reached();i++){
+       const callback=frame;frame=undefined;now+=80;callback(now);
+      }
+      manual=false;if(frame)original(frame);
+      return reached();
      };
-    }catch(error){await timeoutPage.close().catch(()=>{});if(descriptor?.qa?.prepareTimeout)throw error;return {available:false};}
-   }
-   const failScene=(current.scenes??[]).find(scene=>scene.role==='end-card'&&/fail|loss|timeout/i.test(scene.id));
-   if(failScene){
-    const ok=await page.evaluate(sceneId=>{
-     const canvas=globalThis.document.querySelector('canvas'),embedded=globalThis.document.getElementById('project');
-     if(!canvas||!embedded||typeof globalThis.ToraNative?.mountNative!=='function')return false;
-     globalThis.toraRuntime?.destroy?.();
-     globalThis.toraRuntime=globalThis.ToraNative.mountNative(JSON.parse(embedded.textContent),canvas,{edit:true,sceneId});
-     return true;
-    },failScene.id);
-    if(ok){
-     await settleFrame(page);
-     return {available:true,mode:'edit-layout'};
+    },{phase:phaseVariable,scenes:timeout});
+    if(url)await timeoutPage.goto(url,{waitUntil:'load'});
+    else{await timeoutPage.goto('about:blank');await timeoutPage.setContent(html,{waitUntil:'load'});}
+    await timeoutPage.waitForFunction(()=>globalThis.toraRuntime&&typeof globalThis.__pumpTimeout==='function',undefined,{polling:25,timeout:5000});
+    if(descriptor?.qa?.prepareTimeout)await descriptor.qa.prepareTimeout(timeoutPage,current);
+    else{
+     const state=await timeoutPage.evaluate(()=>globalThis.toraRuntime.state());
+     if(!state.network?.started)await timeoutPage.mouse.click(1,1);
     }
-   }
-   return {available:false};
+    // Advance the real runtime on a small canvas, then restore the capture size.
+    await timeoutPage.setViewportSize({width:32,height:32});
+    const reached=await timeoutPage.evaluate(steps=>globalThis.__pumpTimeout(steps),Math.ceil((deadlineSec+11)/.08));
+    const state=await timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.());
+    if(descriptor?.qa?.validateTimeout&&!descriptor.qa.validateTimeout(state))throw Error('E_CREATIVE_TIMEOUT_OUTCOME');
+    if(!reached){await timeoutPage.close();return {available:false,required};}
+    await timeoutPage.setViewportSize(DEFAULT_VIEWPORTS[1]);
+    await settleFrame(timeoutPage);
+    return {available:true,required,mode:'real-timeout',
+     async setViewport(vp){await timeoutPage.setViewportSize(vp);await settleFrame(timeoutPage);},
+     async screenshot(){return timeoutPage.screenshot({type:'png'});},
+     async getState(){return timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.()??null);},
+     async auditLayout(args){return timeoutPage.evaluate(opts=>globalThis.toraRuntime?.auditSceneLayout?.(opts)??null,args);},
+     async verifyStore(){return verifyStore(timeoutPage);},
+     async close(){await timeoutPage.close();},
+    };
+   }catch(error){await timeoutPage.close().catch(()=>{});throw error;}
   },
   async enterState(state,stateHook){
    if(typeof stateHook!=='string')throw Error('The Playwright state hook must be a global function name');
@@ -983,13 +1082,14 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     await vPage.waitForFunction(()=>globalThis.toraRuntime);
     await settleFrame(vPage);
     await delay(250);
-    if(target){
+    const ending=await playEnding(vPage,this);
+    if(!ending.required&&target){
      if(target.interaction==='aim-launch'){await vPage.mouse.move(target.x,target.y);await vPage.mouse.down();await vPage.mouse.move(target.x-64,target.y+28);await vPage.mouse.up();}
      else if(target.interaction==='drag-drop'||target.interaction==='swipe'||target.interaction==='draw'||target.interaction==='erase'){await vPage.mouse.move(target.x,target.y);await vPage.mouse.down();await vPage.mouse.move(target.endX,target.endY,{steps:5});await vPage.mouse.up();}
      else if(target.interaction==='hold'){await vPage.mouse.move(target.x,target.y);await vPage.mouse.down();await vPage.waitForTimeout(80);await vPage.mouse.up();}
      else await vPage.mouse.click(target.x,target.y);
     }
-    await delay(1400);
+    await delay(1100);
     const videoHandle=vPage.video();
     await videoContext.close();
     videoContext=null;
@@ -1004,6 +1104,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      bytes:bytes.length,
      viewport:normalizeViewport(viewport),
      triageOnly:true,
+     reachedEndCard:ending.available,
     };
    }finally{
     if(videoContext)await videoContext.close().catch(()=>{});
@@ -1055,6 +1156,7 @@ async function interact(session,viewport,target,openingState,blockers){
  const result={viewport:normalizeViewport(viewport),componentId:target.componentId,within150Ms:false,deltaType:null,maxResponseMs:INTERACTION_LIMIT_MS};
  const beforeState=openingState??await session.getState(),beforeScreenshot=hash(await session.screenshot());
  if(typeof session.prepareClick==='function')await session.prepareClick(target);
+ await session.armResponseMeasurement?.();
  const deadline=Date.now()+INTERACTION_LIMIT_MS;
  try{await session.click(target);}catch(error){
   const timedOut=error?.name==='TimeoutError'||error?.code==='ETIMEDOUT'||error?.timedOut===true;
@@ -1062,7 +1164,7 @@ async function interact(session,viewport,target,openingState,blockers){
   blockers.push(issue('blocker',kind,target.componentId,'Restore a trusted pointer path to the primary target and ensure its click binding executes promptly.',{viewport,detail:error.message,metrics:{limitMs:INTERACTION_LIMIT_MS}}));
   result.error=kind;return result;
  }
- if(Date.now()>deadline){
+ if(Date.now()>deadline&&typeof session.readResponseMeasurement!=='function'){
   blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The primary pointer action completed after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS}}));
   result.error='interaction-timeout';return result;
  }
@@ -1070,8 +1172,10 @@ async function interact(session,viewport,target,openingState,blockers){
   while(true){
    const afterState=await session.getState(),stateDelta=stateChanged(beforeState,afterState);
    if(stateDelta){
-    if(Date.now()<=deadline){result.within150Ms=true;result.deltaType='state';return result;}
-    blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The first observable response arrived after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS}}));
+    const browserMs=await session.readResponseMeasurement?.();
+    const onTime=Number.isFinite(browserMs)?browserMs<=INTERACTION_LIMIT_MS:Date.now()<=deadline;
+    if(onTime){result.within150Ms=true;result.deltaType='state';return result;}
+    blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The first observable response arrived after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS,...(Number.isFinite(browserMs)?{browserMs:Math.round(browserMs)}:{})}}));
     result.error='interaction-timeout';return result;
    }
    const screenshotDelta=hash(await session.screenshot())!==beforeScreenshot;
@@ -1098,7 +1202,7 @@ export async function runBrowserQa(options={}){
  if(!outputDir)throw Error('A deterministic output directory is required');
  if(!htmlPath&&typeof options.html!=='string'&&typeof options.htmlString!=='string')throw Error('Supply an HTML artifact path or HTML string');
  const html=typeof options.html==='string'?options.html:typeof options.htmlString==='string'?options.htmlString:await readFile(htmlPath,'utf8');
- const project=options.project??projectFromHtml(html),blockers=[],warnings=[],interactions=[],states=[],screenshots=[];
+ const project=options.project??projectFromHtml(html),blockers=[],warnings=[],interactions=[],states=[],screenshots=[],storeChecks={};
  let contactSheets=[],motionFilmstrips=[],video=null;
  const screenshotDir=resolve(outputDir,'screenshots');await mkdir(screenshotDir,{recursive:true});
  const staleCleanup=[
@@ -1134,6 +1238,14 @@ export async function runBrowserQa(options={}){
   }
   addLayoutReport(result,viewport,state,blockers,warnings);
  };
+ const checkStore=async(targetSession,state)=>{
+  const result=await targetSession.verifyStore();
+  storeChecks[state]=result;
+  if(result.ok)return;
+  blockers.push(issue('blocker',result.reason,result.componentId??null,
+   'Make the visible Store CTA open the configured destination through one deliberate tap.',
+   {viewport:DEFAULT_VIEWPORTS[1],metrics:{state}}));
+ };
  try{
   const useAutoEndCard=!stateHook&&options.autoEndCard!==false&&!browserAdapter&&typeof session.enterEndCard==='function';
   for(const viewport of DEFAULT_VIEWPORTS){
@@ -1164,7 +1276,7 @@ export async function runBrowserQa(options={}){
      blockers.push(issue('blocker','state-hook-failed',null,'Repair the supplied generic state hook or declare the state unavailable.',{viewport,detail:`${state}: ${error.message}`,metrics:{state}}));continue;
     }
     if(!available){states.push({viewport:normalizeViewport(viewport),state,status:'unavailable',reason:'state-hook-unsupported'});continue;}
-    states.push({viewport:normalizeViewport(viewport),state,status:'checked'});await capture(viewport,state);await audit(viewport,state);
+    states.push({viewport:normalizeViewport(viewport),state,status:'checked',mode:'state-hook'});await capture(viewport,state);await audit(viewport,state);
    }
   }
   if(useAutoEndCard){
@@ -1178,7 +1290,11 @@ export async function runBrowserQa(options={}){
     discovered=null;
    }
    if(discovered&&!discovered.available){
-    for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'unavailable',reason:'end-card-unreachable'});
+    const reason=discovered.required?'end-card-unreachable':'end-card-not-declared';
+    for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'unavailable',reason});
+    if(discovered.required)blockers.push(issue('blocker',reason,null,
+     'Make the winning action reach the end card in the packaged playable. Start any reveal delay on the winning action.',
+     {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'end-card'}}));
    }else if(discovered?.available){
     if(wantFilmstrip&&discovered.mode==='real-play'&&typeof session.captureMotionFilmstrip==='function'){
      try{
@@ -1193,6 +1309,8 @@ export async function runBrowserQa(options={}){
      states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'checked',mode:discovered.mode});
      await capture(viewport,'end-card');await audit(viewport,'end-card');
     }
+    await session.setViewport(DEFAULT_VIEWPORTS[1]);
+    await checkStore(session,'end-card');
    }
    if(typeof session.enterTimeout==='function'){
     await session.setViewport(DEFAULT_VIEWPORTS[1]);await session.load();
@@ -1205,7 +1323,11 @@ export async function runBrowserQa(options={}){
      timedOut=null;
     }
     if(timedOut&&!timedOut.available){
-     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'unavailable',reason:'timeout-unreachable'});
+     const reason=timedOut.required?'timeout-unreachable':'timeout-not-declared';
+     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'unavailable',reason});
+     if(timedOut.required)blockers.push(issue('blocker',reason,null,
+      'Make the gameplay deadline reach a timeout card in the packaged playable.',
+      {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'timeout'}}));
     }else if(timedOut?.available){
      const targetSession=timedOut.auditLayout?timedOut:session;
      try{
@@ -1221,6 +1343,8 @@ export async function runBrowserQa(options={}){
        const res=await targetSession.auditLayout({ids:[...active],interactiveIds:[...new Set([...(project?.events??[]).filter(e=>e.kind==='click'&&active.has(e.componentId)).map(e=>e.componentId),...(project?.gameplay??[]).filter(behavior=>['aim-launch','drag','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind)&&active.has(behavior.componentId)).map(behavior=>behavior.componentId)])],network,minTouchPx:MIN_TOUCH_PX});
        addLayoutReport(res,viewport,'timeout',blockers,warnings);
       }
+      await targetSession.setViewport(DEFAULT_VIEWPORTS[1]);
+      await checkStore(targetSession,'timeout');
      }finally{await timedOut.close?.();}
     }
    }
@@ -1256,7 +1380,7 @@ export async function runBrowserQa(options={}){
    }
   }
  }finally{await session.close?.();}
- const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied'}});
+ const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',storeCta:storeChecks,interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied'}});
  await writeCreativeQaReport(report,outputDir);return report;
 }
 export const runBrowserAudit=runBrowserQa;

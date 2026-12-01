@@ -6,8 +6,37 @@ import {
   BoxGeometry, CylinderGeometry, SphereGeometry, RingGeometry, CircleGeometry, Shape, Path,
   ShapeGeometry, Texture, SRGBColorSpace, Vector3, Vector2, Plane, Raycaster, PCFSoftShadowMap, DoubleSide,
   NoColorSpace, NoToneMapping, ACESFilmicToneMapping, NeutralToneMapping, DataTexture,
-  EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping,
+  EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping, Euler, Object3D,
 } from 'three';
+
+export function contactOrigin3d(component, object, props, bodies){
+  const origin = new Vector3();
+  const local = new Vector3();
+  const rotation = new Euler();
+  for(let mesh = component; mesh?.contract === 'native.mesh3d.v1'; mesh = object(mesh.parentId)){
+    const p = props(mesh);
+    const body = bodies.get(mesh.id);
+    const dynamic = body?.mode === 'dynamic';
+    const captured = dynamic && body.captured;
+    const progress = captured ? Math.min(1, (body.captureElapsed ?? 0) / .55) : 0;
+    const target = body?.captureTarget;
+    const scale = 1 - progress * .65;
+    local.set(p.sx * scale, p.sy * scale, p.sz * scale);
+    rotation.set(
+      dynamic ? -(body.spin ?? 0) : p.rx,
+      body?.mode === 'kinematic' ? -(body.angle ?? p.ry) : p.ry,
+      dynamic ? (body.spin ?? 0) * .22 : p.rz,
+    );
+    origin.multiply(local).applyEuler(rotation);
+    local.set(
+      (body?.x ?? p.x) + (captured && target ? (target.x - body.x) * progress : 0),
+      (body?.y ?? p.y) - progress * .45,
+      (body?.z ?? p.z) + (captured && target ? (target.z - body.z) * progress : 0),
+    );
+    origin.add(local);
+  }
+  return {x:origin.x,y:origin.y,z:origin.z};
+}
 
 function decodeToraMesh(base64) {
   const bin = atob(base64);
@@ -680,6 +709,40 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     return stages.get(stageComp.id) ?? buildStage(stageComp);
   }
 
+  function syncContactParticles(entry, particles) {
+    if (!particles.length && !entry.contactBatches) return false;
+    if (!entry.contactBatches) {
+      entry.contactBatches = [new SphereGeometry(1, 6, 4), new BoxGeometry(1, 0.2, 1.6)].map(geometry => {
+        const mesh = new InstancedMesh(geometry, new MeshBasicMaterial({toneMapped: false}), 256);
+        mesh.userData.isConfetti = true;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        entry.scene.add(mesh);
+        return mesh;
+      });
+      entry.contactPose = new Object3D();
+      entry.contactColor = new Color();
+    }
+    const prior = entry.contactBatches.some(mesh => mesh.count > 0);
+    for (const mesh of entry.contactBatches) mesh.count = 0;
+    const {contactBatches, contactPose, contactColor} = entry;
+    for (const p of particles) {
+      const mesh = contactBatches[Number(p.confetti)], age = p.age;
+      contactPose.position.set(p.x + p.vx * age, p.y + p.vy * age - p.gravity * age * age / 2, p.z + p.vz * age);
+      contactPose.rotation.set(p.spinX * age, p.spinZ * age / 2, p.spinZ * age);
+      contactPose.scale.setScalar(p.size * Math.min(1, (p.life - age) * 7));
+      contactPose.updateMatrix();
+      mesh.setMatrixAt(mesh.count, contactPose.matrix);
+      mesh.setColorAt(mesh.count, contactColor.set(p.color));
+      mesh.count++;
+    }
+    for (const mesh of contactBatches) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    return prior || particles.length > 0;
+  }
+
   function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight}) {
     const entry = getStage(stageComp);
     const waveTime = ambientTime ?? time;
@@ -851,6 +914,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       worldHeight: options.worldHeight ?? stageHeight,
     });
     const {bodies3d} = options, drawX = options.drawX ?? 0, drawY = options.drawY ?? 0;
+    const contactDirty = syncContactParticles(entry, options.contactParticles ?? []);
     Object.assign(entry, {lastX: drawX, lastY: drawY, lastWidth: stageWidth, lastHeight: stageHeight, lastDesignH: options.designHeight ?? stageHeight, isFullBleed: Boolean(options.fullBleed)});
     const renderer = pixelWidth >= 2 && pixelHeight >= 2 ? ensureRenderer() : null;
     if (!renderer || renderer.getContext?.()?.isContextLost?.()) {
@@ -926,7 +990,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     const swayDirty = victorySway && Math.abs(waveTime - entry.lastRenderedTime) >= 0.032;
     const bodyDirty = hasMovingBody && entry.lastRenderedTime !== waveTime;
     const poseDirty = poseParts !== entry.lastPoseSig;
-    const didRender = resized || sharedStageId !== stageComp.id || entry.guideDirty || entry.textureDirty || entry.animDirty || entry.lastRenderedTime < 0 || entry.lastRenderedW !== rw || entry.lastRenderedH !== rh || flagDirty || swayDirty || bodyDirty || poseDirty;
+    const didRender = resized || sharedStageId !== stageComp.id || entry.guideDirty || entry.textureDirty || entry.animDirty || entry.lastRenderedTime < 0 || entry.lastRenderedW !== rw || entry.lastRenderedH !== rh || flagDirty || swayDirty || bodyDirty || poseDirty || contactDirty;
     if (didRender) {
       if (entry.wavingFlags.length > 0 && entry.lastFlagStep !== flagStep) {
         for (const flag of entry.wavingFlags) waveFlagGeometry(flag.geo, flag.rest, flagStep / 20);
@@ -977,6 +1041,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
 
   function dispose() {
     for (const entry of stages.values()) {
+      for (const mesh of entry.contactBatches ?? []) mesh.dispose();
       disposeTree(entry.scene);
       entry.sun.shadow.dispose();
     }

@@ -49,13 +49,14 @@ test('browser-pool reuses connected browser, recovers on disconnect, and closes 
  assert.equal(b4.isConnected(),false);
 });
 
-test('CREATIVE_QA_CHECKER_VERSION incorporates creative-qa.mjs, mraid-host.ts, and vendor-hosts.ts',async()=>{
- const [qa,mraid,vendor]=await Promise.all([
+test('CREATIVE_QA_CHECKER_VERSION incorporates the QA runner, demo playthroughs, and mock hosts',async()=>{
+ const [qa,playthrough,mraid,vendor]=await Promise.all([
   readFile('scripts/lean/native/creative-qa.mjs'),
+  readFile('scripts/lean/native/outcome-playthrough.mjs'),
   readFile('packages/test-harness/src/mraid-host.ts'),
   readFile('packages/test-harness/src/vendor-hosts.ts'),
  ]);
- const expected='tora-creative-qa-1:'+sha256(Buffer.concat([qa,mraid,vendor]));
+ const expected='tora-creative-qa-1:'+sha256(Buffer.concat([qa,playthrough,mraid,vendor]));
  assert.equal(CREATIVE_QA_CHECKER_VERSION,expected);
 });
 

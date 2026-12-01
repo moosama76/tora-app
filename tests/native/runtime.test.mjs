@@ -773,3 +773,26 @@ test('star-salvage seekReview motion actively steers to catch and settle every m
   assert.deepEqual(runtime.state().diagnostics,[]);
  }finally{runtime?.destroy();globalThis.requestAnimationFrame=origRaf;globalThis.cancelAnimationFrame=origCancel;globalThis.document=origDoc;globalThis.Image=origImage;globalThis.devicePixelRatio=origDpr;}
 });
+
+test('delayed scene changes begin on the winning action and are cleared by restart or leaving',()=>{
+ const button=(id,x)=>({kind:'createComponent',component:{id,contract:'native.button.v1',transform:[1,0,0,1,x,100],parameters:{width:80,height:80}}});
+ const route=(id,sceneId,delaySeconds)=>({kind:'putBinding',binding:{id:id+'.click',event:{kind:'click',componentId:id},actions:[{kind:'changeScene',sceneId,...(delaySeconds===undefined?{}:{delaySeconds})}]}});
+ const ops=[{kind:'createScene',scene:{id:'scene.win',label:'Win',role:'end-card'}},{kind:'createScene',scene:{id:'scene.timeout',label:'Timeout',role:'end-card'}},
+  button('serve',100),button('leave',240),route('serve','scene.win',1.15),route('leave','scene.timeout')];
+ const h=harness(ops);
+ const click=x=>{h.event('pointerdown',x,140);h.event('pointerup',x,140);};
+ try{
+  h.advance(2);
+  assert.equal(h.runtime.state().scene,'scene.play');
+  click(120);h.advance(.75);click(120);h.advance(.5);
+  assert.equal(h.runtime.state().scene,'scene.win');
+  h.runtime.restart();click(120);h.advance(.4);h.runtime.restart();h.advance(1.5);
+  assert.equal(h.runtime.state().scene,'scene.play');
+  click(120);h.advance(.4);click(270);h.advance(1.5);
+  assert.equal(h.runtime.state().scene,'scene.timeout');
+ }finally{h.close();}
+ for(const value of [-.01,10.01,'1.15']){
+  assert.throws(()=>applyOperations(emptyProject({id:'invalid-delay',name:'Invalid delay'}),
+   [...ops.slice(0,-2),route('serve','scene.win',value)]),/E_NATIVE_(ACTION|SCHEMA)/);
+ }
+});

@@ -14,9 +14,10 @@ Native projects are editable Creative Project `2.1.0` documents running on `tora
 
 - Native documents contain scenes, components, variables, gameplay behaviors, shared event sources, ordered event bindings, assets, and a store destination. Component transforms are local affine matrices; scene membership and world transforms are derived.
 - Preview and commit enforce exact revision identity. Deleting shared records can remove dependent records; inspect `preview.effects` before commit.
-- Creative QA checks static audio/text rules and exercises opening and primary input at `320×568`, `390×844`, `768×1024`, and `844×390`, with a 150 ms primary-response limit. End-card and timeout coverage requires an available state hook.
+- Creative QA checks static audio/text rules and exercises opening and primary input at `320×568`, `390×844`, `768×1024`, and `844×390`, with a 150 ms primary-response limit. It follows normal inputs to declared end cards, checks the Store CTA in a mock host, and exercises declared timeouts from a fresh load. A manually selected scene or state hook provides layout evidence only.
 - Standalone HTML is a draft. Unity Ads and AppLovin exports use host-injected MRAID and the pinned trusted runtime. Run `playable-cli artifact check` on each exact exported file; static success is not official network acceptance.
 - Configure a real HTTPS Google Play or App Store destination before campaign use. Only a deliberate trusted CTA release may open the store. Audio starts muted until permitted interaction.
+- Set optional `delaySeconds` (0–10 seconds) on `changeScene` to start a reveal delay from the event that executes it. The first delayed change in a scene stays scheduled through repeated input and is cleared by leaving the scene or restarting. Use a separate deadline timer for timeout.
 - Replay resets runtime state without rewriting authored data. Runtime instances never enter authoring history.
 
 ## Domain pack index

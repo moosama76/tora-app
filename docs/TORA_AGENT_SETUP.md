@@ -1,6 +1,6 @@
 # Tora Agent & MCP Setup
 
-Connect Tora once via local MCP, then describe the playable ad you want using your existing AI coding subscription (**Claude Code**, **Cursor**, **OpenAI Codex**, or **Gemini CLI**) at **$0 extra API cost**. The integration supplies Tora's production briefs, deterministic authoring tools, non-destructive asset optimization, 4-viewport Creative QA, and seven free ad-network exporters; it does not generate AI artwork or replace visual review.
+Connect Tora once via local MCP, then describe the playable ad you want using your existing AI coding client (**Perch**, **Claude Code**, **Cursor**, **OpenAI Codex**, or **Gemini CLI**) without buying a separate Tora API key. The integration supplies Tora's production briefs, deterministic authoring tools, non-destructive asset optimization, 4-viewport Creative QA, and seven free ad-network exporters.
 
 ## 1. Zero-Rust CLI Setup (or Local Source Setup)
 
@@ -9,7 +9,7 @@ Connect Tora once via local MCP, then describe the playable ad you want using yo
 From your game workspace (Node `>= 22` only):
 
 ```bash
-npx @tora-editor/tora init --client cursor   # or claude-code | codex | gemini | all | print
+npx @tora-editor/tora init --client cursor   # or perch | claude-code | codex | gemini | all | print
 npx @tora-editor/tora doctor                 # verify Node, prebuilt native binary, Chromium & workspace
 ```
 
@@ -29,6 +29,16 @@ npm run setup
 ## 2. Connect Tora to Your AI Coding Client
 
 Use `tora init --client <client>` above, or add the single `tora mcp` command manually:
+
+### Perch
+
+Run this once in the folder you want Perch to use for your playable.
+
+```bash
+npx @tora-editor/tora init --client perch
+```
+
+Setup verifies the Tora brief and capabilities and adds the tool connection to `.perch/mcp.json`. Reopen Perch in that folder and describe the playable you want. Choose your model in the Perch composer. Perch may ask you to approve local workspace writes, depending on its permission mode. Perch launches the installed package directly through Node. If you remove that installation or clear the npm execution cache, rerun setup in the same folder.
 
 ### Generic MCP (`mcpServers` — Cursor, Claude Desktop, Windsurf, Gemini CLI)
 
@@ -79,6 +89,7 @@ The connected client discovers exact argument schemas via MCP `tools/list`.
 | `tora_brief` | Load production instructions, playable brief, win/CTA guidance, and API docs. Pass `alreadyRead: [{ name, sha256 }]` from `digests` on re-reads to omit unchanged docs |
 | `tora_capabilities` | Discover supported 2D/3D visual, behavior, event, action, and concept contracts (`summary: true` index, `packs` + `format: "compact"` for compact unit-bearing schemas) |
 | `tora_create` | Create an empty editable native project |
+| `tora_starters` / `tora_compose_starter` | Discover starters and build an editable draft. Set `deliver: true` to save HTML, project bundle and QA evidence together. |
 | `tora_compose` | Compile a structured creative concept and prepared assets into an editable playable |
 | `tora_inspect` | Read project state, compact scene outline (`tree: true`, optional `sceneId`), records, dependencies, and revision identity |
 | `tora_edit` | Preview and atomically commit scoped operations against the expected revision (`scopeCreates: true` for reference-safe new records; `commitPreviewDigest` to commit cached previews without re-sending `operations`) |

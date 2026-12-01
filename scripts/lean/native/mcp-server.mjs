@@ -15,6 +15,7 @@ import {NativeReview} from './review.mjs';
 import {reviewRoutingFlags} from './review-resolver.mjs';
 import {ReviewIntake} from './review-intake.mjs';
 import {targets} from './network-targets.mjs';
+import {composeStarter,listStarters,starterInputProperties} from './starters.mjs';
 import {AssetCatalog} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
@@ -34,6 +35,8 @@ function define(name,description,properties={},required=[],readOnly=false){tools
 define('brief','Read current production instructions and core authoring documentation. Load domain guides with packs or legacy full references with full:true. Pass alreadyRead:[{name,sha256}] on re-reads to omit unchanged docs.',{packs:strings,full:boolean,alreadyRead:{type:'array',items:{type:'object',properties:{name:string,sha256:string},required:['name','sha256'],additionalProperties:false}}},[],true);
 define('capabilities','Discover supported contracts. Use packs for domains, names for exact descriptors, summary for the pack index, format:"compact" for concise schema with units, or omit all for the full registry.',{names:strings,packs:strings,summary:boolean,format:{type:'string',enum:['full','compact']}},[],true);
 define('compose','Compose an editable playable from a structured creative concept and prepared artwork. Read tora_brief and discover creative-concept capabilities first. Returns creative review status and requirement trace.',{id:string,name:string,concept:{type:'object'}},['id','concept']);
+define('starters','List tested editable playable starters and their visual asset roles. Use for simple requests that match a starter.',{},[],true);
+define('compose_starter','Create a new editable playable draft with a complete win, timeout and Store CTA. Pick a starter using tora_starters, use its bundled CC0 assets or verified source IDs, and set deliver:true to write the draft, editable bundle, and QA evidence together.',starterInputProperties,['id','starter']);
 define('create','Create an empty editable native project. Read tora_brief first.',{id:string,name:string,androidUrl:string},['id','name']);
 define('inspect','Inspect current state and revision identity. Use tree:true for a compact scene outline, narrow with ids/search, or full:true for the complete project.',{id:string,revisionId:string,ids:strings,fields:strings,search:string,full:boolean,tree:boolean,sceneId:string},['id'],true);
 define('edit','Preview and commit native operations against expected revision. Supply operations or commitPreviewDigest (not both). Scope lists intended changed IDs; scopeCreates:true auto-allows brand-new records whose pre-existing targets are in scope.',{id:string,expected,operations:{type:'array',items:{type:'object'}},scope:strings,previewOnly:boolean,previewDigest:string,commitPreviewDigest:string,scopeCreates:boolean},['id','expected','scope']);
@@ -150,7 +153,9 @@ export function createMcpServer({
     remotePacks:result.remotePacks,
    };
   }
+  if(name==='tora_starters')return listStarters();
   if(!['tora_inspect'].includes(name)&&!briefRead)throw Error('E_MCP_READ_BRIEF_FIRST');
+  if(name==='tora_compose_starter')return composeStarter(args,{service,catalog:assetCatalog,remoteFetcher:cc0Fetcher,workspaceRoot:ws});
   if(name==='tora_fetch_cc0_pack'){
    const receipt=await cc0Fetcher.fetchPackWithFallback({sourceUrl:args.sourceUrl,packId:args.packId,fileFilter:args.fileFilter});
    return {
@@ -202,7 +207,11 @@ export function createMcpServer({
    if(isBatch&&(args.output||args.target||args.format||!args.outputDir))throw Error('E_MCP_ARGUMENT');
    if(!isBatch&&(!args.output||args.outputDir))throw Error('E_MCP_ARGUMENT');
   }
-  return agent.run({...args,command:name.slice(5)});
+  const input={...args,command:name.slice(5)};
+  for(const key of ['output','outputDir']){
+   if(typeof input[key]==='string'&&input[key].length)input[key]=resolve(ws,input[key]);
+  }
+  return agent.run(input);
  }
 
  async function dispatch(request){

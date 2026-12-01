@@ -17,6 +17,7 @@ import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
 import {prepAssets} from './asset-prep.mjs';
 import {PACKAGE_ROOT} from '../runtime-paths.mjs';
+import {projectWinCueTrack,replaceProjectWinCue,winCuePreview} from './win-cues.mjs';
 
 const connectionErrors={
  E_REVIEW_KEY_FORMAT:400,E_REVIEW_KEY_SAVE:500,E_MODEL_AUTH:401,E_MODEL_FORBIDDEN:403,
@@ -78,9 +79,10 @@ export function nativeApi(service,connection=new ReviewConnection(service.store.
   });
  };
  return async(req,res,url,port)=>{
- const match=/^\/api\/projects\/([a-z][a-z0-9-]{1,47})(?:\/(transactions\/preview|transactions|history|accept|export|render|review|stage-cc0|assets(?:\/[a-z][a-z0-9_.-]{0,95})?))?$/.exec(url.pathname);
+ const match=/^\/api\/projects\/([a-z][a-z0-9-]{1,47})(?:\/(transactions\/preview|transactions|history|accept|export|render|review|win-cue|stage-cc0|assets(?:\/[a-z][a-z0-9_.-]{0,95})?))?$/.exec(url.pathname);
  const intake=/^\/api\/review-intakes(?:\/([a-f0-9-]{36})(?:\/(submit|assets|references|cancel|retry)(?:\/([a-z0-9_.-]+))?)?)?$/.exec(url.pathname);
  const previewMatch=/^\/api\/catalog\/preview\/([a-z0-9-]+)$/.exec(url.pathname);
+ const winCueMatch=/^\/api\/catalog\/win-cues\/([a-z0-9-]+)$/.exec(url.pathname);
  const connectionRoute=url.pathname==='/api/review/connection';
  const catalogRoute=url.pathname==='/api/catalog/packs';
  const assetsCatalogRoute=url.pathname==='/api/assets/catalog';
@@ -90,12 +92,18 @@ export function nativeApi(service,connection=new ReviewConnection(service.store.
  const demosRoute=url.pathname==='/api/demos';
  const demosOpenRoute=url.pathname==='/api/demos/open';
  const top=connectionRoute||catalogRoute||assetsCatalogRoute||assetsFetchRoute||assetsPrepRoute||fromChatRoute||demosRoute||demosOpenRoute||['/api/open','/api/creation/capabilities','/api/projects'].includes(url.pathname);
- if(!match&&!intake&&!previewMatch&&!top&&url.pathname!=='/review-runtime.js')return false;
+ if(!match&&!intake&&!previewMatch&&!winCueMatch&&!top&&url.pathname!=='/review-runtime.js')return false;
  const json=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  try{check(req.headers.host==='127.0.0.1:'+port,'E_NATIVE_ORIGIN');
  if(url.pathname==='/review-runtime.js'){
   check(req.method==='GET','E_NATIVE_METHOD');
   res.setHeader('Content-Type','text/javascript');res.end(await reviewRuntimeBundle());return true;
+ }
+ if(winCueMatch||(match?.[2]==='win-cue'&&req.method==='GET')){
+  check(req.method==='GET','E_NATIVE_METHOD');
+  const asset=winCueMatch?await winCuePreview(winCueMatch[1]):await projectWinCueTrack(service,match[1],url.searchParams.get('track'));
+  res.writeHead(200,{'Content-Type':asset.mime,'X-Content-Type-Options':'nosniff'});res.end(asset.bytes);
+  return true;
  }
  if(catalogRoute){
   check(req.method==='GET','E_NATIVE_METHOD');
@@ -214,6 +222,7 @@ export function nativeApi(service,connection=new ReviewConnection(service.store.
  else if(route==='transactions')json(201,await service.transact(id,body));
  else if(route==='assets')json(201,Array.isArray(body.assets)?await service.uploadBatch(id,body):await service.upload(id,body));
  else if(route==='stage-cc0')json(201,await stageVerifiedCc0Assets({service,projectId:id,expected:body.expected,items:body.items,catalog:assetCatalog,remoteFetcher:cc0Fetcher}));
+ else if(route==='win-cue')json(201,await replaceProjectWinCue(service,id,body));
  else if(route==='history')json(200,await service.navigate(id,body));
  else if(route==='accept')json(200,await service.accept(id,body));
  else if(route==='export')json(200,await service.export(id,body));

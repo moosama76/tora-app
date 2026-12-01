@@ -889,3 +889,13 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
 .tora-build-failure{display:grid;gap:10px}
 .tora-build-failure>p{margin:0;line-height:1.5;font-size:13px}
 @media(max-width:560px){.tora-completion-card h2{font-size:21px}.tora-build-progress-head{align-items:flex-start}.tora-completion-top{gap:8px}}
+.review-win-sound-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+.review-win-sound-controls select {
+  max-width: 100%;
+}

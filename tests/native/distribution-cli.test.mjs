@@ -173,6 +173,38 @@ test('tora init merges Cursor config non-destructively and supports --dry-run',a
  assert.equal(doctorCode,0);
 });
 
+test('tora init connects Perch from a workspace and preserves other servers and rules',async t=>{
+ const ws=await mkdtemp(resolve('/tmp/tora perch '));
+ t.after(()=>rm(ws,{recursive:true,force:true}));
+ const cfg=resolve(ws,'.perch/mcp.json');
+ const rule=resolve(ws,'.perch/rules/tora.md');
+ const existing={servers:{other:{type:'stdio',command:'echo',args:['ok']}},extra:true};
+ await mkdir(dirname(cfg),{recursive:true});
+ await writeFile(cfg,JSON.stringify(existing));
+
+ const args=[resolve(PACKAGE_ROOT,'bin/tora.mjs'),'init','--client','perch','--workspace',ws,'--skip-browsers','--no-download'];
+ const run=(...extra)=>spawnSync(process.execPath,[...args,...extra],{cwd:ws,encoding:'utf8'});
+ const dry=run('--dry-run');
+ assert.equal(dry.status,0,dry.stderr);
+ assert.match(dry.stdout,/"servers"/);
+ assert.deepEqual(JSON.parse(await readFile(cfg,'utf8')),existing);
+ await assert.rejects(readFile(rule,'utf8'),{code:'ENOENT'});
+
+ const initialized=run();
+ assert.equal(initialized.status,0,initialized.stderr);
+ assert.match(initialized.stdout,/Verified Tora brief and capabilities\. Reopen Perch/);
+ const merged=JSON.parse(await readFile(cfg,'utf8'));
+ assert.deepEqual(merged,{...existing,servers:{...existing.servers,tora:{type:'stdio',...buildMcpClientEntry({workspaceRoot:ws,localBin:true})}}});
+ assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
+ assert.match(await readFile(rule,'utf8'),/tora_brief/);
+
+ await writeFile(rule,'Custom authoring rules.\n');
+ const repeated=run();
+ assert.equal(repeated.status,0,repeated.stderr);
+ assert.equal(await readFile(rule,'utf8'),'Custom authoring rules.\n');
+ assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
+});
+
 test('packed @tora-editor/tora runs zero-Rust MCP (offline starter CC0 + QA + export) and editor review from read-only node_modules',async t=>{
  const sandbox=await mkdtemp(resolve('/tmp/tora-pack-smoke-'));
  const stagedOut=resolve(sandbox,'staged');

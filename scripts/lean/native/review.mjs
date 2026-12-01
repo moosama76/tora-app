@@ -12,6 +12,7 @@ import {ProjectIndexCache} from './project-index.mjs';
 import {canTransferOutcomeCue,compileDeterministicIntent,deterministicIntents,eligibleOutcomeCueChoices,interpretationOptions} from './review-intents.mjs';
 import {loadCatalog} from './catalog-cache.mjs';
 import {applyReviewReceiptEvent,createReviewReceipt} from './review-receipts.mjs';
+import {projectWinCueChoices} from './win-cues.mjs';
 
 const uuid = value => typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const identity = current => ({revisionId:current.revisionId,contentHash:current.contentHash});
@@ -97,6 +98,7 @@ export class NativeReview {
   const review=journal.review??empty();
   const project=current.project;
   const expected=identity(current),now=Date.now();
+  const winCue=await projectWinCueChoices(project);
   const outcomeCueChoices=this.deterministic&&canTransferOutcomeCue(this.indexes.get(project,expected.contentHash))?eligibleOutcomeCueChoices(project,await loadCatalog()):[];
   const activeModel=this.connectionInfo?.model??feedbackModel;
   const showPaidModel=Boolean(this.agent)&&(!this.connectionInfo||this.connectionInfo.provider==='orca');
@@ -104,6 +106,7 @@ export class NativeReview {
    expected, accepted:current.accepted, canUndo:journal.index>0,
    name:project.creativeBrief?.goal??id, storeUrl:project.base.storeUrl,
    ...reviewTargets(project), passesUsed:review.passesUsed,
+   ...(winCue?{winCue}:{}),
    requests:review.requests.map(request=>{
     const run=request.modelRun??{};
     const canResume=request.status==='resolving'&&isDeepStrictEqual(request.expected,expected)&&

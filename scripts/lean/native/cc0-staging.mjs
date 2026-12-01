@@ -1,4 +1,5 @@
 /** Shared verified CC0 asset staging and single-visual-style-family enforcement. */
+import {Buffer} from 'node:buffer';
 import {resolve} from 'node:path';
 import {check,identifier} from './document.mjs';
 import {registerSource} from './assets.mjs';
@@ -30,6 +31,16 @@ export function assertSingleVisualStyleFamily(existingAssets,incomingAssets){
  }
  check(families.size<=1,'E_ASSET_STYLE_FAMILY');
  return [...families][0]??null;
+}
+
+export function compactAssetProvenance(payload){
+ const full=JSON.stringify(payload);
+ if(Buffer.byteLength(full)<=2048)return full;
+ const {licenseEvidence,prepOperations,...essential}=payload;
+ void licenseEvidence;void prepOperations;
+ const compact=JSON.stringify(essential);
+ check(Buffer.byteLength(compact)<=2048,'E_NATIVE_ASSET');
+ return compact;
 }
 
 export async function resolveCc0SourceItem(sourceId,{catalog,remoteFetcher}){

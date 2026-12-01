@@ -46,7 +46,7 @@ const action={oneOf:[
  obj({kind:{const:'random'},variableId:id,min:num,max:num,integer:{type:'boolean'}},['integer']),
  obj({kind:{const:'modifyInstanceState'},target:{enum:['self','other','component']},componentId:id,field:{enum:['hp','value','tag']},op:{enum:['add','sub','set']},value:scalar,variableId:id},['componentId','value','variableId']),
  obj({kind:{const:'launchToward'},componentId:id,targetMode:{enum:['pointer','component','nearest-team','angle-variable']},targetComponentId:id,team:{enum:['neutral','player','enemy','hazard','pickup']},angleVariableId:id,speed:{type:'number',minimum:1,maximum:4000},speedVariableId:id,orientToVelocity:{type:'boolean'}},['targetComponentId','team','angleVariableId','speed','speedVariableId','orientToVelocity']),
- obj({kind:{const:'despawn'},target:{enum:['self','other','both']}},['target']),...['restart','store'].map(kind=>obj({kind:{const:kind}})),obj({kind:{const:'changeScene'},sceneId:id}),
+ obj({kind:{const:'despawn'},target:{enum:['self','other','both']}},['target']),...['restart','store'].map(kind=>obj({kind:{const:kind}})),obj({kind:{const:'changeScene'},sceneId:id,delaySeconds:{type:'number',minimum:0,maximum:limits.sceneChangeDelaySeconds}},['delaySeconds']),
  obj({kind:{const:'cameraShake'},intensity:num,seconds:num}),obj({kind:{const:'screenFlash'},color:descriptor({type:'color'}),opacity:num,seconds:num}),
  obj({kind:{const:'floatingText'},text:str,componentId:id,color:descriptor({type:'color'}),fontSize:num,risePx:num,seconds:num}),
  obj({kind:{const:'raycast3d'},stageId:id,mode:{enum:['crosshair','pointer']},maxDistance:{type:'number',minimum:1,maximum:500},targetTeam:{enum:['any','neutral','player','enemy','hazard','pickup']}},['mode','maxDistance','targetTeam']),

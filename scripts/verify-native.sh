@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mkdir -p reports
 node scripts/check-toolchain.mjs
 npm run schema:check
 npm run packer:check

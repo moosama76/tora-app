@@ -105,7 +105,7 @@ function audioRoutes(project){
   return {behaviorId:behavior.id,componentId:behavior.componentId,assetId:asset?.id,assetHash:asset?.hash,...behavior.parameters,bindings};
  });
 }
-async function stageAudio(service,id,imports){
+export async function stageAudio(service,id,imports,{optimize}={}){
  check(Array.isArray(imports)&&imports.length<=8,'E_REVIEW_IMPORT');
  if(!imports.length)return [];
  const catalog=await catalogAudio();
@@ -119,7 +119,7 @@ async function stageAudio(service,id,imports){
   const data=(await readFile(resolve(root,file.file))).toString('base64');
   const receipt=validateAssetPolicy({mime:file.mime,data,provenance},{role:'audio'});
   const rights=[source.author+', '+source.license+'. '+source.sourceUrl,receipt.attribution].filter(Boolean).join('\n');
-  const asset=await registerSource(resolve(service.store.root,id),{id:item.assetId,mime:file.mime,data,rights}),record={...asset};delete record.optimization;
+  const asset=await registerSource(resolve(service.store.root,id),{id:item.assetId,mime:file.mime,data,rights,...(optimize?{optimize}:{})}),record={...asset};delete record.optimization;
   operations.push({kind:'registerAsset',asset:{...record,provenance:JSON.stringify(receipt)}});
  }
  return operations;

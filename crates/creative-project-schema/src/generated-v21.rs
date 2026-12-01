@@ -1,3 +1,3 @@
 // Generated native schema identity
 pub const NATIVE_SCHEMA_SHA256: &str =
-    "827d56f90c519c0a14bfd1e64762ca2008f74f2def83d4f95d5fef0910a9482e";
+    "db6379effff78f37e8272e76f65f45d2c7af5a6d05b097c88b6a72223888d82b";

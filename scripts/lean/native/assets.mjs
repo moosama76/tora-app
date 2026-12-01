@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
-import {readFile,writeFile,mkdir,mkdtemp,rm,lstat} from 'node:fs/promises';
+import {readFile,writeFile,link,mkdir,mkdtemp,rm,lstat,unlink} from 'node:fs/promises';
 import {resolve,dirname,relative,isAbsolute,extname} from 'node:path';
 import {Buffer} from 'node:buffer';
 import process from 'node:process';
@@ -24,7 +25,16 @@ export async function readUploadFile(root,path,maxBytes=8_000_000){
  await noLinks(candidate);const info=await lstat(candidate);check(info.isFile()&&info.size>0&&info.size<=maxBytes,'E_NATIVE_ASSET_SIZE');return readFile(candidate);
 }
 export async function readOriginal(root,digest){check(/^sha256:[a-f0-9]{64}$/.test(digest),'E_NATIVE_ASSET_PATH');return safeFile(resolve(root,'sources/assets/originals',digest.slice(7)));}
-async function writeContent(path,bytes){try{await writeFile(path,bytes,{flag:'wx'});}catch(e){if(e.code!=='EEXIST')throw e;check(hash(await safeFile(path))===hash(bytes),'E_NATIVE_ASSET_HASH');}}
+async function writeContent(path,bytes,verifyExisting=existing=>check(hash(existing)===hash(bytes),'E_NATIVE_ASSET_HASH')){
+ const temp=path+'.'+randomUUID()+'.tmp';
+ try{
+  await writeFile(temp,bytes,{flag:'wx'});
+  try{await link(temp,path);}catch(error){
+   if(error.code!=='EEXIST')throw error;
+   verifyExisting(await safeFile(path));
+  }
+ }finally{await unlink(temp).catch(error=>{if(error.code!=='ENOENT')throw error;});}
+}
 async function inspectImage(stage,file,mime){let decoded;try{const tool=requireNativeTool('inspect');decoded=JSON.parse((await run(tool.command,[...tool.prefixArgs,stage,file],{timeout:10000,maxBuffer:16384})).stdout)[0];}catch{throw Error('E_NATIVE_ASSET_DECODE');}check(decoded?.source_mime===mime,'E_NATIVE_ASSET_MIME');return decoded;}
 const PNG_SIG=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
 const isPngBytes=b=>b.length>=24&&PNG_SIG.every((v,i)=>b[i]===v);
@@ -154,7 +164,10 @@ export async function registerSourceBytes(root,input,raw,options={}){
   }
   await writeContent(resolve(folder,file),bytes);
   const metadata={mime,bytes:bytes.length,...(optimization?{optimization}:{})},path=resolve(folder,file+'.json');
-  try{await writeFile(path,JSON.stringify(metadata),{flag:'wx'});}catch(e){if(e.code!=='EEXIST')throw e;const existing=JSON.parse((await safeFile(path)).toString());check(existing.mime===metadata.mime&&existing.bytes===metadata.bytes,'E_NATIVE_ASSET_METADATA');}
+  await writeContent(path,JSON.stringify(metadata),bytes=>{
+   const existing=JSON.parse(bytes.toString());
+   check(existing.mime===metadata.mime&&existing.bytes===metadata.bytes,'E_NATIVE_ASSET_METADATA');
+  });
   return {id:input.id,hash:digest,mime,bytes:bytes.length,rights:input.rights,provenance:provenanceText,...(optimization?{optimization}:{})};
  }finally{await rm(stage,{recursive:true,force:true});}
 }

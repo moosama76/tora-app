@@ -49,6 +49,7 @@ Run **one** setup command for the AI client you use:
 
 | AI Client | Command | What it configures |
 |---|---|---|
+| **Perch** | `npx @tora-editor/tora init --client perch` | `.perch/mcp.json` |
 | **Cursor** | `npx @tora-editor/tora init --client cursor` | `.cursor/mcp.json` |
 | **Claude Code** | `npx @tora-editor/tora init --client claude-code` | `claude mcp add` (or `.mcp.json`) |
 | **OpenAI Codex** | `npx @tora-editor/tora init --client codex` | `codex mcp add` |
@@ -57,6 +58,8 @@ Run **one** setup command for the AI client you use:
 > Add `--dry-run` to preview config changes without writing files, or `--client print` to print the MCP JSON block manually.
 
 `tora init` automatically downloads/verifies the native binary, installs Playwright Chromium if missing, and merges `tora` into your MCP config without overwriting other servers (saving a `.bak` backup).
+
+For Perch, setup also checks that the local Tora tools return their brief and capabilities. Once that check passes, reopen Perch in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
 
 Verify your setup, then **restart your AI coding client**:
 

@@ -7,7 +7,7 @@ import {safeFile} from './assets.mjs';
 import {validateGlbHeader,validateMp3,validateToraMesh} from './media-validate.mjs';
 
 const workspaceRoot=fileURLToPath(new URL('../../../',import.meta.url));
-const planPacks=['kenney-harvest','kenney-space-salvage','kenney-sports','kenney-racing','tora-golf','tora-traffic'];
+const planPacks=['kenney-harvest','kenney-space-salvage','kenney-sports','kenney-racing','kenney-food-starter','tora-golf','tora-traffic'];
 const mediaMimes=new Set(['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary']);
 const assetSources=new Set(['studio-assets','hybrid-free','free-licensed']);
 const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');

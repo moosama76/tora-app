@@ -2912,7 +2912,8 @@
                   "origin": {
                     "enum": [
                       "center",
-                      "anchor"
+                      "anchor",
+                      "contact-3d"
                     ]
                   },
                   "direction": {
@@ -6593,6 +6594,11 @@
                     "sceneId": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "delaySeconds": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10
                     }
                   },
                   "required": [

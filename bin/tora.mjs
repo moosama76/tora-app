@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unified Tora CLI: init, mcp, editor, doctor, check. */
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
 import {copyFileSync,existsSync,realpathSync} from 'node:fs';
 import {access,constants as fsConstants,mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -14,7 +14,7 @@ import {assertStorePath} from '../scripts/lean/native/store-path.mjs';
 const HELP=`Usage: tora <command> [options]
 
 Commands:
-  tora init [--client claude-code|cursor|codex|gemini|all|print] [--global]
+  tora init [--client claude-code|cursor|codex|gemini|perch|all|print] [--global]
             [--workspace <dir>] [--install-browsers|--skip-browsers] [--no-download] [--dry-run]
   tora mcp [--workspace <dir>] [--store <dir>]
   tora editor [--port 8001] [--workspace <dir>] [--store <dir>]
@@ -80,7 +80,7 @@ export function buildMcpClientEntry({workspaceRoot,localBin=IS_SOURCE_CHECKOUT}=
  };
 }
 
-export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false}={}){
+export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false,serverKey='mcpServers'}={}){
  let existing={};
  const existed=existsSync(filePath);
  if(existed){
@@ -90,10 +90,14 @@ export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false
    throw Error(`Config file is not a JSON object: ${filePath}`);
   }
  }
+ const servers=existing[serverKey];
+ if(serverKey==='servers'&&servers!==undefined&&(!servers||typeof servers!=='object'||Array.isArray(servers))){
+  throw Error(`Config field "${serverKey}" is not a JSON object: ${filePath}`);
+ }
  const next={
   ...existing,
-  mcpServers:{
-   ...(existing.mcpServers&&typeof existing.mcpServers==='object'&&!Array.isArray(existing.mcpServers)?existing.mcpServers:{}),
+  [serverKey]:{
+   ...(servers&&typeof servers==='object'&&!Array.isArray(servers)?servers:{}),
    [serverName]:entry,
   },
  };
@@ -111,6 +115,53 @@ export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false
   }
  }
  return {path:filePath,existed,dryRun,config:next};
+}
+
+async function verifyPerchMcp(entry,workspace){
+ const request=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
+ const messages=[
+  request(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'tora-init',version:'1'}}),
+  {jsonrpc:'2.0',method:'notifications/initialized'},
+  request(2,'tools/call',{name:'tora_brief'}),
+  request(3,'tools/call',{name:'tora_capabilities',arguments:{summary:true}}),
+ ];
+ const output=await new Promise((resolveOutput,reject)=>{
+  const child=execFile(entry.command,entry.args,{
+   cwd:workspace,encoding:'utf8',timeout:20_000,maxBuffer:12*1024*1024,windowsHide:true,
+  },(error,stdout)=>{
+   if(error)reject(Error(`Could not start the Tora server for Perch (${error.code??'startup failed'}). Run \`npx @tora-editor/tora doctor\` in this folder.`));
+   else resolveOutput(stdout);
+  });
+  child.stdin.on('error',()=>{});
+  child.stdin.end(messages.map(message=>JSON.stringify(message)).join('\n')+'\n');
+ });
+ try{
+  const responses=new Map(output.trim().split('\n').map(line=>{
+   const response=JSON.parse(line);
+   return [response.id,response.result];
+  }));
+  const brief=responses.get(2),capabilities=responses.get(3);
+  if(responses.get(1)?.serverInfo?.name==='tora'&&!brief?.isError&&!capabilities?.isError){
+   const documents=JSON.parse(brief.content[0].text).documents;
+   const packs=JSON.parse(capabilities.content[0].text).packs;
+   if(documents.some(doc=>doc.name==='authoring')&&packs.some(pack=>pack.id==='core'))return;
+  }
+ }catch{
+  // Report only the failing handshake. Brief contents may be private.
+ }
+ throw Error('The Tora server did not return its brief and capabilities. Check the installation and any TORA_PLAYABLE_BRIEF setting, then rerun init.');
+}
+
+async function writePerchProjectRule(configPath){
+ const rulesDir=resolve(dirname(configPath),'rules');
+ await mkdir(rulesDir,{recursive:true});
+ const path=resolve(rulesDir,'tora.md');
+ const content=`# Authoring with Tora
+
+When asked to create a playable with Tora, call \`tora_brief\` and \`tora_starters\` first. For a cooking brief, call \`tora_compose_starter\` with \`starter: "stack-and-serve"\` and \`deliver: true\`. This gives you the browser ad, editable source, and a QA report and recording in one call. For custom mechanics or edits, discover the matching contracts with \`tora_capabilities\` and use the supported Tora tools. Inspect the packaged playthrough with an available preview tool. If this model or client cannot view stills or footage, give the creator the resulting file paths and report the QA and the missing creative review. After QA passes, share the draft and editable project before optional refinements. If the Tora tools are missing, ask the user to run \`npx @tora-editor/tora init --client perch\` in this folder and reopen Perch here. The installed tools provide the authoring contracts and assets, so a source checkout is unnecessary.
+`;
+ try{await writeFile(path,content,{encoding:'utf8',flag:'wx'});}
+ catch(error){if(error.code!=='EEXIST')throw error;}
 }
 
 async function runDoctor(flags){
@@ -142,6 +193,8 @@ async function runDoctor(flags){
   cursorGlobal:existsSync(resolve(homedir(),'.cursor/mcp.json')),
   geminiGlobal:existsSync(resolve(homedir(),'.gemini/settings.json')),
   claudeProject:existsSync(resolve(ws,'.mcp.json')),
+  perchProject:existsSync(resolve(ws,'.perch/mcp.json')),
+  perchGlobal:existsSync(resolve(homedir(),'.perch/mcp.json')),
  };
  const ok=nodeOk&&Boolean(nativeInfo)&&!nativeError&&storeSafe&&journalSafe;
  const report={
@@ -176,8 +229,8 @@ async function runInit(flags){
  const ws=resolveWorkspaceRoot(flags.workspace);
  const dryRun=Boolean(flags['dry-run']);
  const client=String(flags.client??'print').toLowerCase();
- const validClients=new Set(['claude-code','cursor','codex','gemini','all','print']);
- if(!validClients.has(client))throw Error(`Unsupported --client "${client}". Choose claude-code, cursor, codex, gemini, all, or print.`);
+ const validClients=new Set(['claude-code','cursor','codex','gemini','perch','all','print']);
+ if(!validClients.has(client))throw Error(`Unsupported --client "${client}". Choose claude-code, cursor, codex, gemini, perch, all, or print.`);
 
  const nodeMajor=Number(process.versions.node.split('.')[0]);
  if(!Number.isInteger(nodeMajor)||nodeMajor<22)throw Error(`Node >= 22 is required (found ${process.versions.node})`);
@@ -210,7 +263,10 @@ async function runInit(flags){
  }
 
  const entry=buildMcpClientEntry({workspaceRoot:ws,localBin:Boolean(flags['local-bin']||IS_SOURCE_CHECKOUT)});
- const targets=client==='all'?['cursor','gemini','claude-code','codex']:client==='print'?[]:[client];
+ const targets=client==='all'?['cursor','gemini','claude-code','codex','perch']:client==='print'?[]:[client];
+ // Perch starts the verified installation directly, including on systems where npx is a shell shim.
+ const perchEntry={type:'stdio',...buildMcpClientEntry({workspaceRoot:ws,localBin:true})};
+ if(targets.includes('perch')&&!dryRun)await verifyPerchMcp(perchEntry,ws);
  const results=[];
 
  for(const target of targets){
@@ -218,6 +274,11 @@ async function runInit(flags){
    const cfgPath=flags.global?resolve(homedir(),'.cursor/mcp.json'):resolve(ws,'.cursor/mcp.json');
    const merged=await mergeJsonMcpConfig(cfgPath,'tora',entry,{dryRun});
    results.push({client:'cursor',action:dryRun?'dry-run':'written',path:merged.path});
+  }else if(target==='perch'){
+   const cfgPath=resolve(flags.global?homedir():ws,'.perch/mcp.json');
+   const merged=await mergeJsonMcpConfig(cfgPath,'tora',perchEntry,{dryRun,serverKey:'servers'});
+   if(!dryRun&&!flags.global)await writePerchProjectRule(cfgPath);
+   results.push({client:'perch',action:dryRun?'dry-run':'written',path:merged.path});
   }else if(target==='gemini'){
    const cfgPath=resolve(homedir(),'.gemini/settings.json');
    const merged=await mergeJsonMcpConfig(cfgPath,'tora',entry,{dryRun});
@@ -240,13 +301,20 @@ async function runInit(flags){
   }
  }
 
- if(client==='print'||dryRun){
+ if(client==='print'||(dryRun&&client!=='perch')){
   globalThis.console.log('\nMCP server entry:');
   globalThis.console.log(JSON.stringify({mcpServers:{tora:entry}},null,2));
+ }
+ if(dryRun&&targets.includes('perch')){
+  globalThis.console.log('\nPerch server entry:');
+  globalThis.console.log(JSON.stringify({servers:{tora:perchEntry}},null,2));
  }
  for(const r of results){
   if(r.command)globalThis.console.log(`[${r.client}] Run: ${r.command}`);
   else globalThis.console.log(`[${r.client}] ${r.action}${r.path?`: ${r.path}`:''}`);
+ }
+ if(!dryRun&&targets.includes('perch')){
+  globalThis.console.log('Verified Tora brief and capabilities. Reopen Perch in this folder, then describe the playable you want.');
  }
  return 0;
 }
