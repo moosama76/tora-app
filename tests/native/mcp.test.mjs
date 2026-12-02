@@ -408,7 +408,7 @@ test('flagged editor sound draft resolves through MCP without a provider',async 
 
 test('MCP scopes brief and capability discovery by domain without breaking full compatibility',async t=>{
  const c=await client(t),compact=c.value(await c.call('tora_brief'));
- assert.ok(Buffer.byteLength(JSON.stringify(compact))<=31514);
+ assert.ok(Buffer.byteLength(JSON.stringify(compact))<=32768);
  assert.ok(compact.documents.some(document=>document.name==='authoring'&&document.path.endsWith('CORE_AUTHORING.md')));
  assert.ok(!compact.documents.some(document=>document.name==='agentTools'));
  const scoped=c.value(await c.call('tora_brief',{packs:['core','match-board','3d']}));

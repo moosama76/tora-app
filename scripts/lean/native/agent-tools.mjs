@@ -102,6 +102,14 @@ export function buildInspectTree(projectId,current,sceneId){
   scenes,bindings,
  },16384);
 }
+function compactMatrixSummary(summary){
+ if((summary.entries?.length??0)<=40&&Buffer.byteLength(JSON.stringify(summary))<=200000)return summary;
+ const {exports,entries,...pinned}=summary;void exports;void entries;
+ return {...pinned,summaryPath:resolve(summary.outputDir,'matrix-summary.json'),exportCount:summary.exports.length,failureCount:summary.failures.length,failures:summary.failures.slice(0,20).map(({blockers,...failure})=>({...failure,blockerCount:blockers?.length??0})),truncated:true};
+}
+async function withInspectBudget(service,input,current,result){
+ if(!input.includeBudget)return result;const budget=await service.estimateBudget(current.project.projectId,{target:input.target??'standalone-browser-draft',variantId:input.variantId,revisionId:current.revisionId});return {...result,budget};
+}
 export class NativeAgentTools{
  constructor(service=new NativeService(new ProjectStore(resolve('.tora/native-projects')),undefined)){this.service=service;this.previewCache=new Map();if(!service.history)service.history=new EditorState(service.store);}
  async run(input){check(input&&typeof input==='object'&&!Array.isArray(input),'E_AGENT_ARGUMENT');const {command,id}=input;
@@ -114,7 +122,7 @@ export class NativeAgentTools{
    const rawNames=input.names??[],wantsConcept=rawNames.includes('creative-concept'),otherNames=rawNames.filter(n=>n!=='creative-concept');
    const result=input.packs||otherNames.length?compactCapabilities({packs:input.packs,names:otherNames.length?otherNames:undefined}):{format:'tora-creation-capabilities-compact-1'};
    if(wantsConcept)result['creative-concept']=CREATIVE_CONCEPT_SCHEMA;
-   return bounded(result,input.packs?65536:24576);
+   return bounded(result,input.packs||input.names?.includes('creative-concept')?65536:24576);
   }
   const cap=capabilities();
   const result=input.packs?capabilitiesForPacks(input.packs):{};
@@ -128,7 +136,7 @@ export class NativeAgentTools{
    else if(name==='limits')result.limits=cap.limits;
    else throw Error('E_AGENT_UNKNOWN_CONTRACT');
   }
-  return bounded(result,input.packs?65536:24576);
+  return bounded(result,input.packs||input.names?.includes('creative-concept')?65536:24576);
  }
  if(command==='compose'){
   const composition=composeNativeConcept(input.concept);
@@ -148,19 +156,19 @@ export class NativeAgentTools{
  }
  if(command==='create'){const r=await this.service.create({id,name:input.name,...(input.androidUrl?{androidUrl:input.androidUrl}:{})});return bounded({status:'CREATED',projectId:id,expected:identity(r)},4096);}
  if(command==='import'){check(typeof input.file==='string','E_AGENT_ARGUMENT');return bounded(await importProjectPath(this.service,input.file,{copy:input.copy===true}),4096);}
- if(command==='export'&&input.format==='project'){check(typeof input.output==='string'&&input.output.length>0,'E_AGENT_OUTPUT');const text=await exportProjectFile(this.service,id),output=resolve(input.output);await mkdir(dirname(output),{recursive:true});await writeFile(output,text);return {status:'EXPORTED',projectId:id,output,format:'tora-project-bundle',version:1};}
+ if(command==='export'&&input.format==='project'){check(typeof input.output==='string'&&input.output.length>0,'E_AGENT_OUTPUT');const text=await exportProjectFile(this.service,id),output=resolve(input.output);await mkdir(dirname(output),{recursive:true});await writeFile(output,text);return {status:'EXPORTED',projectId:id,output,format:'tora-project-bundle',version:JSON.parse(text).version};}
  const current=await this.service.read(id,input.revisionId);
  if(command==='inspect'){
-  if(input.full)return {projectId:id,expected:identity(current),accepted:current.accepted,project:current.project};
-  if(input.tree)return buildInspectTree(id,current,input.sceneId);
+  if(input.full)return withInspectBudget(this.service,input,current,{projectId:id,expected:identity(current),accepted:current.accepted,project:current.project});
+  if(input.tree)return withInspectBudget(this.service,input,current,buildInspectTree(id,current,input.sceneId));
   const all=records(current.project);
   if(input.ids){check(Array.isArray(input.ids)&&input.ids.length>0&&input.ids.length<=64&&new Set(input.ids).size===input.ids.length,'E_AGENT_SCOPE');check(input.ids.every(id=>all.some(x=>x.record.id===id)),'E_AGENT_UNKNOWN_RECORD');if(input.fields)check(Array.isArray(input.fields)&&input.fields.every(k=>typeof k==='string'),'E_AGENT_FIELDS');const selected=new Set(input.ids),needed=new Set(input.ids);for(const id of input.ids){let component=current.project.components.find(c=>c.id===id);while(component){needed.add(component.sceneId);if(component.parentId)needed.add(component.parentId);component=current.project.components.find(c=>c.id===component.parentId);}}
    for(const {record}of all)if(selected.has(record.id))for(const ref of references(record))needed.add(ref);
    const related=all.filter(({record})=>needed.has(record.id)||references(record).some(ref=>selected.has(ref)));
-   return bounded({projectId:id,expected:identity(current),records:related.map(({collection,record})=>({collection,...pick(record,selected.has(record.id)?input.fields:undefined)})),contracts:descriptors(current.project,input.ids,input.fields)},24576);
+   return bounded(await withInspectBudget(this.service,input,current,{projectId:id,expected:identity(current),records:related.map(({collection,record})=>({collection,...pick(record,selected.has(record.id)?input.fields:undefined)})),contracts:descriptors(current.project,input.ids,input.fields)}),24576);
   }
-  if(input.search!==undefined){check(typeof input.search==='string'&&input.search.length<=128,'E_AGENT_ARGUMENT');const query=input.search.toLowerCase();return bounded({projectId:id,expected:identity(current),matches:all.filter(({record})=>(record.id+' '+(record.label??'')).toLowerCase().includes(query)).map(({collection,record})=>({collection,id:record.id,label:record.label}))},8192);}
-  return bounded({projectId:id,expected:identity(current),goal:current.project.creativeBrief.goal,scenes:current.project.scenes,counts:Object.fromEntries(collections.map(k=>[k,current.project[k].length])),targets:capabilities().targets},8192);
+  if(input.search!==undefined){check(typeof input.search==='string'&&input.search.length<=128,'E_AGENT_ARGUMENT');const query=input.search.toLowerCase();return bounded(await withInspectBudget(this.service,input,current,{projectId:id,expected:identity(current),matches:all.filter(({record})=>(record.id+' '+(record.label??'')).toLowerCase().includes(query)).map(({collection,record})=>({collection,id:record.id,label:record.label}))}),8192);}
+  return bounded(await withInspectBudget(this.service,input,current,{projectId:id,expected:identity(current),goal:current.project.creativeBrief.goal,scenes:current.project.scenes,counts:Object.fromEntries(collections.map(k=>[k,current.project[k].length])),targets:capabilities().targets}),8192);
  }
  if(command==='edit'){
   check(input.expected&&Array.isArray(input.scope)&&input.scope.every(s=>typeof s==='string'),'E_AGENT_ARGUMENT');
@@ -213,14 +221,15 @@ export class NativeAgentTools{
  }
  if(command==='history'){check(input.expected,'E_AGENT_EXPECTED');const r=await this.service.navigate(id,{expected:input.expected,action:input.action});return {status:'SAVED',expected:identity(r)};}
  if(command==='export'||command==='render'||command==='qa'){
-  if(command==='qa'){const output=input.output!==undefined?resolve(input.output):undefined;return bounded(await this.service.runQa(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(output?{outputDir:output}:{}),...(input.motionFilmstrip!==undefined?{motionFilmstrip:input.motionFilmstrip}:{}),...(input.recordVideo!==undefined?{recordVideo:input.recordVideo}:{}),...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})}),65536);}
+  if(command==='qa'){const output=input.output!==undefined?resolve(input.output):undefined;return bounded(await this.service.runQa(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(output?{outputDir:output}:{}),...(input.motionFilmstrip!==undefined?{motionFilmstrip:input.motionFilmstrip}:{}),...(input.recordVideo!==undefined?{recordVideo:input.recordVideo}:{}),...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{}),...(input.variantId?{variantId:input.variantId}:{}),...(input.confirmReviewed?{confirmReviewed:input.confirmReviewed}:{})}),65536);}
   if(command==='export'&&input.targets!==undefined){
    check(input.format===undefined&&input.output===undefined&&input.target===undefined,'E_AGENT_ARGUMENT');
    check(typeof input.outputDir==='string'&&input.outputDir.length>0,'E_AGENT_OUTPUT');
-   return bounded(await this.service.exportBatch(id,{revisionId:current.revisionId,targets:input.targets,outputDir:input.outputDir,...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})}),16384);
+   if(input.variants!==undefined)return bounded(compactMatrixSummary(await this.service.exportVariantMatrix(id,{revisionId:current.revisionId,targets:input.targets,variants:input.variants,outputDir:input.outputDir,...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{}),...(input.confirmReviewed?{confirmReviewed:input.confirmReviewed}:{})})),262144);
+   return bounded(await this.service.exportBatch(id,{revisionId:current.revisionId,targets:input.targets,outputDir:input.outputDir,...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{}),...(input.variantId?{variantId:input.variantId}:{}),...(input.confirmReviewed?{confirmReviewed:input.confirmReviewed}:{})}),16384);
   }
   check(typeof input.output==='string'&&input.output.length>0,'E_AGENT_OUTPUT');const output=resolve(input.output);let html,archiveBytes,artifactHash,sceneId,manifest;
-  if(command==='render'){sceneId=input.sceneId??current.project.base.startScene;check(current.project.scenes.some(scene=>scene.id===sceneId),'E_AGENT_UNKNOWN_SCENE');const render=await this.service.render(id,current.revisionId);html=playableHTML({...current.project,assets:render.assets},projectUses3d(current.project)?await runtime3dBundle():await runtimeBundle(),{edit:true,sceneId});const {hash}=await import('./compiler.mjs');artifactHash=hash(html);}else{const artifact=await this.service.export(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{})});html=artifact.html;archiveBytes=artifact.archiveBytes;artifactHash=artifact.manifest.artifactHash;manifest=artifact.manifest;if(artifact.archiveBytes){check(output.toLowerCase().endsWith('.zip'),'E_AGENT_OUTPUT');if((input.target??'') === 'mintegral-appgrowth-zip')check(basename(output)===`${id}.zip`,'E_AGENT_OUTPUT');}}
+  if(command==='render'){sceneId=input.sceneId??current.project.base.startScene;check(current.project.scenes.some(scene=>scene.id===sceneId),'E_AGENT_UNKNOWN_SCENE');const render=await this.service.render(id,current.revisionId);html=playableHTML({...current.project,assets:render.assets},projectUses3d(current.project)?await runtime3dBundle():await runtimeBundle(),{edit:true,sceneId});const {hash}=await import('./compiler.mjs');artifactHash=hash(html);}else{const artifact=await this.service.export(id,{revisionId:current.revisionId,target:input.target??'standalone-browser-draft',...(input.fitTargetBudget!==undefined?{fitTargetBudget:Boolean(input.fitTargetBudget)}:{}),...(input.variantId?{variantId:input.variantId}:{}),...(input.confirmReviewed?{confirmReviewed:input.confirmReviewed}:{})});html=artifact.html;archiveBytes=artifact.archiveBytes;artifactHash=artifact.manifest.artifactHash;manifest=artifact.manifest;if(artifact.archiveBytes){check(output.toLowerCase().endsWith('.zip'),'E_AGENT_OUTPUT');if((input.target??'') === 'mintegral-appgrowth-zip')check(basename(output)===`${id}.zip`,'E_AGENT_OUTPUT');}else if(input.target&&input.target!=='standalone-browser-draft')check(basename(output)==='index.html','E_AGENT_OUTPUT');}
   await mkdir(dirname(output),{recursive:true});await writeFile(output,archiveBytes??html);return bounded({status:command==='render'?'RENDER_READY':'EXPORTED',projectId:id,expected:identity(current),output,artifactHash,target:command==='render'?'editor-preview':input.target??'standalone-browser-draft',...(manifest?{bytes:manifest.bytes,packaging:manifest.packaging,...(manifest.budgetOptimization?{fitTargetBudget:true}:{})}:{}),...(sceneId?{sceneId,edit:true}:{})},4096);
  }
  throw Error('E_AGENT_COMMAND');

@@ -9,6 +9,7 @@ import {ASSET_PROVENANCE_SCHEMA,validateAssetPolicy} from "./asset-policy.mjs";
 import {harvestRecipe,harvestRecipeId,harvestRecipeVariants} from "./harvest-recipe.mjs";
 import {salvageRecipeId,salvageRecipeVariants} from "./salvage-recipe.mjs";
 import {starSalvageModule} from "./modules/star-salvage.mjs";
+import {sortPuzzleModule} from "./modules/sort-puzzle.mjs";
 import {isAudioMime} from "./media-validate.mjs";
 const requireModule = createRequire(new URL("../../../packages/creative-project/package.json", import.meta.url));
 const { Ajv2020 } = requireModule("ajv/dist/2020.js");
@@ -63,8 +64,15 @@ const salvage = object({
   rewardRecipe:object({id:{const:salvageRecipeId},variant:{enum:salvageRecipeVariants}}),
   firstHintSeconds:{type:"number",minimum:0.5,maximum:6}
 },["assets","sprites","bay","audio","seed"]);
+const sort = object({
+  assets:{type:"array",minItems:10,maxItems:48,items:licensedAsset},
+  crops:object({carrot:id,corn:id,tomato:id}),
+  crate:id,
+  audio:object({ambient:id,tap:id,match:id,reject:id,complete:id,loss:id}),
+  firstHintSeconds:{type:"number",minimum:0.5,maximum:6}
+},["assets","crops","crate","audio"]);
 const strategicSources = ["product.gameplayTruth", "product.differentiator", "audience.motivation", "experience.fantasy", "experience.interactionRationale", "hypothesis.statement", "hypothesis.risk", "experience.storeContinuity"];
-const requirements = { type: "array", minItems: 8, maxItems: 8, items: object({ source: { enum: strategicSources }, claim: text(400), effect: { enum: ["match-rule", "catch-rule", "world-transformation", "repair-choice", "recovery", "continuity"] } }) };
+const requirements = { type: "array", minItems: 8, maxItems: 8, items: object({ source: { enum: strategicSources }, claim: text(400), effect: { enum: ["match-rule", "catch-rule", "sort-rule", "world-transformation", "repair-choice", "recovery", "continuity"] } }) };
 const CREATIVE_CONCEPT_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   title: "Tora creative concept 1",
@@ -75,7 +83,7 @@ const CREATIVE_CONCEPT_SCHEMA = {
     audience: object({ segment: text(200), motivation: text(300) }),
     experience: object({
       fantasy: text(240),
-      mechanic: { enum: ["tap-collect", "drag-catch", "match-restore", "harvest-restore", "star-salvage"] },
+      mechanic: { enum: ["tap-collect", "drag-catch", "match-restore", "harvest-restore", "star-salvage", "sort-puzzle"] },
       interactionRationale: text(400),
       instruction: text(120),
       goal: { type: "integer", minimum: 1, maximum: 12 },
@@ -88,6 +96,7 @@ const CREATIVE_CONCEPT_SCHEMA = {
     restoration,
     harvest,
     salvage,
+    sort,
     requirements
   }, ["format", "id", "product", "audience", "experience", "hypothesis", "presentation"])
 };
@@ -130,17 +139,19 @@ function validateCreativeConcept(input) {
   check(valid(value), "E_CONCEPT_SCHEMA");
   if(value.experience.mechanic === "harvest-restore")check(value.format === "tora-creative-concept-2" && value.harvest,"E_CONCEPT_HARVEST_REQUIRED");
   if(value.experience.mechanic === "star-salvage")check(value.format === "tora-creative-concept-2" && value.salvage,"E_CONCEPT_SALVAGE_REQUIRED");
+  if(value.experience.mechanic === "sort-puzzle")check(value.format === "tora-creative-concept-2" && value.sort,"E_CONCEPT_SORT_REQUIRED");
   if (value.format === "tora-creative-concept-2") {
-    check(["match-restore","harvest-restore","star-salvage"].includes(value.experience.mechanic), "E_CONCEPT_MODULE_REQUIRED");
-    const harvesting = value.experience.mechanic === "harvest-restore", salvaging = value.experience.mechanic === "star-salvage", moduleGoal = harvesting || salvaging;
+    check(["match-restore","harvest-restore","star-salvage","sort-puzzle"].includes(value.experience.mechanic), "E_CONCEPT_MODULE_REQUIRED");
+    const harvesting = value.experience.mechanic === "harvest-restore", salvaging = value.experience.mechanic === "star-salvage", sorting = value.experience.mechanic === "sort-puzzle", moduleGoal = harvesting || salvaging || sorting;
     if(harvesting)check(value.harvest,"E_CONCEPT_HARVEST_REQUIRED");
     else if(salvaging)check(value.salvage,"E_CONCEPT_SALVAGE_REQUIRED");
+    else if(sorting)check(value.sort,"E_CONCEPT_SORT_REQUIRED");
     else check(value.restoration.tiles, "E_CONCEPT_TILE_ARTWORK");
-    const rule = salvaging ? "catch-rule" : "match-rule";
+    const rule = salvaging ? "catch-rule" : sorting ? "sort-rule" : "match-rule";
     const effects = [rule, "world-transformation", moduleGoal?"world-transformation":"repair-choice", "world-transformation", rule, "world-transformation", "recovery", "continuity"];
     check(value.requirements?.length === strategicSources.length && strategicSources.every((source, index) => value.requirements.some((requirement) => requirement.source === source && requirement.effect === effects[index])), "E_CONCEPT_REQUIREMENT_COVERAGE");
     check(value.requirements.every((requirement) => requirement.claim === requirement.source.split(".").reduce((record, key) => record[key], value)), "E_CONCEPT_REQUIREMENT_STALE");
-    if(moduleGoal)check(value.experience.goal===3,salvaging?"E_CONCEPT_SALVAGE_GOAL":"E_CONCEPT_HARVEST_GOAL");
+    if(moduleGoal)check(value.experience.goal===3,salvaging?"E_CONCEPT_SALVAGE_GOAL":sorting?"E_CONCEPT_SORT_GOAL":"E_CONCEPT_HARVEST_GOAL");
     else check(value.experience.goal === 2 && value.restoration.areas.length === 2, "E_CONCEPT_REPAIR_GOAL");
   }
   check(isStoreDestination(value.product.storeUrl), "E_CONCEPT_STORE");
@@ -576,7 +587,7 @@ function harvestRestore(concept, studioAssets) {
       {kind: 'floatingText', text: stage === 3 ? 'RESTORED!' : '+1', componentId: worldId, color: '#fff0bd', fontSize: 20, risePx: 36, seconds: .75},
       ...(stage === 3 ? [
         {kind: 'cameraShake', intensity: 6, seconds: .22}, {kind: 'screenFlash', color: '#fff0bd', opacity: .2, seconds: .22},
-        property('harvest.instruction', 'visible', false), property('harvest.board.lock', 'visible', true),
+        property('harvest.instruction', 'visible', false), property('harvest.board', 'visible', false), property('harvest.board.lock', 'visible', true),
         property('harvest.reward.stars', 'visible', true), property('harvest.reward.title', 'visible', true),
         property('harvest.reward.detail', 'visible', true), {kind: 'emit', behaviorId: 'harvest.celebration'},
       ] : [{kind: 'cameraShake', intensity: 3, seconds: .12}]),
@@ -607,7 +618,7 @@ function harvestRestore(concept, studioAssets) {
   bind('harvest.hint.show', {kind:'variableChange',variableId:'harvest.idle'}, [{kind:'hintMatch',componentId:'harvest.board'},set('harvest.idle',0)], hintCondition);
   behavior('harvest.deadline', 'harvest.background', 'timer', {seconds: arc['first-seconds'].seconds + arc.agency.seconds + arc.escalation.seconds, repeat: false});
   bind('harvest.deadline.cta', {kind: 'timer', behaviorId: 'harvest.deadline'}, [
-    set('harvest.message', 'Try again'), property('harvest.instruction', 'visible', false), set('harvest.phase', 'cta'),
+    set('harvest.message', 'Try again'), property('harvest.instruction', 'visible', false), property('harvest.board', 'visible', false), set('harvest.phase', 'cta'),
     property('harvest.reward.title', 'text', 'TIME IS UP!'), property('harvest.reward.title', 'visible', true),
     property('harvest.reward.detail', 'text', 'MATCH 3 CROPS'), property('harvest.reward.detail', 'visible', true),
     ...(plan.audio.loss?[sound('loss')]:[]),
@@ -622,7 +633,7 @@ function harvestRestore(concept, studioAssets) {
   return {operations, assets, assetPolicy, recipe, requirements: concept.requirements.map(requirement => ({...requirement, records: effects[requirement.effect]}))};
 }
 function composeNativeConcept(input, {studioAssets} = {}) {
-  const concept = validateCreativeConcept(input), result = concept.experience.mechanic === "harvest-restore" ? harvestRestore(concept, studioAssets) : concept.experience.mechanic === "star-salvage" ? starSalvageModule.compose(concept, studioAssets) : concept.experience.mechanic === "match-restore" ? matchRestore(concept) : { operations: concept.experience.mechanic === "tap-collect" ? tapCollect(concept) : dragCatch(concept), assets: [] };
+  const concept = validateCreativeConcept(input), result = concept.experience.mechanic === "harvest-restore" ? harvestRestore(concept, studioAssets) : concept.experience.mechanic === "star-salvage" ? starSalvageModule.compose(concept, studioAssets) : concept.experience.mechanic === "sort-puzzle" ? sortPuzzleModule.compose(concept, studioAssets) : concept.experience.mechanic === "match-restore" ? matchRestore(concept) : { operations: concept.experience.mechanic === "tap-collect" ? tapCollect(concept) : dragCatch(concept), assets: [] };
   return freeze({ format: "tora-native-composition-1", conceptHash: conceptHash(concept), conceptAccepted: false, creativeStatus: concept.format === "tora-creative-concept-2" ? "REQUIRES_VISUAL_REVIEW" : "PROTOTYPE", unmetRequirements: concept.format === "tora-creative-concept-2" ? [] : ["Explicit strategic requirements and creative review are pending."], operations: result.operations, assets: result.assets, assetPolicy: result.assetPolicy ?? [], requirements: result.requirements ?? [], ...(result.recipe ? {recipe:result.recipe} : {}) });
 }
 export {

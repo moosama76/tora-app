@@ -78,17 +78,17 @@ export function layoutStandardText(ctx,text,p){
  if(p.autoFit!==false)while((measure.overflowsWidth||measure.overflowsHeight)&&fontSize>minimum){fontSize=Math.max(minimum,fontSize-1);lines=standardTextLines(ctx,text,p,fontSize);measure=calculate();}
  return measure;
 }
-function drawStandardText(ctx,text,p){
- const metrics=layoutStandardText(ctx,text,p),padding=metrics.padding;
- ctx.fillStyle=p.color;ctx.font=p.fontWeight+' '+metrics.fontSize+'px '+p.fontFamily;ctx.textAlign=p.align;ctx.textBaseline='middle';
- const x=p.align==='left'?padding:p.align==='right'?p.width-padding:p.width/2,top=(p.height-metrics.renderedHeight)/2;
+function drawStandardText(ctx,text,p,language='en'){
+ const metrics=layoutStandardText(ctx,text,p),padding=metrics.padding,rtl=p.direction==='rtl'||p.direction!=='ltr'&&/^(ar|fa|he|iw|ps|sd|ug|ur|yi)(?:-|$)/.test(language),align=rtl&&p.direction!=='rtl'?(p.align==='left'?'right':p.align==='right'?'left':p.align):p.align;
+ ctx.fillStyle=p.color;ctx.font=p.fontWeight+' '+metrics.fontSize+'px '+p.fontFamily;ctx.direction=rtl?'rtl':'ltr';ctx.textAlign=align;ctx.textBaseline='middle';
+ const x=align==='left'?padding:align==='right'?p.width-padding:p.width/2,top=(p.height-metrics.renderedHeight)/2;
  metrics.lines.forEach((line,index)=>ctx.fillText(line,x,top+(index+.5)*metrics.lineHeight));
- return metrics;
+ return {...metrics,direction:rtl?'rtl':'ltr',resolvedAlign:align,clipped:metrics.overflowsHeight};
 }
 /** One runtime for all native projects. Author data never supplies executable functions. */
-export function mountNative(project,canvas,{edit=false,sceneId=project.base.startScene,onSelect=()=>{},network='standalone'/* review:start */,review=false/* review:end */}={}){
+export function mountNative(project,canvas,{edit=false,sceneId=project.base.startScene,onSelect=()=>{},network='standalone'/* review:start */,review=false,sharedImageCache/* review:end */}={}){
  const bridge=createNetworkBridge(network);
- const ctx=canvas.getContext('2d'),byId=new Map(project.components.map(c=>[c.id,c])),assets=new Map(project.assets.map(a=>[a.id,a])),images=new Map(),eventDefinitions=new Map(project.events.map(e=>[e.id,e]));
+ const ctx=canvas.getContext('2d'),byId=new Map(project.components.map(c=>[c.id,c])),assets=new Map(project.assets.map(a=>[a.id,a])),images=/* review:start */sharedImageCache??/* review:end */new Map(),eventDefinitions=new Map(project.events.map(e=>[e.id,e]));
  const responsiveLayouts=new Map(project.gameplay.filter(behavior=>behavior.kind==='responsive-layout').map(behavior=>[behavior.componentId,behavior.parameters]));
  const reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
  let paintedLandscape,ctaAppearances=new Map(),previousCtaAppearances=ctaAppearances;
@@ -99,7 +99,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  function refreshOrientation(){
   if(paintedLandscape!==viewport().landscape){cancelInput();render();}
  }
- for(const a of project.assets)if(a.mime.startsWith('image/')){const img=new Image();img.src='data:'+a.mime+';base64,'+a.data;images.set(a.id,img);}
+ const imageKey=id=>{const asset=assets.get(id);return (asset?.hash??id)+':'+id;};
+ for(const a of project.assets)if(a.mime.startsWith('image/')&&!images.has(imageKey(a.id))){const img=new Image();img.src='data:'+a.mime+';base64,'+a.data;images.set(imageKey(a.id),img);}
  let scene=sceneId,variables={},instances=[],particles=[],animations=[],queue=[],contacts=new Set(),contactPairs=new Map(),time=0,ambientTime=0,serial=0,acc=0,last=0,paused=false,frameEvents=0,frameActions=0,halted=false,diagnostics=[],audio,audioUnlock,drag,hover,pressed,pressPointerId,raf,transition,delayedScene,selected,paint=[],pendingStore,floatingTexts=[],screenFlashes=[],shake,tutorialInputAt=0,tutorialHadInput=false,activeTutorialHands=0,started=network==='standalone',networkReady=network==='standalone',networkVisible=network==='standalone',closed=false,destroyed=false;
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
@@ -250,7 +251,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  function maskState(c,behavior){
   let mask=maskStates.get(c.id);if(mask)return mask;const p=props(c),config=behavior.parameters;
-  mask=createEraseMask(config,{width:p.width,height:p.height,source:c.contract==='native.image.v1'?images.get(c.assetSlots[0]?.assetId):undefined,onProgress:percent=>{if(config.progressVariableId)variables[config.progressVariableId]=percent;emit(instanceEvent('maskProgress',c));},onComplete:()=>emit(instanceEvent('maskComplete',c))});maskStates.set(c.id,mask);return mask;
+  mask=createEraseMask(config,{width:p.width,height:p.height,source:c.contract==='native.image.v1'?images.get(imageKey(c.assetSlots[0]?.assetId)):undefined,onProgress:percent=>{if(config.progressVariableId)variables[config.progressVariableId]=percent;emit(instanceEvent('maskProgress',c));},onComplete:()=>emit(instanceEvent('maskComplete',c))});maskStates.set(c.id,mask);return mask;
  }
  function strokeState(behavior){let store=strokeStates.get(behavior.componentId);if(!store){store=createStrokeStore(behavior.parameters);strokeStates.set(behavior.componentId,store);}return store;}
  function collectPhysics(){
@@ -1066,15 +1067,15 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   if(matchSelected===c.id){path(c,p);ctx.strokeStyle='#ffffff';ctx.lineWidth=5;ctx.stroke();}
  }
- let textMetrics;
+ let textMetrics,textContent;
  if(c.contract==='native.text.v1'){
-  const text=p.text.replace(/\{\{([a-z0-9_.-]+)\}\}/g,(_,id)=>String(variables[id]??''));
+  const text=textContent=p.text.replace(/\{\{([a-z0-9_.-]+)\}\}/g,(_,id)=>String(variables[id]??''));
   if(p.pixelPanel){ctx.fillStyle='#3c293366';ctx.fillRect(3,4,p.width,p.height);ctx.fillStyle=p.panelFill;ctx.fillRect(0,0,p.width,p.height);ctx.strokeStyle=p.panelStroke??p.color;ctx.lineWidth=2;ctx.strokeRect(1,1,p.width-2,p.height-2);ctx.fillStyle='#ffffff22';ctx.fillRect(3,3,Math.max(0,p.width-6),2);}
   const pixelMetrics=p.fontFamily==='pixel'?measurePixelText(text,p):undefined;
   if(pixelMetrics&&!pixelMetrics.unsupportedChars.length)textMetrics=drawPixelText(ctx,text,p);
-  else textMetrics=drawStandardText(ctx,text,pixelMetrics?{...p,fontFamily:'sans-serif',fontWeight:'700'}:p);
+  else textMetrics=drawStandardText(ctx,text,pixelMetrics?{...p,fontFamily:'sans-serif',fontWeight:'700'}:p,project.creativeBrief.language);
  }
- if(['native.image.v1','native.sprite.v1','native.walk-sprite.v1'].includes(c.contract)&&!maskBehavior){const img=images.get(overrides.get(c.id)?.assetId??c.assetSlots[0]?.assetId);if(img?.complete&&img.naturalWidth){ctx.save();ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();const sprite=c.contract!=='native.image.v1',columns=sprite?Math.min(p.frameColumns,p.frameCount):1,rows=sprite?Math.ceil(p.frameCount/columns):1,sw=img.width/columns,sh=img.height/rows,frame=sprite?spriteFrame(c,p,m):0,sx=frame%columns*sw,sy=Math.floor(frame/columns)*sh,scale=p.fit==='cover'?Math.max(p.width/sw,p.height/sh):Math.min(p.width/sw,p.height/sh),w=p.fit==='stretch'?p.width:sw*scale,h=p.fit==='stretch'?p.height:sh*scale;ctx.imageSmoothingEnabled=p.smoothing??true;ctx.drawImage(img,sx,sy,sw,sh,(p.width-w)/2,(p.height-h)/2,w,h);ctx.restore();}}
+ if(['native.image.v1','native.sprite.v1','native.walk-sprite.v1'].includes(c.contract)&&!maskBehavior){const img=images.get(imageKey(overrides.get(c.id)?.assetId??c.assetSlots[0]?.assetId));if(img?.complete&&img.naturalWidth){ctx.save();ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();const sprite=c.contract!=='native.image.v1',columns=sprite?Math.min(p.frameColumns,p.frameCount):1,rows=sprite?Math.ceil(p.frameCount/columns):1,sw=img.width/columns,sh=img.height/rows,frame=sprite?spriteFrame(c,p,m):0,sx=frame%columns*sw,sy=Math.floor(frame/columns)*sh,scale=p.fit==='cover'?Math.max(p.width/sw,p.height/sh):Math.min(p.width/sw,p.height/sh),w=p.fit==='stretch'?p.width:sw*scale,h=p.fit==='stretch'?p.height:sh*scale;ctx.imageSmoothingEnabled=p.smoothing??true;ctx.drawImage(img,sx,sy,sw,sh,(p.width-w)/2,(p.height-h)/2,w,h);ctx.restore();}}
  if(maskBehavior&&!maskRendered)maskState(c,maskBehavior).render(ctx);
  /* 3d:start */
  if(c.contract==='native.stage3d.v1'&&stage3dMgr&&!fullBleed3dIds.has(c.id)){
@@ -1086,7 +1087,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
  }
  /* 3d:end */
- paint.push({c,m,clips:nextClips,instance:instance??c.prototypeId,textMetrics});for(const child of children(c.id))drawObject(child,m,nextClips,instance??c.prototypeId);if(p.clip&&c.contract==='native.group.v1')drawConfetti(c.id);ctx.restore();}
+ paint.push({c,m,clips:nextClips,instance:instance??c.prototypeId,textMetrics,textContent});for(const child of children(c.id))drawObject(child,m,nextClips,instance??c.prototypeId);if(p.clip&&c.contract==='native.group.v1')drawConfetti(c.id);ctx.restore();}
  function drawConfetti(clipId,screen){
   if(reducedMotion?.matches)return;
   for(const particle of particles){
@@ -1215,10 +1216,12 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    }
    if(row.textMetrics){
     const metrics=row.textMetrics;
-    if(metrics.overflowsWidth||metrics.overflowsHeight)add('text-overflow','blocker',id,'Text does not fit its component after wrapping and auto-fit.',metrics);
+    if(metrics.overflowsWidth)add('text-overflow','blocker',id,'Text exceeds its component width after wrapping and auto-fit.',metrics);
+    if(metrics.overflowsHeight)add('text-clipped','blocker',id,'Text is vertically clipped by its component after wrapping and auto-fit.',metrics);
     const renderedFontSize=metrics.fontSize??metrics.scale*8;
     if(renderedFontSize<12)add('text-illegible',renderedFontSize<8?'blocker':'warning',id,'Rendered text is below the recommended legible size.',{renderedFontSize,...metrics});
-    const textProps=props(row.c);
+    const textProps=props(row.c),rtl=textProps.direction==='rtl'||textProps.direction!=='ltr'&&/^(ar|fa|he|iw|ps|sd|ug|ur|yi)(?:-|$)/.test(project.creativeBrief.language);
+    if(rtl&&metrics.resolvedAlign==='left')add('rtl-alignment','blocker',id,'Right-to-left copy must resolve to right or center alignment.',{direction:'rtl',align:textProps.align,resolvedAlign:metrics.resolvedAlign});
     if(textProps.pixelPanel&&textProps.align!=='center'){
      const innerWidth=Math.max(0,textProps.width-2*(textProps.padding===undefined?8:textProps.padding));
      if(innerWidth-(metrics.renderedWidth??0)>12)add('panel-off-center','blocker',id,'Text inside a framed pixel panel is not horizontally centered.',{align:textProps.align,innerWidth,renderedWidth:metrics.renderedWidth??0});
@@ -1363,7 +1366,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    add('text-clutter-heavy','warning',copyTexts[0]?.id??null,'Screen copy is getting dense; consider trimming narration so gameplay carries the experience.',{blocks:copyTexts.length,wordCount,charCount,texts:copyTexts.map(item=>item.raw)});
   }
   const missing=required?required.filter(id=>{if(found.has(id))return false;const component=object(id);if(component?.contract==='native.mesh3d.v1')return false;return !component||visible(component);}):[];
-  return {ok:!defects.some(defect=>defect.severity==='blocker')&&missing.length===0,viewport:{...stage,canvasWidth:canvas.clientWidth,canvasHeight:canvas.clientHeight,scale},defects,missing,interactive:interactiveRows.map(row=>({id:row.c.prototypeId??row.c.id,bounds:geometry(row.c,row.m)})),safeArea:safe};
+  return {ok:!defects.some(defect=>defect.severity==='blocker')&&missing.length===0,viewport:{...stage,canvasWidth:canvas.clientWidth,canvasHeight:canvas.clientHeight,scale},defects,missing,interactive:interactiveRows.map(row=>({id:row.c.prototypeId??row.c.id,bounds:geometry(row.c,row.m)})),texts:rows.filter(row=>row.c.contract==='native.text.v1').map(row=>({id:row.c.prototypeId??row.c.id,text:row.textContent??'',direction:row.textMetrics?.direction??'ltr',align:row.textMetrics?.resolvedAlign??props(row.c).align})),safeArea:safe};
  }
  function isDescendant(c,id){while(c.parentId){if(c.parentId===id)return true;c=object(c.parentId);}return false;}
  function inCameraWorld(c){for(let current=c;current;current=current.parentId?object(current.parentId):undefined)if(project.gameplay.some(b=>b.kind==='camera-follow'&&b.componentId===(current.prototypeId??current.id)))return true;return false;}
@@ -1600,10 +1603,13 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   swipeMatch(e,p);
   if(matchGesture?.pointerId===e.pointerId)matchGesture=undefined;
   finishPointer(e);
-  if(/* review:start */review||/* review:end */store?.pointerId!==e.pointerId||!e.isTrusted||!running()||
+  if(store?.pointerId!==e.pointerId||!e.isTrusted||!running()||
    (navigator.userActivation&&navigator.userActivation.isActive!==true)||!condition(store.condition))return;
   const row=hit(p);
   if(!row||!ancestors(row.c).some(c=>c.id===store.targetId&&(c.contract!=='native.button.v1'||props(c).enabled)))return;
+  /* review:start */
+  if(review){reviewStoreCalls.push(project.base.storeUrl);return;}
+  /* review:end */
   if(bridge)bridge.openStore(project.base.storeUrl);
   else window.open(project.base.storeUrl,'_blank','noopener');
  };
@@ -1617,7 +1623,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const unsubscribeClosed=bridge?.onClosed(()=>{closed=true;acc=0;last=0;cancelInput();stopAudio();});
  const unsubscribeVolume=bridge?.onVolumeChanged?.(value=>{if(typeof value==='number'&&Number.isFinite(value)&&value>=0){hostVolume=Math.min(1,value>1?value/100:value);updateAudioMix();}});
  /* review:start */
- let reviewStop,reviewTick;
+ let reviewStop,reviewTick;const reviewStoreCalls=[];
  /* review:end */
  function frame(now){const liveVisual=!edit&&!paused&&!document.hidden&&networkReady&&networkVisible&&!closed;if(liveVisual&&last)ambientTime+=Math.min((now-last)/1000,5/60);if(running()){frameEvents=frameActions=0;halted=false;if(last)acc+=Math.min((now-last)/1000,5/60);for(let n=0;n<5&&acc>=1/60;n++){/* review:start */reviewTick?.();/* review:end */tick(1/60);acc-=1/60;}process();
  /* review:start */
@@ -1790,6 +1796,42 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
     }
    }
    render();
+  },
+  storeInvocations(){return [...reviewStoreCalls];},
+  canApplyVariantInPlace(nextProject){
+   const same=key=>JSON.stringify(project[key])===JSON.stringify(nextProject[key]);
+   if(!nextProject||!['scenes','variables','gameplay','events','tombstones'].every(same))return false;
+   if(!Array.isArray(nextProject.assets)||project.assets.length!==nextProject.assets.length)return false;
+   for(let index=0;index<project.assets.length;index++){
+    const current=project.assets[index],next=nextProject.assets[index];
+    if(current.id!==next.id||current.hash!==next.hash||current.mime!==next.mime||current.bytes!==next.bytes)return false;
+   }
+   const base={...project.base};delete base.storeUrl;const nextBase={...nextProject.base};delete nextBase.storeUrl;
+   if(JSON.stringify(base)!==JSON.stringify(nextBase)||project.creativeBrief.goal!==nextProject.creativeBrief.goal||project.components.length!==nextProject.components.length||project.eventBindings.length!==nextProject.eventBindings.length)return false;
+   const textFields=new Set(['text','color','fontSize','fontFamily','fontWeight','align','direction','wrap','autoFit','minFontSize','padding','lineHeight','pixelPanel','panelFill','panelStroke']),paintFields=new Set(['fill','stroke','hoverFill','pressedFill','skyColor','tintColor']);
+   for(let index=0;index<project.components.length;index++){
+    const current=project.components[index],next=nextProject.components[index],allowed=current.contract==='native.text.v1'?textFields:paintFields;
+    if(current.id!==next.id||JSON.stringify({...current,parameters:undefined})!==JSON.stringify({...next,parameters:undefined}))return false;
+    const keys=new Set([...Object.keys(current.parameters),...Object.keys(next.parameters)]);
+    for(const key of keys)if(!allowed.has(key)&&JSON.stringify(current.parameters[key])!==JSON.stringify(next.parameters[key]))return false;
+   }
+   for(let index=0;index<project.eventBindings.length;index++){
+    const current=project.eventBindings[index],next=nextProject.eventBindings[index];
+    if(current.id!==next.id||current.eventId!==next.eventId||JSON.stringify(current.condition)!==JSON.stringify(next.condition)||current.actions.length!==next.actions.length)return false;
+    for(let actionIndex=0;actionIndex<current.actions.length;actionIndex++){
+     const action=current.actions[actionIndex],changed=next.actions[actionIndex],copy={...action},nextCopy={...changed};
+     if(action.kind==='setComponent'&&action.key==='text'){delete copy.value;delete nextCopy.value;}
+     else if(action.kind==='floatingText'){delete copy.text;delete nextCopy.text;}
+     if(JSON.stringify(copy)!==JSON.stringify(nextCopy))return false;
+    }
+   }
+   return true;
+  },
+  applyVariantPreview(nextProject){
+   if(!this.canApplyVariantInPlace(nextProject))throw Error('E_NATIVE_VARIANT_REMOUNT');
+   project.creativeBrief.language=nextProject.creativeBrief.language;project.base.storeUrl=nextProject.base.storeUrl;
+   for(const next of nextProject.components)byId.get(next.id).parameters=globalThis.structuredClone(next.parameters);
+   project.eventBindings=globalThis.structuredClone(nextProject.eventBindings);reset();render();return true;
   },
   pickReview(clientX,clientY){
    const row=hit(locate({clientX,clientY}));

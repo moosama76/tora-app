@@ -101,7 +101,8 @@ The connected client discovers exact argument schemas via MCP `tools/list`.
 | `tora_upload_assets` | Batch upload and optimize up to 32 assets in one atomic revision (prefer workspace `filePath` to avoid the 12 MiB MCP frame limit; preserves prepared provenance, dependency lineage, and `styleFamily`) |
 | `tora_render` | Write an editable HTML scene preview artifact for visual inspection |
 | `tora_qa` | Run static, acoustic, 4-viewport layout, primary-interaction, and post-SLA motion filmstrip QA (`screenshots/filmstrip-interaction.png` + real-play `filmstrip-end-card.png`; opt-in `recordVideo: true` writes `screenshots/gameplay.webm`; `fitTargetBudget:true` verifies a fitted export variant) |
-| `tora_export` | Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a multi-network batch (`targets: [...]`, `outputDir`), or a `.tora.json` project bundle. Google/Mintegral/TikTok write deterministic ZIPs. `fitTargetBudget:true` deterministically re-optimizes referenced media from retained masters without mutating the stored revision |
+| `tora_export` | Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a multi-network batch (`targets: [...]`, `outputDir`), a pinned variant matrix (`variants: [...]`), or a `.tora.json` project bundle. Google/Mintegral/TikTok write deterministic ZIPs. `fitTargetBudget:true` deterministically re-optimizes referenced media from retained masters without mutating the stored revision. `variantId` selects one overlay; `confirmReviewed` is forwarded only when explicitly supplied |
+| `tora_variants` | List, materialize/diff, upsert, delete, or create preset sidecar variants with optimistic cross-process locking. Locale overlays require complete visible string coverage |
 | `tora_history` | Save, undo, or redo project revisions |
 | `tora_review_*` / `tora_intake_*` | Claim and resolve visual review notes or studio intake briefs from the local editor |
 
@@ -111,11 +112,13 @@ The connected client discovers exact argument schemas via MCP `tools/list`.
 2. **Source, prep & batch assets:** Use `tora_list_assets` / `tora_fetch_cc0_pack` + `tora_stage_cc0_assets` for verified CC0 2D/3D/audio packs (single visual style family enforced), or run `tora_prep_assets` (`trim` / `crop` / `resize` / `sliceGrid`, or `prep-3d` for model bundles) followed by `tora_upload_assets` (automatically preserving hash-bound provenance, dependency lineage, and `styleFamily`).
 3. **Inspect & edit leanly:** Use `tora_inspect({ id, tree: true })` before targeted `ids` reads; use `tora_edit` with `scopeCreates: true` (existing targets still require explicit `scope`) and `commitPreviewDigest` when committing a reviewed `PREVIEW`.
 4. **Triage motion & layout, then inspect full-size:** Use `screenshots/contact-sheet.png` and `screenshots/filmstrip-interaction.png` (plus opt-in `recordVideo: true` → `screenshots/gameplay.webm`) to inspect layout, animation, and particle payoff mid-build, then inspect the individual full-size viewport PNGs and real playback before final delivery.
-5. **Batch export:** `tora_export({ id, targets: [...], outputDir })` compiles targets in parallel, reuses verified QA receipts where unchanged (note: cached passes are shared across MCP/HTTP/intake keyed by artifact, checker, and Playwright/Chromium version, so a borderline 150 ms timing pass remains cached until the artifact, checker, browser version, or stored screenshots change), runs Creative QA serially for every target before writing any files, and then writes all artifacts atomically.
+5. **Batch export:** `tora_export({ id, targets: [...], outputDir })` compiles targets in parallel, reuses verified QA receipts where unchanged (note: cached passes are shared across MCP/HTTP/intake keyed by artifact, checker, and Playwright/Chromium version, so a borderline 150 ms timing pass remains cached until the artifact, checker, browser version, or stored screenshots change), lowers shared assets once and runs full Creative QA plus Rust artifact checks with bounded parallel contexts and private staging before writing files. Verified evidence is published under content-addressed `qa/by-artifact/...` directories, and outputs are written atomically in per-target/per-variant folders.
 
 ### Recommended First Prompt
 
 > Create a 20-second cozy farm match playable in Tora using verified CC0 assets, responsive portrait and landscape layouts, rewarding feedback, and a clean Store CTA end card. Run Creative QA, inspect screenshots, and export both the editable bundle and Unity/AppLovin HTML.
+
+For the complete sorting genre slice, use `tora_compose` with mechanic `sort-puzzle`, goal `3`, and the `sort` asset/cue plan documented in [Core authoring](reference/CORE_AUTHORING.md). The local `author-sort-puzzle.mjs` builder supplies the verified Crop Sort concept. In the editor's free-assets flow, select the **Crop Sort Art Pack** (`crop-sort`) or call `/api/projects/from-chat` with that `packId`; this creates real carrot/corn/tomato drag-and-crate gameplay with Casual Warm audio, win, timeout, and Store CTA states. The module also supplies overlay-compatible shorter-hook, easier-win, and high-contrast-CTA presets.
 
 ## 4. Local Editor UI & HTTP Fallback
 
@@ -127,7 +130,7 @@ npm run dev:editor
 
 Open `http://127.0.0.1:8001/?view=new` (configurable via `EDITOR_PORT`) to:
 - Inspect and play all four showcase demos (*Tiny Harvest*, *Traffic Tycoon*, *Mini Golf 3D*, *Sky Blaster 3D*) when running from a source checkout. Lean npm installations omit demo packs and hide unavailable demo actions.
-- Drop in assets and create `$0` MCP handoff briefs, or optionally connect a verified BYOK API key (Google Gemini, OpenAI, or Anthropic Claude) for in-browser builds and visual revision notes.
+- Drop in assets and create `$0` MCP handoff briefs, or optionally connect a verified BYOK API key (Google Gemini, OpenAI, or Anthropic Claude) for in-browser builds and visual revision notes. With **Free assets only**, the Crop Sort pack also supports immediate `$0` composition without a model call.
 - Export standalone drafts plus Unity Ads, AppLovin, Meta, Google Ads, ironSource / LevelPlay, Mintegral, and TikTok builds.
 
 For direct HTTP automation, see [`docs/TORA_CREATION_API.md`](TORA_CREATION_API.md) and [`docs/NATIVE_AGENT_TOOLS.md`](NATIVE_AGENT_TOOLS.md).

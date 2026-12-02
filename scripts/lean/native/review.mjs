@@ -98,12 +98,12 @@ export class NativeReview {
   const review=journal.review??empty();
   const project=current.project;
   const expected=identity(current),now=Date.now();
-  const winCue=await projectWinCueChoices(project);
+  const winCue=await projectWinCueChoices(project),variants=await this.service.listVariants(id);
   const outcomeCueChoices=this.deterministic&&canTransferOutcomeCue(this.indexes.get(project,expected.contentHash))?eligibleOutcomeCueChoices(project,await loadCatalog()):[];
   const activeModel=this.connectionInfo?.model??feedbackModel;
   const showPaidModel=Boolean(this.agent)&&(!this.connectionInfo||this.connectionInfo.provider==='orca');
   return {
-   expected, accepted:current.accepted, canUndo:journal.index>0,
+   expected, accepted:current.accepted, canUndo:journal.index>0,variants,
    name:project.creativeBrief?.goal??id, storeUrl:project.base.storeUrl,
    ...reviewTargets(project), passesUsed:review.passesUsed,
    ...(winCue?{winCue}:{}),

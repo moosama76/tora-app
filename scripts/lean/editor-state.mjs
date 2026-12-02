@@ -94,3 +94,9 @@ export class EditorState{
  async write(id,state){const path=await this.file(id),temp=path+'.'+randomUUID()+'.tmp';await writeFile(temp,JSON.stringify(state));await rename(temp,path);}
  async lock(id,fn){id=this.store.root+'\0'+id;const prior=this.queues.get(id)??Promise.resolve();let release;const done=new Promise(r=>release=r);this.queues.set(id,done);await prior;try{return await fn();}finally{release();if(this.queues.get(id)===done)this.queues.delete(id);}}
 }
+
+export async function withProjectFileLock(lockPath,fn,{lockTimeoutMs=15000,staleLockMs=30000}={}){
+ const state=Object.create(EditorState.prototype);state.lockTimeoutMs=lockTimeoutMs;state.staleLockMs=staleLockMs;
+ const token=await state.acquireFileLock(lockPath);
+ try{return await fn();}finally{await state.releaseFileLock(lockPath,token);}
+}

@@ -192,8 +192,9 @@ test('chat-first New Playable and Chat Feedback Editor work end-to-end with free
   const packsRes = await globalThis.fetch(origin + '/api/catalog/packs');
   assert.equal(packsRes.status, 200);
   const packs = await packsRes.json();
-  assert.equal(packs.visualPacks.length, 2);
+  assert.equal(packs.visualPacks.length, 3);
   assert.equal(packs.audioPacks.length, 2);
+  assert.equal(packs.visualPacks.find(pack => pack.id === 'crop-sort')?.mechanic, 'sort-puzzle');
 
   const thumbRes = await globalThis.fetch(origin + packs.visualPacks[0].previews[0]);
   assert.equal(thumbRes.status, 200);
@@ -438,7 +439,7 @@ test('connected BYOK Send builds asynchronously, shows live progress and complet
     page.waitForEvent('download', {timeout: 30000}),
     page.click('#review-export'),
   ]);
-  assert.match(download.suggestedFilename(), /-applovin\.html$/);
+  assert.equal(download.suggestedFilename(), 'index.html');
   const downloadedPath = await download.path();
   const {readFile} = await import('node:fs/promises');
   const html = await readFile(downloadedPath, 'utf8');
@@ -447,4 +448,29 @@ test('connected BYOK Send builds asynchronously, shows live progress and complet
 
   await context.close();
   assert.deepEqual(errors, []);
+});
+
+
+test('Crop Sort free-pack prompt composes the sort module with Casual Warm audio', async t => {
+  const root = await mkdtemp(resolve('reports/chat-sort-pack-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const store = new ProjectStore(root);
+  const service = new NativeService(store, new EditorState(store));
+  const {composeFromFreePack} = await import('../../scripts/lean/native/chat-compose.mjs');
+  const {moduleForProject} = await import('../../scripts/lean/native/modules/index.mjs');
+  const created = await composeFromFreePack(service, {
+    prompt: 'Crop sorting game called Crate Day with a "SORT NOW" button',
+    packId: 'crop-sort',
+  });
+  assert.equal(created.packId, 'crop-sort');
+  assert.equal(created.audioPackId, 'casual-warm');
+  assert.equal(created.name, 'Crate Day');
+  const {project} = await service.read(created.projectId);
+  const {descriptor, resolution} = moduleForProject(project);
+  assert.equal(descriptor.id, 'sort-puzzle');
+  assert.equal(resolution.status, 'resolved');
+  assert.equal(project.components.find(component => component.id === 'sort.cta.label').parameters.text, 'SORT NOW');
+  assert.equal(project.gameplay.find(behavior => behavior.id === 'sort.rules').kind, 'drag');
+  assert.equal(project.assets.filter(asset => asset.mime.startsWith('audio/')).length, 6);
+  assert.ok(project.assets.filter(asset => asset.mime.startsWith('audio/')).every(asset => JSON.parse(asset.provenance).sourceFile.startsWith('casual-warm/')));
 });

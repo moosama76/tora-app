@@ -2,8 +2,9 @@ import {createProjectIndex} from '../project-index.mjs';
 import {harvestRestoreModule} from './harvest-restore.mjs';
 import {starSalvageModule} from './star-salvage.mjs';
 import {tapCollectModule} from './tap-collect.mjs';
+import {sortPuzzleModule} from './sort-puzzle.mjs';
 
-export const modules=Object.freeze([harvestRestoreModule,starSalvageModule,tapCollectModule]);
+export const modules=Object.freeze([harvestRestoreModule,starSalvageModule,tapCollectModule,sortPuzzleModule]);
 export function getModule(id){
  const descriptor=modules.find(module=>module.id===id);
  if(!descriptor)throw Error('E_MODULE_UNKNOWN');
@@ -50,5 +51,5 @@ export function matchTimingField({field,target,moment,moduleId}={}){
   (!moment||moment==='live'||entry.moment===moment)
  )??null;
 }
-export {harvestRestoreModule,starSalvageModule,tapCollectModule};
+export {harvestRestoreModule,starSalvageModule,tapCollectModule,sortPuzzleModule};
 export {resolveHarvestRoles} from './harvest-restore.mjs';

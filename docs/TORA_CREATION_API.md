@@ -88,7 +88,11 @@ underscores, dots, and hyphens, start with a letter, and contain at most 96 char
 | `POST /api/projects/:id/transactions` | Build and atomically commit the exact previewed transaction |
 | `POST /api/projects/:id/history` | `{expected:{revisionId,contentHash},action:"save"\|"undo"\|"redo"}` |
 | `POST /api/projects/:id/accept` | Explicit `{revisionId,contentHash}` approval; no automatic acceptance |
-| `POST /api/projects/:id/export` | Explicit `{revisionId,target,fitTargetBudget?}` for standalone or any of the seven network profiles → HTML and manifest (with byte budget ledger and delivered `assetHashes`), plus `archiveBase64`/`archiveFilename` for ZIP targets. Set `fitTargetBudget:true` to opt in to deterministic export-time fitting without mutating stored revisions |
+| `POST /api/projects/:id/export` | Explicit `{revisionId,target,fitTargetBudget?,variantId?,confirmReviewed?}` for standalone or any of the seven network profiles → HTML and manifest (with byte budget ledger and delivered `assetHashes`), plus `archiveBase64`/`archiveFilename` for ZIP targets. Every network export runs full Creative QA and the Rust artifact checker on exact delivered bytes. `confirmReviewed` is forwarded only when supplied; otherwise `ruleReviewStatus` remains `BLOCKED_UNVERIFIED_RULES`. Set `fitTargetBudget:true` to opt in to deterministic export-time fitting without mutating stored revisions |
+| `GET /api/projects/:id/budget?target=...&variant=...&fit=...` | Fast estimated budget on a cache miss, exact measured HTML/ZIP bytes on a build-cache hit. Includes asset buckets, top assets, unused count, and pass/tight/over status using the target's real comparator |
+| `GET /api/projects/:id/variants` | Locked sidecar listing with base/sidecar revisions and orphan diagnostics. Add `?variant=ID&revision=...` to materialize one overlay |
+| `POST /api/projects/:id/variants` | `{action:"upsert",variant,expectedVariantRevision?}`, `{action:"delete",variantId,...}`, or `{action:"preset",id,preset,...}`. Uses the same cross-process lockfile discipline as revision journals |
+| `POST /api/projects/:id/export-matrix` | Starts a pinned `{revisionId,variants,targets,fitTargetBudget?,outputDir?}` job and returns `{jobId}`. Poll `GET /api/projects/:id/export-matrix/:jobId` for progress and the exception-first summary |
 | `POST /api/review-intakes/:id/submit` | `{}` or `{mode:"auto"\|"byok"\|"mcp"}`. A verified Gemini/OpenAI/Anthropic connection starts an asynchronous BYOK build; otherwise the existing `$0` MCP handoff is queued. |
 | `POST /api/review-intakes/:id/cancel` | `{}` aborts the active BYOK build and preserves its uploads and partial draft. |
 | `POST /api/review-intakes/:id/retry` | `{}` resumes a failed/cancelled BYOK build without re-uploading assets. |
@@ -112,7 +116,7 @@ HTML export runs deterministic Creative QA before returning an artifact. It chec
 audio semantics/acoustics and pixel text statically, then reuses one Playwright
 browser across 320×568, 390×844, 768×1024, and 844×390 for layout and primary-input
 response within 150 ms. Blockers return `E_CREATIVE_QA` with a `tora-creative-qa-1`
-report; successful export manifests include QA evidence. Review candidates must pass
+report; successful export manifests include QA evidence. Passing evidence is staged privately and published under content-addressed `qa/by-artifact/...` paths. Failed runs retain their report and available screenshots in the requested directory or `qa/failures/`, but never receive a passing verification receipt. Review candidates must pass
 the same gate before staging. MCP `tora_qa` runs it on demand and writes labeled PNGs.
 The CLI equivalent is:
 
@@ -187,7 +191,9 @@ TypeScript types and Rust schema identity are generated from the contract regist
 with `node scripts/m2/generate-project-v21.mjs`. `parseCreativeProject` recognizes
 both 2.0 and 2.1; the existing `parseProjectV2` entry point retains its 2.0 behavior.
 Rust `parse_project` recognizes both. The existing canonical content codec and hash
-domain are reused, with `revisionId` excluded from content identity.
+domain are reused, with `revisionId` excluded from content identity. `creativeBrief.language` accepts a bounded BCP-47 tag, and text components may declare `direction:"auto"|"ltr"|"rtl"` for mirrored Canvas text alignment.
+
+Creative variants live in `<projectRoot>/variants.json`, not in the exported ad. They support locale/copy, runtime text actions, string variables, colors, behavior parameters, asset slots, and a custom Store URL. Locale overlays fail closed when a visible string is untranslated or an overlay references an orphaned record. Editable bundles remain version 1 without variants and become version 2 with the complete sidecar; import-as-copy preserves them. Batch and matrix deliveries use per-target/per-variant folders so single-HTML artifacts retain the required `index.html` basename and Mintegral retains `<project-id>.zip`.
 
 Native documents have `base.kind="native-scene"`, runtime `tora-native/1.0.0`, and
 no Merge runtime spec or bundle reference. Components own their `sceneId`, optional

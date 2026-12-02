@@ -66,11 +66,12 @@ Other commands:
   Produces an edit-mode preview of the requested scene, without changing the project.
   Open the artifact in a browser to capture screenshots or inspect it.
 - `export`: `id`, optional `revisionId`, `output`, and optional
-  `target:"standalone-browser-draft"|"unity-ads-ua-playable"|"applovin-growth-playable"|"meta-audience-playable"|"google-ads-app-playable"|"ironsource-levelplay-playable"|"mintegral-appgrowth-zip"|"tiktok-ads-playable"` (standalone is the default). ZIP targets require a `.zip` output; Mintegral requires the basename `<projectId>.zip`.
+  `target:"standalone-browser-draft"|"unity-ads-ua-playable"|"applovin-growth-playable"|"meta-audience-playable"|"google-ads-app-playable"|"ironsource-levelplay-playable"|"mintegral-appgrowth-zip"|"tiktok-ads-playable"` (standalone is the default). Network single-HTML outputs require the basename `index.html`; ZIP targets require a `.zip` output and Mintegral requires `<projectId>.zip`. Optional `variantId` selects a sidecar overlay and `confirmReviewed` is forwarded only when explicitly supplied.
 - `export` batch: `id`, optional `revisionId`, `targets:[...]` (1–8 unique targets), and
-  `outputDir`. Compiles targets in parallel, reuses verified QA receipts when valid, and
-  runs Creative QA serially to prevent 150 ms timing contention.
-- `export` with `format:"project"`: `id` and `output` for the current editable bundle.
+  `outputDir`. Shared assets are lowered once; full Creative QA and Rust artifact checks run with bounded parallel contexts and private staging. Outputs use per-target folders.
+- `export` matrix: add `variants:[...]` to a batch to pin the base revision and sidecar hash, verify every pair, and write per-variant/per-target outputs plus `matrix-summary.json`.
+- `variants`: `list`, `diff`, `upsert`, `delete`, or `preset` actions manage the locked sidecar without adding metadata to exported ads. Locale variants require complete visible string coverage.
+- `export` with `format:"project"`: `id` and `output` for the current editable bundle. Empty sidecars produce v1; populated sidecars round-trip as v2.
 - `import`: `file` and optional `copy:true`; validates and imports an editable bundle.
   Project collision handling and asset validation use the shared bundle adapter.
 
@@ -238,6 +239,20 @@ conversion receipts, and output SHA-256 values are retained under `assets/free-a
 All cues have bounded PCM analysis and `auditionStatus:"analyzed"`; none is marked
 human-auditioned. Regenerate the collection outputs with
 `node scripts/lean/native/prepare-audio-collections.mjs`, then run the asset-policy tests.
+
+## Sourced Sort Puzzle concepts
+
+Use `createSortPuzzleConcept()` from `scripts/lean/native/author-sort-puzzle.mjs`, or run the complete client with a fresh project ID:
+
+```sh
+node scripts/lean/native/author-sort-puzzle.mjs reports/crop-sort my-crop-sort
+```
+
+The v2 mechanic is `sort-puzzle`, with `experience.goal=3` and a `sort` plan containing `assets`, `crops` (`carrot`, `corn`, `tomato`), `crate`, `audio` (`ambient`, `tap`, `match`, `reject`, `complete`, `loss`), and optional `firstHintSeconds`. The supplied builder reads Kenney Tiny Farm crop sprites and `Tiles/tile_0047.png` plus Casual Warm cues directly from the verified catalog; it does not generate replacement art or sound. The editor free-pack route accepts `packId:"crop-sort"` and follows the same composer.
+
+The requirement mapping is fixed: gameplay truth and interaction rationale use `sort-rule`; differentiator, motivation, fantasy, and hypothesis statement use `world-transformation`; hypothesis risk uses `recovery`; store continuity uses `continuity`. Composition attaches concrete drag/drop, recovery, payoff, and CTA record IDs to all eight claims. Review targets cover opening, first sort, win/CTA, and timeout. `variantPreset("shorter-hook"|"easier-win"|"high-contrast-cta")` returns overlay-compatible text, timer/meter, or color changes for the variant service.
+
+The QA descriptor wins by three actual pointer drags into matching one-capacity crates and starts timeout preparation with an actual rejected drag. Packaged checks cover both outcomes, responsive layouts, audio roles, and CTA behavior. These checks remain distinct from visual approval, human audio audition, physical-device testing, official network acceptance, and campaign effectiveness.
 
 ## Review providers
 

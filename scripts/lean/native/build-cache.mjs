@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readdir,rename,rm,stat,writeFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {isAbsolute,relative,resolve} from 'node:path';
 import {canonical,projectContent} from '../../../packages/creative-project/src/canonical.ts';
 import {safeFile} from './assets.mjs';
 import {assertStorePath} from './store-path.mjs';
@@ -11,9 +11,13 @@ export function buildCacheKey({project,target,runtimeHash,fitPolicyKey='standard
  return digest(canonical({format:'tora-build-cache-2',revisionId:project.revisionId,contentHash:digest('tora-v2-hash/1\ndocument-content\n'+canonical(projectContent(project))),target,runtimeHash,fitPolicyKey,deliveredAssetHashes}));
 }
 export class NativeBuildCache{
- constructor({maxEntries=16}={}){
+ constructor({maxEntries=64}={}){
   if(!Number.isSafeInteger(maxEntries)||maxEntries<1)throw Error('E_NATIVE_CACHE_ARGUMENT');
   this.maxEntries=maxEntries;this.entries=new Map();this.inFlight=new Map();this.counters={hits:0,misses:0,inFlightDedupes:0};
+ }
+ peek(key){
+  if(!this.entries.has(key))return null;
+  return {...this.entries.get(key),cacheHit:true};
  }
  async getOrBuild(key,buildFn){
   if(this.entries.has(key)){
@@ -35,12 +39,12 @@ export class NativeBuildCache{
  stats(){return {...this.counters};}
 }
 export class VerificationReceiptCache{
- constructor(storeRoot,{maxFiles=64}={}){
+ constructor(storeRoot,{maxFiles=512}={}){
   if(!Number.isSafeInteger(maxFiles)||maxFiles<1)throw Error('E_NATIVE_CACHE_ARGUMENT');
   this.root=resolve(storeRoot,'.cache','verify');this.maxFiles=maxFiles;
  }
- receiptKey({artifactHash,checkerVersion,kind,viewport,host,scenario}){
-  return digest(canonical({format:VERIFICATION_CACHE_VERSION,artifactHash,checkerVersion,kind,viewport:viewport??'',host:host??'',scenario:scenario??''}));
+ receiptKey({artifactHash,checkerVersion,kind,viewport,host,scenario,qaTier='full',artifactCheckVersion}){
+  return digest(canonical({format:VERIFICATION_CACHE_VERSION,artifactHash,checkerVersion,kind,viewport:viewport??'',host:host??'',scenario:scenario??'',qaTier,artifactCheckVersion:artifactCheckVersion??''}));
  }
  path(key){
   if(typeof key!=='string'||!/^sha256:[a-f0-9]{64}$/.test(key))throw Error('E_NATIVE_CACHE_KEY');
@@ -68,5 +72,32 @@ export class VerificationReceiptCache{
    for(const {name} of oldest.slice(0,names.length-this.maxFiles))await rm(resolve(this.root,name),{force:true});
   }
   return payload;
+ }
+ async pruneOrphanedArtifactDirs(qaByArtifactRoot){
+  await assertStorePath(this.root);
+  let names;
+  try{names=(await readdir(this.root)).filter(name=>/^[a-f0-9]{64}\.json$/.test(name)).sort();}
+  catch(error){if(error.code!=='ENOENT')throw error;names=[];}
+  if(names.length>this.maxFiles)return [];
+  const referenced=[];
+  for(const name of names){
+   try{
+    const envelope=JSON.parse((await safeFile(resolve(this.root,name))).toString());
+    if(envelope?.format!==VERIFICATION_CACHE_VERSION||envelope.key!=='sha256:'+name.slice(0,-5)||typeof envelope.payload?.outputDir!=='string')continue;
+    referenced.push(resolve(envelope.payload.outputDir));
+   }catch{/* ignore invalid receipts */}
+  }
+  const root=resolve(qaByArtifactRoot);await assertStorePath(root);
+  let entries;
+  try{entries=await readdir(root,{withFileTypes:true});}
+  catch(error){if(error.code==='ENOENT')return [];throw error;}
+  const contains=(parent,child)=>{const rel=relative(parent,child);return rel===''||!rel.startsWith('..')&&!isAbsolute(rel);};
+  const removed=[];
+  for(const entry of entries.filter(entry=>entry.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,this.maxFiles)){
+   const path=resolve(root,entry.name);
+   if(referenced.some(output=>contains(path,output)||contains(output,path)))continue;
+   await rm(path,{recursive:true,force:true});removed.push(path);
+  }
+  return removed;
  }
 }

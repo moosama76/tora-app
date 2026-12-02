@@ -26,7 +26,7 @@ export const DEFAULT_VIEWPORTS=Object.freeze([
 
 const stateOrder=['opening','after-first-input','end-card','timeout'];
 const pixelGlyphs=new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.:,+-/\' ']);
-const layoutBlockers=new Set(['stage-overflow','parent-clip-crop','text-overflow','text-illegible','touch-target-small','interactive-overlap','sdk-safe-area-collision','panel-off-center','panel-edge-cramped','backdrop-incomplete','panel-content-overlap','duplicate-visible-copy','header-off-center']);
+const layoutBlockers=new Set(['stage-overflow','parent-clip-crop','text-overflow','text-clipped','rtl-alignment','text-illegible','touch-target-small','interactive-overlap','sdk-safe-area-collision','panel-off-center','panel-edge-cramped','backdrop-incomplete','panel-content-overlap','duplicate-visible-copy','header-off-center']);
 const roleWords={
  win:['win','won','winner','success','successful','victory','victorious','complete','completed','completion','goal','payoff'],
  loss:['loss','lose','lost','failure','failed','fail','gameover','timeout','deadline'],
@@ -1126,6 +1126,8 @@ function layoutRemediation(kind){
   'stage-overflow':'Move or resize the component so its transformed bounds remain inside the stage.',
   'parent-clip-crop':'Resize the child or clipping parent so no visible content is cut off.',
   'text-overflow':'Enable wrapping or auto-fit and enlarge the text container without reducing legibility.',
+  'text-clipped':'Increase the text container height or reduce copy so no rendered lines are clipped.',
+  'rtl-alignment':'Use right or center alignment for right-to-left copy and verify the rendered direction.',
   'text-illegible':'Increase the effective text size and contrast to a readable phone presentation.',
   'touch-target-small':'Provide at least a 44 by 44 CSS-pixel interactive hit area.',
   'interactive-overlap':'Separate interactive hit areas or change stacking so each target is unambiguous.',
@@ -1140,7 +1142,13 @@ function layoutRemediation(kind){
   'header-off-center':'Align centered banner or instruction text horizontally with the panel directly below it in both portrait and landscape.',
  })[kind]??'Repair the reported layout defect and rerun the viewport audit.';
 }
-function addLayoutReport(audit,viewport,state,blockers,warnings){
+function addLayoutReport(audit,viewport,state,blockers,warnings,expectedCopy){
+ if(expectedCopy){
+  const expected=Array.isArray(expectedCopy)?expectedCopy:expectedCopy.include??[];
+  for(const text of expected)if(typeof text!=='string'||!text.trim()||!audit?.texts?.some(row=>row.text.trim()===text.trim()))blockers.push(issue('blocker','localized-copy-missing',null,'Ensure every required localized string is visibly rendered in its intended state.',{viewport,detail:`Required copy was not rendered during ${state}: ${text}`,metrics:{state,expected:text}}));
+  for(const text of Array.isArray(expectedCopy)?[]:expectedCopy.exclude??[])if(audit?.texts?.some(row=>row.text.trim()===String(text).trim()))blockers.push(issue('blocker','localized-copy-leaked',null,'Remove stale source-language copy from the localized state.',{viewport,detail:`Excluded copy was rendered during ${state}: ${text}`,metrics:{state,excluded:text}}));
+ }
+ if(expectedCopy&&(!audit||!Array.isArray(audit.texts)))return;
  if(!audit){
   warnings.push(issue('warning','layout-audit-unavailable',null,'Expose toraRuntime.auditSceneLayout() so clipping, text, hit-area, overlap, and safe-zone checks can run.',{viewport,detail:`No layout audit API was available for ${state}.`}));
   return;
@@ -1236,7 +1244,7 @@ export async function runBrowserQa(options={}){
   }catch(error){
    blockers.push(issue('blocker','layout-audit-failed',null,'Repair the runtime layout audit so every key state can be inspected.',{viewport,detail:`${state}: ${error.message}`,metrics:{state}}));return;
   }
-  addLayoutReport(result,viewport,state,blockers,warnings);
+  addLayoutReport(result,viewport,state,blockers,warnings,options.expectedCopyChecks?.[state]);
  };
  const checkStore=async(targetSession,state)=>{
   const result=await targetSession.verifyStore();
@@ -1341,7 +1349,7 @@ export async function runBrowserQa(options={}){
        const components=project?.components??[],byId=new Map(components.map(c=>[c.id,c]));
        const active=new Set(components.filter(c=>{if(c.sceneId!==sceneId)return false;for(let cur=c;cur;cur=byId.get(cur.parentId))if(cur.prototype)return false;return true;}).map(c=>c.id));
        const res=await targetSession.auditLayout({ids:[...active],interactiveIds:[...new Set([...(project?.events??[]).filter(e=>e.kind==='click'&&active.has(e.componentId)).map(e=>e.componentId),...(project?.gameplay??[]).filter(behavior=>['aim-launch','drag','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind)&&active.has(behavior.componentId)).map(behavior=>behavior.componentId)])],network,minTouchPx:MIN_TOUCH_PX});
-       addLayoutReport(res,viewport,'timeout',blockers,warnings);
+       addLayoutReport(res,viewport,'timeout',blockers,warnings,options.expectedCopyChecks?.timeout);
       }
       await targetSession.setViewport(DEFAULT_VIEWPORTS[1]);
       await checkStore(targetSession,'timeout');
@@ -1380,7 +1388,8 @@ export async function runBrowserQa(options={}){
    }
   }
  }finally{await session.close?.();}
- const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',storeCta:storeChecks,interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied'}});
+ for(const state of Object.keys(options.expectedCopyChecks??{}))if(!states.some(row=>row.state===state&&row.status==='checked'))blockers.push(issue('blocker','localized-copy-state-unavailable',null,'Make every state containing localized copy reachable and auditable.',{detail:`Required localized state was not checked: ${state}`,metrics:{state}}));
+ const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',storeCta:storeChecks,interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied',expectedCopyStates:Object.keys(options.expectedCopyChecks??{})}});
  await writeCreativeQaReport(report,outputDir);return report;
 }
 export const runBrowserAudit=runBrowserQa;

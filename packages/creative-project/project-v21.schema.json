@@ -30,7 +30,9 @@
           "maxLength": 2048
         },
         "language": {
-          "const": "en"
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$"
         }
       },
       "required": [
@@ -1203,6 +1205,13 @@
                       "left",
                       "center",
                       "right"
+                    ]
+                  },
+                  "direction": {
+                    "enum": [
+                      "auto",
+                      "ltr",
+                      "rtl"
                     ]
                   },
                   "color": {

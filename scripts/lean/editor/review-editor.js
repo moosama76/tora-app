@@ -1,4 +1,4 @@
-/* global document,window,fetch,navigator,btoa,atob,crypto,ResizeObserver,Blob,URL,Image,OfflineAudioContext,setTimeout,clearTimeout,setInterval */
+/* global document,window,fetch,navigator,btoa,atob,crypto,ResizeObserver,Blob,URL,URLSearchParams,Image,OfflineAudioContext,setTimeout,clearTimeout,setInterval */
 
 
 export const errorLabels = {
@@ -102,6 +102,27 @@ export function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return Math.round(bytes / 102.4) / 10 + ' KB';
   return Math.round(bytes / 104857.6) / 10 + ' MB';
+}
+
+export function budgetPresentation(budget) {
+  if (!budget) return {label: 'Budget · checking', description: 'Checking the export budget.'};
+  const measurement = budget.measurement === 'measured' ? 'Measured' : 'Estimated';
+  const total = formatBytes(budget.totalBytes ?? 0);
+  const limit = Number.isFinite(budget.targetLimitBytes) ? formatBytes(budget.targetLimitBytes) : '';
+  const label = `${measurement} · ${total}${limit ? ' / ' + limit : ''}`;
+  const status = budget.status === 'over' ? 'over the target limit' : budget.status === 'tight' ? 'near the target limit' : 'within the target limit';
+  return {label, description: `${measurement} export size: ${total}${limit ? ' of ' + limit : ''}, ${status}.`};
+}
+
+export function variantTextDeltas(variant) {
+  const rows = [];
+  for (const [id, override] of Object.entries(variant?.texts ?? {})) {
+    const text = typeof override?.text === 'string' ? override.text : '';
+    const extras = Object.fromEntries(Object.entries(override ?? {}).filter(([key]) => key !== 'text'));
+    rows.push({kind: 'Text', id, text, detail: Object.keys(extras).length ? JSON.stringify(extras) : ''});
+  }
+  for (const [id, text] of Object.entries(variant?.actionTexts ?? {})) rows.push({kind: 'Action text', id, text, detail: ''});
+  return rows;
 }
 
 export function wireAutoGrowTextarea(textarea, {onSubmit, maxHeight = 160} = {}) {
@@ -872,7 +893,7 @@ const playIcon = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="t
 const pauseIcon = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="4.5" y="3.5" width="3.8" height="13" rx="1" fill="currentColor"/><rect x="11.7" y="3.5" width="3.8" height="13" rx="1" fill="currentColor"/></svg>';
 const restartIcon = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M15.8 10a5.8 5.8 0 1 1-1.6-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 2.8v3.6h-3.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-function makePreview(figure, orientation, labelText) {
+function makePreview(figure, orientation, labelText, sharedImageCache) {
   const screen = figure.querySelector('.review-screen');
   const toggleBtn = figure.querySelector('[data-role="toggle-play"]');
   const restartBtn = figure.querySelector('[data-role="restart-play"]');
@@ -899,18 +920,35 @@ function makePreview(figure, orientation, labelText) {
   syncButton();
   if (restartBtn) restartBtn.innerHTML = restartIcon;
 
+  const mount = ({project, assets}) => {
+    runtime?.destroy();
+    runtime = globalThis.ToraNative.mountNative({...project, assets}, canvas, {review: true, sharedImageCache});
+    playing = false;
+    freshStart = true;
+    syncButton();
+  };
+
   return {
     picker,
     toggleBtn,
     restartBtn,
     isPlaying: () => playing,
     orient: () => { figure.dataset.orientation = orientation.value; },
-    mount: ({project, assets}) => {
-      runtime?.destroy();
-      runtime = globalThis.ToraNative.mountNative({...project, assets}, canvas, {review: true});
-      playing = false;
-      freshStart = true;
-      syncButton();
+    mount,
+    applyVariant: data => {
+      const next = {...data.project, assets: data.assets};
+      if (runtime?.canApplyVariantInPlace?.(next)) {
+        try {
+          runtime.applyVariantPreview(next);
+          playing = false;
+          freshStart = true;
+          syncButton();
+          return;
+        } catch (error) {
+          if (error.message !== 'E_NATIVE_VARIANT_REMOUNT') throw error;
+        }
+      }
+      mount(data);
     },
     playback: () => {
       runtime.restart();
@@ -1012,6 +1050,26 @@ export async function openReview(projectId, initialMetadata) {
         </details>
         <button type="button" class="tora-api-pill" id="review-api-pill" data-connected="false">Connect API</button>
         <button type="button" id="review-undo" hidden>Undo</button>
+        <details class="review-menu review-budget" id="review-budget">
+          <summary id="review-budget-summary">Budget · checking</summary>
+          <div class="tora-budget-panel">
+            <p class="tora-budget-intro" id="review-budget-intro">Estimated until this exact export has been packaged.</p>
+            <dl class="tora-budget-breakdown" aria-label="Asset budget breakdown">
+              <div><dt>Images</dt><dd id="review-budget-images">—</dd></div>
+              <div><dt>3D</dt><dd id="review-budget-models">—</dd></div>
+              <div><dt>Audio</dt><dd id="review-budget-audio">—</dd></div>
+            </dl>
+            <div class="tora-budget-assets">
+              <strong>Largest assets</strong>
+              <ol id="review-budget-top"></ol>
+            </div>
+            <p class="tora-export-hint" id="review-budget-unused"></p>
+            <label class="tora-fit-toggle"><input type="checkbox" id="review-auto-fit">Auto-fit to this target’s budget</label>
+            <p class="tora-export-hint">Auto-fit optimizes delivery assets for export; your editable source stays unchanged.</p>
+            <p class="review-error" id="review-budget-error" role="alert"></p>
+            <button type="button" id="review-budget-refresh">Refresh budget</button>
+          </div>
+        </details>
         <details class="review-menu" id="review-export-menu">
           <summary>Export</summary>
           <div class="tora-export-panel">
@@ -1026,6 +1084,8 @@ export async function openReview(projectId, initialMetadata) {
             </form>
             <button type="button" id="review-export" class="review-primary" disabled>Approve &amp; export (Unity Ads)</button>
             <button type="button" id="review-export-draft" disabled>Download browser draft (no store URL)</button>
+            <button type="button" id="review-export-matrix" disabled>Export variant matrix</button>
+            <section class="tora-matrix-job" id="review-matrix-job" aria-label="Variant matrix export" role="status" aria-live="polite" hidden></section>
             <button type="button" id="review-bundle" disabled>Download editable project (.tora.json)</button>
             <p class="tora-export-hint" id="review-export-verification">Export checks cover static structure and mock-host lifecycle only. Verify the exact file in the selected network's official preview tool and on physical iOS/Android devices before launch. This is not official network acceptance.</p>
           </div>
@@ -1041,6 +1101,21 @@ export async function openReview(projectId, initialMetadata) {
             <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
           </select>
         </div>
+        <section class="review-variants" aria-label="Creative variants">
+          <div class="review-variant-strip" id="review-variant-strip" role="group" aria-label="Preview variant"></div>
+          <details class="review-variant-delta" id="review-variant-delta" hidden>
+            <summary id="review-variant-delta-summary">Variant changes</summary>
+            <div class="review-variant-delta-body">
+              <div class="review-variant-delta-list" id="review-variant-delta-list"></div>
+              <p class="review-variant-diagnostics" id="review-variant-diagnostics"></p>
+              <div class="review-actions">
+                <button type="button" id="review-variant-compare">Compare vs Base</button>
+                <button type="button" id="review-variant-reset">Reset to Base</button>
+              </div>
+            </div>
+          </details>
+          <p class="review-variant-status" id="review-variant-status" role="status"></p>
+        </section>
         <div id="review-previews" class="review-previews" data-compare="false" data-orientation="portrait">
           <figure id="review-before" class="review-preview" data-orientation="portrait">
             <div class="review-preview-bar">
@@ -1145,15 +1220,80 @@ export async function openReview(projectId, initialMetadata) {
         </div>
       </aside>
     </main>
+    <dialog class="tora-modal" id="review-variant-dialog" aria-labelledby="review-variant-dialog-title">
+      <form class="tora-modal-card tora-variant-form" id="review-variant-form">
+        <div class="tora-modal-head">
+          <div><h2 id="review-variant-dialog-title">Create a variant</h2><p class="tora-modal-sub">Start with a small, reusable override. The Base creative stays unchanged.</p></div>
+          <button type="button" class="tora-modal-close" id="review-variant-close" aria-label="Close">×</button>
+        </div>
+        <label>Variant ID
+          <input id="review-variant-id" type="text" required pattern="[a-z][a-z0-9-]{1,47}" maxlength="48" autocomplete="off" placeholder="short-hook">
+        </label>
+        <label>Label
+          <input id="review-variant-label" type="text" required maxlength="60" autocomplete="off" placeholder="Short hook">
+        </label>
+        <label>Preset
+          <select id="review-variant-preset">
+            <option value="shorter-hook">Shorter hook</option>
+            <option value="easier-win">Easier win</option>
+            <option value="high-contrast-cta">High-contrast CTA</option>
+            <option value="locale">Locale</option>
+            <option value="custom">Custom (empty overlay)</option>
+          </select>
+        </label>
+        <label id="review-variant-language-wrap" hidden>Language tag
+          <input id="review-variant-language" type="text" maxlength="16" autocomplete="off" placeholder="en-US">
+        </label>
+        <div id="review-variant-localization-fields" class="tora-variant-localization" hidden>
+          <p class="tora-export-hint">Translate every visible string. Maps use record IDs as keys and localized strings as values; runtime actions use <code>bindingId:actionIndex</code>.</p>
+          <label>Component text map (JSON)<textarea id="review-variant-texts" rows="3" spellcheck="false">{}</textarea></label>
+          <label>Runtime action text map (JSON)<textarea id="review-variant-action-texts" rows="3" spellcheck="false">{}</textarea></label>
+          <label>String variable map (JSON)<textarea id="review-variant-variables" rows="3" spellcheck="false">{}</textarea></label>
+        </div>
+        <p class="review-error" id="review-variant-error" role="alert"></p>
+        <div class="tora-modal-actions"><button type="submit" class="review-primary" id="review-variant-create">Create &amp; preview</button></div>
+      </form>
+    </dialog>
+    <dialog class="tora-modal" id="review-matrix-dialog" aria-labelledby="review-matrix-dialog-title">
+      <form class="tora-modal-card tora-matrix-form" id="review-matrix-form">
+        <div class="tora-modal-head">
+          <div><h2 id="review-matrix-dialog-title">Export variant matrix</h2><p class="tora-modal-sub">Runs in the background against this revision. Failures are shown first; successful exports are still written.</p></div>
+          <button type="button" class="tora-modal-close" id="review-matrix-close" aria-label="Close">×</button>
+        </div>
+        <fieldset><legend>Variants</legend><div class="tora-matrix-choices" id="review-matrix-variants"></div></fieldset>
+        <fieldset><legend>Network targets</legend><div class="tora-matrix-choices" id="review-matrix-targets"></div></fieldset>
+        <p class="tora-export-hint" id="review-matrix-fit"></p>
+        <p class="review-error" id="review-matrix-error" role="alert"></p>
+        <div class="tora-modal-actions"><button type="submit" class="review-primary" id="review-matrix-start">Start matrix export</button></div>
+      </form>
+    </dialog>
   `);
 
   const orientation = $('review-orientation');
-  const before = makePreview($('review-before'), orientation, 'Before');
-  const after = makePreview($('review-after'), orientation, 'After');
+  const sharedImageCache = new Map();
+  const before = makePreview($('review-before'), orientation, 'Before', sharedImageCache);
+  const after = makePreview($('review-after'), orientation, 'After', sharedImageCache);
   const prefix = '/api/projects/' + encodeURIComponent(projectId);
   const api = (route, body) => reviewRequest(prefix + route, body);
   let metadata = initialMetadata;
+  metadata.variants ??= {format: 'tora-variants-1', revision: 0, variants: []};
   let displayedRevision;
+  let displayedVariantId;
+  let displayedVariantHash;
+  let activeVariantId = 'base';
+  let variantCompare = false;
+  let variantDrawSignature;
+  let variantSwitchVersion = 0;
+  let budgetRequestVersion = 0;
+  let budgetKey;
+  let budgetData;
+  let budgetError;
+  let matrixJob;
+  let matrixPollVersion = 0;
+  let matrixPollTimer;
+  let matrixPollError;
+  let matrixExpected = 0;
+  let matrixRevisionId;
   let candidateId;
   let comparisonVersion;
   let moment;
@@ -1199,9 +1339,12 @@ export async function openReview(projectId, initialMetadata) {
   };
   const updateExportButton = () => {
     const target = selectedExportTarget();
-    $('review-export').textContent = metadata.accepted ? `Export for ${target.label}` : `Approve & export for ${target.label}`;
-    $('review-store-url').required = Boolean(target.requiresStoreUrl);
-    const requirement = document.querySelector('#review-store .tora-optional-tag'); if (requirement) requirement.textContent = target.requiresStoreUrl ? '(required)' : '(dashboard configured)';
+    const variant = activeVariant();
+    const variantSuffix = variant ? ` · ${variant.label}` : '';
+    $('review-export').textContent = (metadata.accepted ? `Export for ${target.label}` : `Approve & export for ${target.label}`) + variantSuffix;
+    $('review-export-matrix').disabled = !metadata.variants.variants.length || Boolean(candidateId);
+    $('review-store-url').required = Boolean(target.requiresStoreUrl && !variant?.storeUrl);
+    const requirement = document.querySelector('#review-store .tora-optional-tag'); if (requirement) requirement.textContent = target.requiresStoreUrl ? (variant?.storeUrl ? '(variant configured)' : '(required)') : '(dashboard configured)';
     const note = $('review-export-verification');
     if (note) {
       note.replaceChildren();
@@ -1217,6 +1360,7 @@ export async function openReview(projectId, initialMetadata) {
       }
       note.append(document.createTextNode(' and on physical iOS/Android devices before launch.'));
     }
+    void refreshBudget();
   };
   renderExportTargets();
   exportTargetSelect.onchange = updateExportButton;
@@ -1284,6 +1428,57 @@ export async function openReview(projectId, initialMetadata) {
       return result;
     };
   }
+
+  function renderBudget() {
+    const summary = $('review-budget-summary');
+    const presentation = budgetPresentation(budgetData);
+    summary.textContent = budgetError ? 'Budget · unavailable' : presentation.label;
+    summary.setAttribute('aria-label', budgetError ? 'Export budget unavailable. Open for details.' : presentation.description);
+    $('review-budget').dataset.status = budgetError ? 'unavailable' : budgetData?.status ?? 'loading';
+    $('review-budget-images').textContent = budgetData ? formatBytes(budgetData.images2dBytes ?? 0) : '—';
+    $('review-budget-models').textContent = budgetData ? formatBytes(budgetData.models3dBytes ?? 0) : '—';
+    $('review-budget-audio').textContent = budgetData ? formatBytes(budgetData.audioBytes ?? 0) : '—';
+    $('review-budget-intro').textContent = budgetData?.measurement === 'measured'
+      ? 'Measured from the cached package for this exact revision, variant, target, and fit setting.'
+      : 'Estimated before final packaging; measured after this exact export is packaged.';
+    $('review-budget-top').replaceChildren(...(budgetData?.topAssets ?? []).map(asset => {
+      const item = reviewElement('li');
+      item.append(reviewElement('strong', asset.id), reviewElement('span', formatBytes(asset.rawBytes ?? asset.bytes ?? 0) + (asset.unused ? ' · unused' : '')));
+      return item;
+    }));
+    $('review-budget-unused').textContent = budgetData
+      ? budgetData.unusedAssetCount ? `${budgetData.unusedAssetCount} unused asset${budgetData.unusedAssetCount === 1 ? '' : 's'} can be dropped by Auto-fit.` : 'No unused assets detected.'
+      : '';
+    $('review-budget-error').textContent = budgetError ?? '';
+  }
+
+  async function refreshBudget(force = false) {
+    const target = selectedExportTarget();
+    if (!target || !metadata.expected) return;
+    const revisionId = metadata.expected.revisionId;
+    const fit = $('review-auto-fit').checked;
+    const key = JSON.stringify([revisionId, target.id, activeVariantId, fit]);
+    if (!force && key === budgetKey) return;
+    const version = ++budgetRequestVersion;
+    budgetKey = key;
+    budgetData = undefined;
+    budgetError = undefined;
+    renderBudget();
+    const query = new URLSearchParams({target: target.id, variant: activeVariantId, fit: String(fit), revision: revisionId});
+    try {
+      const result = await api('/budget?' + query);
+      if (version !== budgetRequestVersion) return;
+      budgetData = result;
+      budgetError = undefined;
+    } catch (error) {
+      if (version !== budgetRequestVersion) return;
+      budgetError = errorLabels[error.message] ?? error.message;
+    }
+    renderBudget();
+  }
+
+  $('review-auto-fit').onchange = () => { void refreshBudget(true); };
+  $('review-budget-refresh').onclick = () => { void refreshBudget(true); };
 
   function stopWinSoundPreview() {
     const running = previewAudio;
@@ -1381,10 +1576,12 @@ export async function openReview(projectId, initialMetadata) {
   });
 
   function syncComparisonChoice() {
-    $('review-before').dataset.selected = String(Boolean(candidateId) && comparisonVersion === 'before');
-    $('review-after').dataset.selected = String(Boolean(candidateId) && comparisonVersion === 'after');
+    const comparing = Boolean(candidateId) || variantCompare;
+    $('review-before').dataset.selected = String(comparing && comparisonVersion === 'before');
+    $('review-after').dataset.selected = String(comparing && comparisonVersion === 'after');
     $('review-replay-change').disabled = false;
     updateWinSoundApply();
+    drawVariants();
   }
 
   function paintOutline() {
@@ -1531,7 +1728,7 @@ export async function openReview(projectId, initialMetadata) {
   function selectMoment(next) {
     moment = next;
     before.seek(moment);
-    if (candidateId) after.seek(moment);
+    if (candidateId || variantCompare) after.seek(moment);
     before.picker.dataset.active = attachment.hidden ? 'false' : 'true';
     for (const button of $('review-moments').children)
       button.setAttribute('aria-pressed', String(button.dataset.moment === moment));
@@ -1592,19 +1789,225 @@ export async function openReview(projectId, initialMetadata) {
     strip.replaceChildren(chip);
   }
 
+  function activeVariant() {
+    return metadata.variants?.variants.find(variant => variant.id === activeVariantId);
+  }
+
+  function clearVariantComparison() {
+    if (!variantCompare) return;
+    variantCompare = false;
+    comparisonVersion = undefined;
+    after.hide();
+    $('review-previews').dataset.compare = 'false';
+    $('review-before').querySelector('figcaption').hidden = true;
+    $('review-after').querySelector('figcaption').textContent = 'After';
+    syncComparisonChoice();
+  }
+
+  function drawVariants() {
+    const variants = metadata.variants?.variants ?? [];
+    const signature = JSON.stringify([variants, metadata.variants?.diagnostics, activeVariantId, candidateId, variantCompare]);
+    if (signature === variantDrawSignature) return;
+    variantDrawSignature = signature;
+    const strip = $('review-variant-strip');
+    const choices = [];
+    const choice = (id, label) => {
+      const button = reviewElement('button', label, 'review-variant-pill');
+      button.type = 'button';
+      button.id = 'review-variant-' + id;
+      button.disabled = Boolean(candidateId);
+      button.setAttribute('aria-pressed', String(activeVariantId === id));
+      button.onclick = handle(() => selectVariant(id));
+      return button;
+    };
+    if (variants.length) {
+      choices.push(choice('base', 'Base'));
+      for (const variant of variants) choices.push(choice(variant.id, variant.label));
+    }
+    const add = reviewElement('button', '+ Variant', 'review-variant-add');
+    add.type = 'button';
+    add.id = 'review-variant-add';
+    add.disabled = Boolean(candidateId);
+    add.setAttribute('aria-haspopup', 'dialog');
+    add.onclick = () => {
+      $('review-variant-error').textContent = '';
+      $('review-variant-form').reset();
+      $('review-variant-language-wrap').hidden = true;
+      $('review-variant-localization-fields').hidden = true;
+      $('review-variant-language').required = false;
+      for (const [id, key] of [['review-variant-texts', 'texts'], ['review-variant-action-texts', 'actionTexts'], ['review-variant-variables', 'variables']]) $(id).value = JSON.stringify(metadata.variants.localizable?.[key] ?? {}, null, 2);
+      $('review-variant-dialog').showModal();
+      $('review-variant-id').focus();
+    };
+    choices.push(add);
+    strip.replaceChildren(...choices);
+
+    const variant = activeVariant();
+    $('review-variant-delta').hidden = !variant;
+    if (variant) {
+      $('review-variant-delta-summary').textContent = `Changes · ${variant.label}`;
+      const rows = variantTextDeltas(variant);
+      const list = $('review-variant-delta-list');
+      if (rows.length) {
+        list.replaceChildren(...rows.map(row => {
+          const item = reviewElement('div', '', 'review-variant-delta-row');
+          item.append(reviewElement('span', row.kind, 'tora-pill'), reviewElement('code', row.id), reviewElement('p', row.text || '(no text override)'));
+          if (row.detail) item.append(reviewElement('code', row.detail));
+          return item;
+        }));
+      } else {
+        list.replaceChildren(reviewElement('p', 'No text or action-text overrides. Other preset changes still apply in the preview.'));
+      }
+      const diagnostics = (metadata.variants?.diagnostics ?? []).filter(item => item.variantId === variant.id);
+      $('review-variant-diagnostics').textContent = diagnostics.map(item => `${item.recordId ? item.recordId + ': ' : ''}${item.reason ?? item.code}`).join('\n');
+      $('review-variant-compare').textContent = variantCompare ? 'Close comparison' : 'Compare vs Base';
+      $('review-variant-compare').disabled = Boolean(candidateId);
+      $('review-variant-reset').disabled = Boolean(candidateId);
+    }
+    updateExportButton();
+  }
+
+  const assetsByRevision = new Map();
+  async function revisionAssets(revision) {
+    if (assetsByRevision.has(revision)) return assetsByRevision.get(revision);
+    const render = await api('/render?revision=' + encodeURIComponent(revision));
+    assetsByRevision.set(revision, render.assets);
+    while (assetsByRevision.size > 4) assetsByRevision.delete(assetsByRevision.keys().next().value);
+    return render.assets;
+  }
+
   async function projectData(revision) {
     const encoded = encodeURIComponent(revision);
-    const [document, render] = await Promise.all([api('?revision=' + encoded), api('/render?revision=' + encoded)]);
-    return {project: document.project, assets: render.assets};
+    const [document, assets] = await Promise.all([api('?revision=' + encoded), revisionAssets(revision)]);
+    return {project: document.project, assets};
+  }
+
+  async function previewData(revision, variantId) {
+    if (variantId === 'base') return projectData(revision);
+    const query = new URLSearchParams({variant: variantId, revision});
+    const [materialized, assets] = await Promise.all([api('/variants?' + query), revisionAssets(revision)]);
+    return {project: {...materialized.project, assets}, assets, variant: materialized.variant};
   }
 
   async function mountCurrent() {
     const revision = metadata.expected.revisionId;
-    before.mount(await projectData(revision));
+    const variantId = activeVariantId;
+    const variantHash = metadata.variants?.hash;
+    const data = await previewData(revision, variantId);
+    if (variantId !== activeVariantId || revision !== metadata.expected.revisionId) return;
+    before.mount(data);
     displayedRevision = revision;
+    displayedVariantId = variantId;
+    displayedVariantHash = variantHash;
     if (moment && metadata.moments.some(item => item.id === moment)) selectMoment(moment);
     else before.playback();
   }
+
+  async function selectVariant(id) {
+    if (candidateId) throw Error('Choose Use this version or Discard before switching variants.');
+    if (id === activeVariantId && !variantCompare) return;
+    if (id !== 'base' && !metadata.variants.variants.some(variant => variant.id === id)) throw Error('That variant is no longer available.');
+    const version = ++variantSwitchVersion;
+    const revision = metadata.expected.revisionId;
+    clearVariantComparison();
+    activeVariantId = id;
+    drawVariants();
+    updateExportButton();
+    $('review-variant-status').textContent = 'Loading ' + (activeVariant()?.label ?? 'Base') + '…';
+    try {
+      const data = await previewData(revision, id);
+      if (version !== variantSwitchVersion || id !== activeVariantId || revision !== metadata.expected.revisionId) return;
+      before.applyVariant(data);
+      displayedRevision = revision;
+      displayedVariantId = id;
+      displayedVariantHash = metadata.variants?.hash;
+      if (moment && metadata.moments.some(item => item.id === moment)) selectMoment(moment);
+      else before.playback();
+      $('review-variant-status').textContent = 'Previewing ' + (activeVariant()?.label ?? 'Base') + '.';
+    } catch (error) {
+      if (version === variantSwitchVersion) $('review-variant-status').textContent = '';
+      throw error;
+    }
+  }
+
+  async function compareActiveVariant() {
+    if (candidateId) throw Error('Choose Use this version or Discard before comparing a variant.');
+    if (variantCompare) {
+      clearVariantComparison();
+      await mountCurrent();
+      drawVariants();
+      return;
+    }
+    const variant = activeVariant();
+    if (!variant) return;
+    const version = ++variantSwitchVersion;
+    const revision = metadata.expected.revisionId;
+    $('review-variant-status').textContent = 'Loading Base comparison…';
+    const [baseline, selected] = await Promise.all([projectData(revision), previewData(revision, variant.id)]);
+    if (version !== variantSwitchVersion || variant.id !== activeVariantId || revision !== metadata.expected.revisionId) return;
+    before.mount(baseline);
+    after.show();
+    after.mount(selected);
+    displayedRevision = revision;
+    displayedVariantId = 'base';
+    displayedVariantHash = metadata.variants?.hash;
+    variantCompare = true;
+    comparisonVersion = undefined;
+    toggleAttachment(false);
+    $('review-previews').dataset.compare = 'true';
+    $('review-before').querySelector('figcaption').textContent = 'Base';
+    $('review-before').querySelector('figcaption').hidden = false;
+    $('review-after').querySelector('figcaption').textContent = variant.label;
+    const checkpoint = moment && metadata.moments.some(item => item.id === moment) ? moment : metadata.moments[0]?.id;
+    if (checkpoint) selectMoment(checkpoint);
+    else { before.playback(); after.playback(); }
+    $('review-variant-status').textContent = '';
+    syncComparisonChoice();
+    drawVariants();
+  }
+
+  $('review-variant-compare').onclick = handle(compareActiveVariant);
+  $('review-variant-reset').onclick = handle(() => selectVariant('base'));
+  $('review-variant-close').onclick = () => $('review-variant-dialog').close();
+  $('review-variant-dialog').addEventListener('click', event => {
+    if (event.target === $('review-variant-dialog')) $('review-variant-dialog').close();
+  });
+  $('review-variant-preset').onchange = event => {
+    const locale = event.target.value === 'locale';
+    $('review-variant-language-wrap').hidden = !locale;
+    $('review-variant-localization-fields').hidden = !locale;
+    $('review-variant-language').required = locale;
+  };
+  $('review-variant-form').onsubmit = handle(async () => {
+    const submit = $('review-variant-create');
+    submit.disabled = true;
+    $('review-variant-error').textContent = '';
+    try {
+      const preset = $('review-variant-preset').value, locale = preset === 'locale', readMap = id => {
+        const value = JSON.parse($(id).value || '{}');
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(entry => typeof entry !== 'string')) throw Error('Translation maps must contain string values.');
+        return value;
+      };
+      const localization = locale ? {texts: readMap('review-variant-texts'), actionTexts: readMap('review-variant-action-texts'), variables: readMap('review-variant-variables')} : {};
+      const created = await api('/variants', {
+        action: 'preset',
+        id: $('review-variant-id').value.trim(),
+        label: $('review-variant-label').value.trim(),
+        preset,
+        ...(preset === 'locale' ? {language: $('review-variant-language').value.trim(), ...localization} : {}),
+        expectedVariantRevision: metadata.variants.revision,
+      });
+      metadata.variants = {...metadata.variants, ...created};
+      variantDrawSignature = undefined;
+      $('review-variant-dialog').close();
+      $('review-variant-form').reset();
+      await selectVariant(created.variant.id);
+    } catch (error) {
+      $('review-variant-error').textContent = errorLabels[error.message] ?? error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
 
   async function closeCandidate() {
     candidateId = undefined;
@@ -1612,7 +2015,9 @@ export async function openReview(projectId, initialMetadata) {
     after.hide();
     $('review-previews').dataset.compare = 'false';
     $('review-replay-change').hidden = true;
+    $('review-before').querySelector('figcaption').textContent = 'Before';
     $('review-before').querySelector('figcaption').hidden = true;
+    $('review-after').querySelector('figcaption').textContent = 'After';
     syncComparisonChoice();
     await mountCurrent();
     requestSignature = undefined;
@@ -1632,18 +2037,23 @@ export async function openReview(projectId, initialMetadata) {
   }
 
   async function mountComparison(request) {
+    clearVariantComparison();
     const [baseline, candidate] = await Promise.all([
-      displayedRevision === request.expected.revisionId ? undefined : projectData(request.expected.revisionId),
+      displayedRevision === request.expected.revisionId && displayedVariantId === 'base' ? undefined : projectData(request.expected.revisionId),
       api('/review?candidate=' + encodeURIComponent(request.id)),
     ]);
     if (baseline) {
       before.mount(baseline);
       displayedRevision = request.expected.revisionId;
+      displayedVariantId = 'base';
+      displayedVariantHash = metadata.variants?.hash;
     }
     comparisonVersion = undefined;
     toggleAttachment(false);
     $('review-previews').dataset.compare = 'true';
+    $('review-before').querySelector('figcaption').textContent = 'Before';
     $('review-before').querySelector('figcaption').hidden = false;
+    $('review-after').querySelector('figcaption').textContent = 'After';
     after.show();
     after.mount(candidate);
     candidateId = request.id;
@@ -1891,6 +2301,14 @@ export async function openReview(projectId, initialMetadata) {
 
   async function updateMetadata(fetchLatest = true, automaticCompare = false) {
     if (fetchLatest) metadata = await api('/review');
+    metadata.variants ??= {format: 'tora-variants-1', revision: 0, variants: []};
+    if (activeVariantId !== 'base' && !metadata.variants.variants.some(variant => variant.id === activeVariantId)) {
+      activeVariantId = 'base';
+      variantSwitchVersion++;
+      clearVariantComparison();
+    }
+    const variantContextChanged = displayedVariantHash !== metadata.variants.hash;
+    if (variantCompare && (displayedRevision !== metadata.expected.revisionId || variantContextChanged)) clearVariantComparison();
     $('review-title').textContent = metadata.name;
     $('review-model-choice').hidden = !metadata.paidFeedbackModel;
     updateRouteHint();
@@ -1906,10 +2324,11 @@ export async function openReview(projectId, initialMetadata) {
     drawQuickChips();
     drawWinSoundControls();
     $('review-undo').hidden = !metadata.canUndo;
+    drawVariants();
     updateExportButton();
     const isDraftStore = url => !url || url === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(url);
     if (document.activeElement !== $('review-store-url')) $('review-store-url').value = isDraftStore(metadata.storeUrl) ? '' : (metadata.storeUrl ?? '');
-    if (!candidateId && !staleNote && displayedRevision !== metadata.expected.revisionId) await mountCurrent();
+    if (!candidateId && !variantCompare && !staleNote && (displayedRevision !== metadata.expected.revisionId || displayedVariantId !== activeVariantId || variantContextChanged)) await mountCurrent();
     drawRequests();
     const candidate = metadata.requests.findLast(request => request.status === 'candidate' && onCurrentVersion(request));
     if (automaticCompare && candidate && !candidateId && !draftText.value.trim() && !queuedNotes.length) await compare(candidate);
@@ -1940,7 +2359,7 @@ export async function openReview(projectId, initialMetadata) {
       target.freeze();
       return;
     }
-    if (candidateId) {
+    if (candidateId || variantCompare) {
       comparisonVersion = version;
       other.freeze();
       syncComparisonChoice();
@@ -1969,7 +2388,7 @@ export async function openReview(projectId, initialMetadata) {
     before.orient();
     after.orient();
     before.freeze();
-    if (candidateId) after.freeze();
+    if (candidateId || variantCompare) after.freeze();
     if (moment && metadata.moments.some(item => item.id === moment)) selectMoment(moment);
   });
 
@@ -2230,6 +2649,174 @@ export async function openReview(projectId, initialMetadata) {
     }
   });
 
+  function updateMatrixStart() {
+    const variants = [...$('review-matrix-variants').querySelectorAll('input:checked')].length;
+    const targets = [...$('review-matrix-targets').querySelectorAll('input:checked')].length;
+    $('review-matrix-start').disabled = !variants || !targets;
+  }
+
+  function renderMatrixChoices() {
+    $('review-matrix-variants').replaceChildren(...metadata.variants.variants.map(variant => {
+      const label = reviewElement('label');
+      const input = reviewElement('input');
+      input.type = 'checkbox';
+      input.value = variant.id;
+      input.checked = true;
+      input.onchange = updateMatrixStart;
+      label.append(input, reviewElement('span', variant.label));
+      return label;
+    }));
+    $('review-matrix-targets').replaceChildren(...exportTargets.map(target => {
+      const label = reviewElement('label');
+      const input = reviewElement('input');
+      input.type = 'checkbox';
+      input.value = target.id;
+      input.checked = target.id === selectedExportTarget().id;
+      input.onchange = updateMatrixStart;
+      label.append(input, reviewElement('span', target.label));
+      return label;
+    }));
+    $('review-matrix-fit').textContent = $('review-auto-fit').checked ? 'Auto-fit is on for every export in this matrix.' : 'Auto-fit is off. Over-budget entries may fail independently.';
+    $('review-matrix-error').textContent = '';
+    updateMatrixStart();
+  }
+
+  function drawMatrixJob() {
+    const panel = $('review-matrix-job');
+    if (!matrixJob) {
+      panel.hidden = true;
+      panel.replaceChildren();
+      return;
+    }
+    panel.hidden = false;
+    const failures = matrixJob.failures ?? [];
+    const exports = matrixJob.exports ?? [];
+    const terminal = new Set((matrixJob.progress ?? []).filter(item => ['passed', 'failed'].includes(item.status)).map(item => `${item.variantId}:${item.target}`));
+    const heading = reviewElement('div', '', 'tora-matrix-heading');
+    const status = matrixPollError ? 'Polling paused' : matrixJob.status === 'RUNNING' ? 'Running' : failures.length || matrixJob.status === 'FAILED' ? 'Needs attention' : 'Exported';
+    heading.append(reviewElement('strong', 'Matrix export'), reviewElement('span', status, 'tora-status-badge'));
+    const nodes = [heading];
+    if (matrixRevisionId) nodes.push(reviewElement('p', `Pinned to revision ${matrixRevisionId.slice(0, 12)}${matrixRevisionId.length > 12 ? '…' : ''}`, 'tora-export-hint'));
+    if (matrixJob.status === 'RUNNING') {
+      const progress = reviewElement('progress');
+      progress.max = Math.max(1, matrixExpected);
+      progress.value = Math.min(terminal.size, matrixExpected);
+      progress.setAttribute('aria-label', `Matrix export progress: ${terminal.size} of ${matrixExpected} complete`);
+      nodes.push(progress, reviewElement('p', `${terminal.size} of ${matrixExpected} combinations finished. You can keep working.`, 'tora-export-hint'));
+    }
+    if (failures.length) {
+      const box = reviewElement('div', '', 'tora-matrix-failures');
+      box.append(reviewElement('h3', `Failed combinations (${failures.length})`));
+      const list = reviewElement('ul');
+      for (const failure of failures) {
+        const item = reviewElement('li');
+        const variant = metadata.variants.variants.find(item => item.id === failure.variantId);
+        const target = exportTargets.find(item => item.id === failure.target);
+        const link = reviewElement('a', `${variant?.label ?? failure.variantId} · ${target?.label ?? failure.target}`);
+        link.href = '#review-variant-' + failure.variantId;
+        link.onclick = handle(async () => {
+          $('review-export-menu').open = false;
+          await selectVariant(failure.variantId);
+        });
+        item.append(link, reviewElement('p', errorLabels[failure.error] ?? failure.error ?? 'Export failed.'));
+        const blockers = Array.isArray(failure.blockers) ? failure.blockers : [];
+        if (blockers.length) {
+          const reasons = reviewElement('ul');
+          for (const blocker of blockers) reasons.append(reviewElement('li', blocker.message ?? blocker.detail ?? blocker.defectKind ?? blocker.code ?? 'Export check failed.'));
+          item.append(reasons);
+        }
+        list.append(item);
+      }
+      box.append(list);
+      nodes.push(box);
+    }
+    if (matrixJob.error) nodes.push(reviewElement('p', errorLabels[matrixJob.error] ?? matrixJob.error, 'review-error'));
+    if (matrixPollError) {
+      nodes.push(reviewElement('p', matrixPollError, 'review-error'));
+      const retry = reviewElement('button', 'Retry status');
+      retry.type = 'button';
+      retry.onclick = () => {
+        matrixPollError = undefined;
+        drawMatrixJob();
+        void pollMatrixJob(matrixJob.jobId, matrixPollVersion);
+      };
+      nodes.push(retry);
+    }
+    if (exports.length) {
+      const details = reviewElement('details', '', 'tora-matrix-successes');
+      details.append(reviewElement('summary', `${exports.length} successful export${exports.length === 1 ? '' : 's'}`));
+      const list = reviewElement('ul');
+      for (const item of exports) {
+        const variant = metadata.variants.variants.find(variant => variant.id === item.variantId);
+        const target = exportTargets.find(target => target.id === item.target);
+        const row = reviewElement('li', `${variant?.label ?? item.variantId} · ${target?.label ?? item.target}`);
+        if (item.output) row.append(reviewElement('code', item.output));
+        list.append(row);
+      }
+      details.append(list);
+      nodes.push(details);
+    }
+    if (matrixJob.outputDir) nodes.push(reviewElement('p', 'Output: ' + matrixJob.outputDir + ' · matrix-summary.json', 'tora-export-hint'));
+    if (matrixJob.status !== 'RUNNING') nodes.push(reviewElement('p', 'Static and mock-host checks are not official network acceptance. Verify successful artifacts in official preview tools and on physical devices.', 'tora-export-hint'));
+    panel.replaceChildren(...nodes);
+  }
+
+  async function pollMatrixJob(jobId, version) {
+    try {
+      const result = await api('/export-matrix/' + encodeURIComponent(jobId));
+      if (version !== matrixPollVersion || matrixJob?.jobId !== jobId) return;
+      matrixJob = result;
+      matrixPollError = undefined;
+      drawMatrixJob();
+      if (result.status === 'RUNNING') matrixPollTimer = setTimeout(() => { void pollMatrixJob(jobId, version); }, 900);
+    } catch (error) {
+      if (version !== matrixPollVersion || matrixJob?.jobId !== jobId) return;
+      matrixPollError = errorLabels[error.message] ?? error.message;
+      drawMatrixJob();
+    }
+  }
+
+  $('review-export-matrix').onclick = handle(() => {
+    if (candidateId) throw Error('Choose Use this version or Discard before exporting a variant matrix.');
+    if (!metadata.variants.variants.length) throw Error('Create a variant before exporting a matrix.');
+    renderMatrixChoices();
+    $('review-matrix-dialog').showModal();
+  });
+  $('review-matrix-close').onclick = () => $('review-matrix-dialog').close();
+  $('review-matrix-dialog').addEventListener('click', event => {
+    if (event.target === $('review-matrix-dialog')) $('review-matrix-dialog').close();
+  });
+  $('review-matrix-form').onsubmit = handle(async () => {
+    const variants = [...$('review-matrix-variants').querySelectorAll('input:checked')].map(input => input.value);
+    const targets = [...$('review-matrix-targets').querySelectorAll('input:checked')].map(input => input.value);
+    if (!variants.length || !targets.length) return;
+    const submit = $('review-matrix-start');
+    submit.disabled = true;
+    $('review-matrix-error').textContent = '';
+    try {
+      const revisionId = metadata.expected.revisionId;
+      const started = await api('/export-matrix', {
+        revisionId,
+        variants,
+        targets,
+        fitTargetBudget: $('review-auto-fit').checked,
+      });
+      clearTimeout(matrixPollTimer);
+      const version = ++matrixPollVersion;
+      matrixJob = {jobId: started.jobId, status: 'RUNNING', progress: []};
+      matrixExpected = variants.length * targets.length;
+      matrixRevisionId = revisionId;
+      matrixPollError = undefined;
+      $('review-matrix-dialog').close();
+      drawMatrixJob();
+      void pollMatrixJob(started.jobId, version);
+    } catch (error) {
+      $('review-matrix-error').textContent = errorLabels[error.message] ?? error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
   async function syncOptionalStoreUrl() {
     const entered = $('review-store-url').value.trim();
     if (entered === metadata.storeUrl || (!entered && selectedExportTarget().requiresStoreUrl)) return;
@@ -2254,29 +2841,45 @@ export async function openReview(projectId, initialMetadata) {
   $('review-export').onclick = handle(async () => {
     if (candidateId) throw Error('Choose Use this version or Discard before exporting.');
     const target = selectedExportTarget();
+    const variant = activeVariant();
     await syncOptionalStoreUrl();
-    if (target.requiresStoreUrl && (!metadata.storeUrl || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(metadata.storeUrl))) {
+    const storeUrl = variant?.storeUrl ?? metadata.storeUrl;
+    if (target.requiresStoreUrl && (!storeUrl || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(storeUrl))) {
       $('review-store-url').focus();
-      throw Error(metadata.storeUrl ? 'E_ARTIFACT_PLACEHOLDER' : 'E_NATIVE_STORE');
+      throw Error(storeUrl ? 'E_ARTIFACT_PLACEHOLDER' : 'E_NATIVE_STORE');
     }
     const {revisionId, contentHash} = metadata.expected;
-    const artifact = await api('/export', {revisionId, target: target.id});
+    const artifact = await api('/export', {
+      revisionId,
+      target: target.id,
+      fitTargetBudget: $('review-auto-fit').checked,
+      ...(variant ? {variantId: variant.id} : {}),
+    });
     if (!metadata.accepted) await api('/accept', {revisionId, contentHash});
+    const variantSuffix = variant ? '-' + variant.id : '';
     if (artifact.archiveBase64) {
       const bytes = Uint8Array.from(atob(artifact.archiveBase64), character => character.charCodeAt(0));
-      download(artifact.archiveFilename ?? projectId + '-' + target.filenameSuffix + '.zip', bytes, 'application/zip');
-    } else download(projectId + '-' + target.filenameSuffix + '.html', artifact.html, 'text/html');
-    const draftHint = metadata.storeUrl === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' ? ' Replace the draft Store URL before uploading to a live campaign.' : '';
-    feedbackStatus.textContent = `Approved revision downloaded for ${target.label}. Static and mock-host checks passed; official preview and device verification are still required.${draftHint}`;
+      download(artifact.archiveFilename ?? projectId + variantSuffix + '-' + target.filenameSuffix + '.zip', bytes, 'application/zip');
+    } else download(target.id === 'standalone-browser-draft' ? projectId + variantSuffix + '-draft.html' : 'index.html', artifact.html, 'text/html');
+    const draftHint = storeUrl === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' ? ' Replace the draft Store URL before uploading to a live campaign.' : '';
+    feedbackStatus.textContent = `Approved ${variant?.label ?? 'Base'} revision downloaded for ${target.label}. Static and mock-host checks passed; official preview and device verification are still required.${draftHint}`;
     await updateMetadata();
+    await refreshBudget(true);
   });
   $('review-export-draft').onclick = handle(async () => {
     if (candidateId) throw Error('Choose Use this version or Discard before exporting.');
     await syncOptionalStoreUrl();
     const {revisionId} = metadata.expected;
-    const {html} = await api('/export', {revisionId, target: 'standalone-browser-draft'});
-    download(projectId + '-draft.html', html, 'text/html');
-    feedbackStatus.textContent = 'Standalone browser draft downloaded.';
+    const variant = activeVariant();
+    const {html} = await api('/export', {
+      revisionId,
+      target: 'standalone-browser-draft',
+      fitTargetBudget: $('review-auto-fit').checked,
+      ...(variant ? {variantId: variant.id} : {}),
+    });
+    download(projectId + (variant ? '-' + variant.id : '') + '-draft.html', html, 'text/html');
+    feedbackStatus.textContent = `Standalone ${variant?.label ?? 'Base'} browser draft downloaded.`;
+    await refreshBudget(true);
   });
   $('review-bundle').onclick = handle(async () => {
     const bundle = await api('/review?bundle=1');

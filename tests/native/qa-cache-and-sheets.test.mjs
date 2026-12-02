@@ -85,10 +85,11 @@ test('service.runQa -> service.export hits verifyCache deterministically and inv
  const tools=new NativeAgentTools(service);
  const id='cache-game';
  let cur=await tools.run({command:'create',id,name:'Cache Game'});
- cur=await tools.run({command:'edit',id,expected:cur.expected,scope:[],scopeCreates:true,operations:[
+ cur=await tools.run({command:'edit',id,expected:cur.expected,scope:['$project.base'],scopeCreates:true,operations:[
   {kind:'createComponent',component:{id:'btn.go',contract:'native.button.v1',transform:[1,0,0,1,100,250],parameters:{width:180,height:72}}},
   {kind:'putVariable',variable:{id:'clicks',label:'Clicks',type:'number',initial:0}},
   {kind:'putBinding',binding:{id:'go.tap',event:{kind:'click',componentId:'btn.go'},actions:[{kind:'add',variableId:'clicks',value:1}]}},
+  {kind:'setStore',url:'https://play.google.com/store/apps/details?id=com.tora.qacache'},
  ]});
 
  // First QA run misses cache
@@ -102,11 +103,11 @@ test('service.runQa -> service.export hits verifyCache deterministically and inv
  assert.equal(exported.creativeQa.cacheHit,true);
  assert.equal(runnerCalls,1);
  // Screenshot copied into export qa output dir
- const copied=await readFile(resolve(root,id,'qa',cur.expected.revisionId,'unity-ads-ua-playable','screenshots/390x844-opening.png'));
+ const copied=await readFile(resolve(exported.creativeQa.outputDir,'screenshots/390x844-opening.png'));
  assert.equal(copied.toString(),'fake-png-run-1');
 
- // Deleting referenced screenshot file invalidates cache
- await rm(resolve(root,'manual-qa','screenshots/390x844-opening.png'));
+ // Deleting immutable referenced screenshot invalidates cache; external copies are disposable.
+ await rm(resolve(qa1.immutableOutputDir,'screenshots/390x844-opening.png'));
  const qa2=await service.runQa(id,{revisionId:cur.expected.revisionId,target:'unity-ads-ua-playable',outputDir:resolve(root,'manual-qa-2')});
  assert.equal(qa2.cacheHit,false);
  assert.equal(runnerCalls,2);
@@ -118,7 +119,7 @@ test('service.runQa -> service.export hits verifyCache deterministically and inv
  assert.equal(runnerCalls,3);
 });
 
-test('runCreativeQa generates valid triage-only contact sheets while preserving full-res PNGs, and MCP batch export runs serial QA',async t=>{
+test('runCreativeQa generates valid triage-only contact sheets while preserving full-res PNGs, and MCP batch export uses isolated parallel QA',async t=>{
  await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/qa-sheets-batch-'));
  const brief=resolve(root,'playable.md');
@@ -138,12 +139,13 @@ test('runCreativeQa generates valid triage-only contact sheets while preserving 
  await call('tora_brief',{});
  const id='sheets-batch-proof';
  let cur=value(await call('tora_create',{id,name:'Sheets Proof'}));
- const edited=value(await call('tora_edit',{id,expected:cur.expected,scope:[],scopeCreates:true,operations:[
+ const edited=value(await call('tora_edit',{id,expected:cur.expected,scope:['$project.base'],scopeCreates:true,operations:[
   {kind:'createComponent',component:{id:'bg',contract:'native.rectangle.v1',transform:[1,0,0,1,0,0],parameters:{width:390,height:700,fill:'#1d3557'}}},
   {kind:'createComponent',component:{id:'btn.play',contract:'native.button.v1',transform:[1,0,0,1,95,280],parameters:{width:200,height:80,fill:'#ffb703'}}},
   {kind:'createComponent',component:{id:'btn.label',contract:'native.text.v1',parentId:'btn.play',transform:[1,0,0,1,10,20],parameters:{width:180,height:40,text:'TAP ME',color:'#111111',fontSize:24}}},
   {kind:'putVariable',variable:{id:'score',label:'Score',type:'number',initial:0}},
   {kind:'putBinding',binding:{id:'play.tap',event:{kind:'click',componentId:'btn.play'},actions:[{kind:'add',variableId:'score',value:1},{kind:'setComponent',componentId:'btn.label',key:'text',value:'SCORE {{score}}'}]}},
+  {kind:'setStore',url:'https://play.google.com/store/apps/details?id=com.tora.sheets'},
  ]}));
  assert.equal(edited.status,'COMMITTED');
 
@@ -175,9 +177,9 @@ test('runCreativeQa generates valid triage-only contact sheets while preserving 
  assert.equal(exported.exports.length,3);
  assert.equal(exported.exports[0].target,'unity-ads-ua-playable');
  assert.equal(exported.exports[0].cacheHit,true,'Unity target already verified by tora_qa should hit verifyCache');
- assert.ok(exported.exports[0].output.endsWith(`${id}-unity-ads-ua-playable.html`));
- assert.ok(exported.exports[1].output.endsWith(`${id}-meta-audience-playable.html`));
- assert.ok(exported.exports[2].output.endsWith(`${id}-tiktok-ads-playable.zip`));
+ assert.ok(exported.exports[0].output.endsWith(`unity-ads-ua-playable/index.html`));
+ assert.ok(exported.exports[1].output.endsWith(`meta-audience-playable/index.html`));
+ assert.ok(exported.exports[2].output.endsWith(`tiktok-ads-playable/${id}-tiktok.zip`));
  for(const row of exported.exports){
   const info=await stat(row.output);
   assert.ok(info.size>0);
@@ -245,10 +247,11 @@ test('exportBatch verifies all targets before writing files and verifyCache hits
  const tools=new NativeAgentTools(service);
  const id='atomic-export';
  let cur=await tools.run({command:'create',id,name:'Atomic Export'});
- cur=await tools.run({command:'edit',id,expected:cur.expected,scope:[],scopeCreates:true,operations:[
+ cur=await tools.run({command:'edit',id,expected:cur.expected,scope:['$project.base'],scopeCreates:true,operations:[
   {kind:'createComponent',component:{id:'btn.go',contract:'native.button.v1',transform:[1,0,0,1,100,250],parameters:{width:160,height:64}}},
   {kind:'putVariable',variable:{id:'s',label:'S',type:'number',initial:0}},
   {kind:'putBinding',binding:{id:'b',event:{kind:'click',componentId:'btn.go'},actions:[{kind:'add',variableId:'s',value:1}]}},
+  {kind:'setStore',url:'https://play.google.com/store/apps/details?id=com.tora.atomic'},
  ]});
 
  // 1. Mid-batch QA failure on 3rd target leaves zero output files in outputDir

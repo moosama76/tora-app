@@ -408,7 +408,7 @@ test('packed CLI and native optional dependency run zero-Rust MCP and editor fro
  assert.equal(qa.value.ok,true,JSON.stringify(qa.value.blockers));
 
  // Export Unity HTML using SHA-verified prebuilt native.js (zero esbuild/three/typescript!).
- const outHtml=resolve(userWs,'smoke-unity.html');
+ const outHtml=resolve(userWs,'index.html');
  const exp=await mcp.call('tora_export',{id:'smoke-pack',target:'unity-ads-ua-playable',output:outHtml});
  assert.equal(exp.isError,false,JSON.stringify(exp.value));
  assert.equal(exp.value.status,'EXPORTED');

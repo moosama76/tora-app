@@ -7,6 +7,7 @@ import {ProjectStore} from './project-store.mjs';
 import {EditorState} from './editor-state.mjs';
 import {NativeService} from './native/service.mjs';
 import {nativeApi} from './native/api.mjs';
+import {closeSharedBrowser,getSharedBrowser} from './native/browser-pool.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -20,7 +21,7 @@ const assets = new Map([
 ]);
 
 export async function createEditorServer({store = new ProjectStore(), port = 0, connection, agentFactory} = {}) {
-  const native = nativeApi(new NativeService(store, new EditorState(store)), connection, {agentFactory});
+  const native = nativeApi(new NativeService(store, new EditorState(store), {browserProvider: getSharedBrowser}), connection, {agentFactory});
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -40,6 +41,7 @@ export async function createEditorServer({store = new ProjectStore(), port = 0, 
       res.end(JSON.stringify({error: error.message || 'E_EDITOR_SERVER'}));
     }
   });
+  server.once('close', () => {void closeSharedBrowser();});
   await new Promise((done, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', done);

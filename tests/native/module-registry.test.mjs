@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHarvestConcept} from '../../scripts/lean/native/author-harvest.mjs';
 import {createSalvageConcept} from '../../scripts/lean/native/author-salvage.mjs';
+import {createSortPuzzleConcept} from '../../scripts/lean/native/author-sort-puzzle.mjs';
 import {composeNativeConcept} from '../../scripts/lean/native/concept.mjs';
 import {applyOperations,emptyProject} from '../../scripts/lean/native/document.mjs';
 import {createProjectIndex,resolveProjectRoles} from '../../scripts/lean/native/project-index.mjs';
@@ -17,7 +18,7 @@ function projectFrom(concept,id='module-fixture'){
 }
 
 test('registry order and Harvest role output preserve the versioned fixture',async()=>{
- assert.deepEqual(modules.map(module=>module.id),['harvest-restore','star-salvage','tap-collect']);
+ assert.deepEqual(modules.map(module=>module.id),['harvest-restore','star-salvage','tap-collect','sort-puzzle']);
  assert.equal(getModule('harvest-restore'),modules[0]);
  assert.throws(()=>getModule('missing'),/E_MODULE_UNKNOWN/);
  const project=projectFrom(await createHarvestConcept()),index=createProjectIndex(project);
@@ -72,6 +73,7 @@ test('every registered module timing field round-trips across all advertised tar
   ['harvest-restore',projectFrom(await createHarvestConcept(),'harvest-contract')],
   ['star-salvage',projectFrom(await createSalvageConcept(),'salvage-contract')],
   ['tap-collect',projectFrom(nativeConcept('tap-collect'),'tap-contract')],
+  ['sort-puzzle',projectFrom(await createSortPuzzleConcept(),'sort-contract')],
  ];
  assert.deepEqual(fixtures.map(([id])=>id),modules.map(module=>module.id));
  for(const [moduleId,project] of fixtures){

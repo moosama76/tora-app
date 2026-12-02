@@ -34,6 +34,27 @@ Native projects are editable Creative Project `2.1.0` documents running on `tora
 
 Pack guides are intentionally concise. Exact property descriptors, bounds, defaults, operations, limits, conditions, variable types, and targets come from the capability registry rather than prose examples.
 
+## Sort Puzzle genre module
+
+The `sort-puzzle` v2 concept is a complete three-drag Crop Sort vertical slice. It uses the `core` and `drag-gestures` packs: each crop has a `drag` tag, its matching crate has a one-capacity `drop-zone` with `acceptTags` and `onOccupied:"reject"`, correct drops snap and score through `dragDrop`, and rejected drops use `returnToOrigin`. The module includes idle drag guidance, responsive portrait/landscape layouts, Casual Warm audio, win and timeout scenes, and one animated Store CTA per outcome.
+
+`sort.crops` supplies `carrot`, `corn`, and `tomato` asset IDs; `sort.crate` supplies the shared Kenney Tiny Farm `tile_0047` crate; `sort.audio` supplies `ambient`, `tap`, `match`, `reject`, `complete`, and `loss`. All referenced assets need verified provenance and exact source bytes. `experience.goal` is `3`. `author-sort-puzzle.mjs` loads the checked-in CC0 catalog and records rather than synthesizing media.
+
+The eight required claims map to observable records as follows:
+
+| Source | Effect | Representative records |
+|---|---|---|
+| `product.gameplayTruth` | `sort-rule` | `sort.rules`, three `sort.drop.*` bindings |
+| `product.differentiator` | `world-transformation` | `sort.win`, completed hero, win confetti |
+| `audience.motivation` | `world-transformation` | Same persistent crate/payoff records |
+| `experience.fantasy` | `world-transformation` | Same completed-harvest records |
+| `experience.interactionRationale` | `sort-rule` | Real drag/drop bindings |
+| `hypothesis.statement` | `world-transformation` | Three-crop completion payoff |
+| `hypothesis.risk` | `recovery` | `sort.reject.*`, `sort.hand` |
+| `experience.storeContinuity` | `continuity` | Win/timeout Store CTAs and click bindings |
+
+Review adapters expose opening copy/hint delay, first-sort snap/message, CTA copy, payoff hold, and timeout copy. `sortPuzzleModule.variantPreset(id)` returns overlay-compatible pieces for `shorter-hook`, `easier-win`, `high-contrast-cta`, or an empty `custom` overlay. The easier preset changes the timer, initial time, and meter range together. QA plays all three real pointer drags and prepares timeout with a real rejected drag; neither engineering QA nor these requirement traces establish creative, device, or network acceptance.
+
 ## Core authoring limits and safety
 
 Discover current numeric limits programmatically. Runtime execution budgets are fixed independently of authored collection caps. Large event/action chains terminate with diagnostics rather than running unbounded. Component, variable, behavior, event, asset, scene, path, and store references must resolve and have compatible types.
