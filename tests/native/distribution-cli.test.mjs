@@ -12,7 +12,7 @@ import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {PACKAGE_ROOT} from '../../scripts/lean/runtime-paths.mjs';
 import {ensureNativeBinary,packageVersion,platformTarget,resolveNativeTool} from '../../scripts/lean/native/native-bin.mjs';
-import {buildMcpClientEntry,mergeJsonMcpConfig} from '../../bin/tora.mjs';
+import {buildMcpClientEntry,claudeDesktopConfigPath,mergeJsonMcpConfig} from '../../bin/tora.mjs';
 import {buildCliPackage} from '../../scripts/build-cli-package.mjs';
 
 const sha256=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
@@ -188,6 +188,14 @@ test('tora init merges Cursor config non-destructively and supports --dry-run',a
  assert.deepEqual(merged.mcpServers.tora,entry);
  const backup=JSON.parse(await readFile(cursorCfg+'.bak','utf8'));
  assert.equal(backup.mcpServers.tora,undefined);
+
+ // Claude Desktop path resolution across platforms + --client claude-desktop --dry-run.
+ assert.match(claudeDesktopConfigPath({platform:'darwin',home:'/Users/alex'}),/Library\/Application Support\/Claude\/claude_desktop_config\.json$/);
+ assert.match(claudeDesktopConfigPath({platform:'win32',home:'C:\\Users\\alex',env:{APPDATA:'C:\\Users\\alex\\AppData\\Roaming'}}),/Claude[\\/]claude_desktop_config\.json$/);
+ assert.match(claudeDesktopConfigPath({platform:'linux',home:'/home/alex'}),/\.config\/Claude\/claude_desktop_config\.json$/);
+ const cdDry=spawnSync(process.execPath,[resolve(PACKAGE_ROOT,'bin/tora.mjs'),'init','--client','claude-desktop','--workspace',ws,'--skip-browsers','--no-download','--dry-run'],{cwd:ws,encoding:'utf8'});
+ assert.equal(cdDry.status,0,cdDry.stderr);
+ assert.match(cdDry.stdout,/\[claude-desktop\] dry-run:/);
 });
 
 test('tora init connects Perch from a workspace and preserves other servers and rules',async t=>{

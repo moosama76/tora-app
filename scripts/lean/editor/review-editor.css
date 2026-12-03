@@ -576,15 +576,15 @@
 .tora-demo-strip-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
 .tora-demo-strip-head span{font-size:12.5px;font-weight:700;color:var(--muted)}
 .tora-demo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.tora-demo-card{
+.tora-demo-card,.tora-template-card{
   display:grid!important;align-content:space-between;justify-items:start!important;justify-content:stretch!important;
   width:100%;text-align:left;gap:8px;padding:13px 14px!important;border-radius:13px!important;
   background:var(--cream-card)!important;box-shadow:4px 4px 0 var(--border)!important;
 }
-.tora-demo-card:hover:not(:disabled){background:var(--sky-tint)!important}
+.tora-demo-card:hover:not(:disabled),.tora-template-card:hover:not(:disabled){background:var(--sky-tint)!important}
 .tora-demo-card-head{display:flex;width:100%;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
 .tora-demo-card-head strong{font-size:14.5px;font-weight:800;color:var(--ink)}
-.tora-demo-card p{font-size:12px;font-weight:600;color:var(--muted);line-height:1.4}
+.tora-demo-card p,.tora-template-card p{font-size:12px;font-weight:600;color:var(--muted);line-height:1.4}
 .tora-demo-card-cta{font-size:12px;font-weight:800;color:var(--sky)}
 
 /* New Playable Chat-First Studio Page */
@@ -960,4 +960,149 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
 
 .review-win-sound-controls select {
   max-width: 100%;
+}
+
+/* Online Sandbox Banner */
+.tora-sandbox-banner{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;
+  padding:8px clamp(14px,2.5vw,28px);
+  background:var(--sun);color:var(--ink);border-bottom:2px solid var(--border);
+  font-size:12.5px;font-weight:700;
+}
+.tora-sandbox-sub{color:#2c3952;font-weight:600}
+
+/* Template Strip */
+.tora-template-strip .tora-demo-strip-head{align-items:center}
+.tora-template-strip .tora-demo-strip-head>div{display:grid;gap:2px}
+.tora-template-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+
+/* Preview Device Presets & Ad Safe-Area Overlay */
+.review-preview[data-device="small-phone"]{width:min(100%,320px,calc(max(320px,100dvh - 220px) * .563))}
+.review-preview[data-device="small-phone"] .review-screen{aspect-ratio:320 / 568}
+.review-preview[data-device="modern-phone"]{width:min(100%,385px,calc(max(350px,100dvh - 220px) * .462))}
+.review-preview[data-device="modern-phone"] .review-screen{aspect-ratio:390 / 700}
+.review-preview[data-device="tablet"]{width:min(100%,460px,calc(max(350px,100dvh - 220px) * .75))}
+.review-preview[data-device="tablet"] .review-screen{aspect-ratio:768 / 1024}
+.review-preview[data-device="landscape-phone"]{width:min(100%,680px)}
+.review-preview[data-device="landscape-phone"] .review-screen{aspect-ratio:844 / 390}
+
+.tora-safe-overlay{position:absolute;inset:0;pointer-events:none;z-index:8}
+.tora-safe-zone{
+  position:absolute;display:grid;place-items:center;
+  background:rgba(238,78,62,.28);border:2px dashed #FFECE9;border-radius:8px;
+  color:#FFF9EC;font-size:10px;font-weight:900;letter-spacing:.03em;text-transform:uppercase;
+  text-shadow:0 1px 2px rgba(20,26,41,.9);
+}
+.tora-safe-tl{top:6px;left:6px;width:48px;height:48px}
+.tora-safe-tr{top:6px;right:6px;width:56px;height:56px}
+.tora-safe-bl{bottom:6px;left:6px;width:58px;height:28px}
+
+/* Sidebar 2-Tab Switcher & Quick Edit Inspector */
+.tora-side-tabs{
+  display:inline-flex;gap:4px;padding:4px;background:var(--cream);
+  border:2px solid var(--border);border-radius:10px;
+}
+.tora-review .tora-side-tab{
+  min-height:32px;padding:4px 12px;border-radius:7px;border:1.5px solid transparent;
+  background:transparent;box-shadow:none;font-size:12.5px;font-weight:800;
+}
+.tora-review .tora-side-tab:hover{transform:none;box-shadow:none;background:var(--cream-card)}
+.tora-review .tora-side-tab[aria-selected="true"]{
+  background:var(--sun);border-color:var(--border);box-shadow:2px 2px 0 var(--border);
+}
+.tora-chat-pane{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.tora-side-foot{padding:0 14px 10px;background:var(--cream-card);display:grid;gap:6px}
+.tora-side-foot:empty{display:none}
+
+.tora-qe-scroll{
+  flex:1 1 auto;overflow-y:auto;padding:14px 16px 20px;
+  display:flex;flex-direction:column;gap:14px;
+}
+.tora-qe-intro,.tora-qe-empty{font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.45}
+.tora-qe-variant-notice{
+  display:grid;gap:2px;padding:9px 11px;
+  background:var(--sky-tint);border:2px solid var(--sky);border-radius:10px;
+  font-size:12px;color:var(--ink);
+}
+.tora-qe-variant-notice strong{font-weight:800;color:var(--sky-deep)}
+.tora-qe-variant-notice span{font-weight:600;color:var(--muted);line-height:1.4}
+.tora-qe-section{display:grid;gap:9px}
+.tora-qe-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:4px;border-bottom:1.5px solid var(--border-soft)}
+.tora-qe-section-head h3{font-size:13.5px;font-weight:800;color:var(--ink)}
+.tora-qe-section-head span{font-size:11px;font-weight:700;color:var(--muted)}
+.tora-qe-card{
+  display:grid;gap:7px;padding:10px 11px;
+  background:var(--cream-card);border:2px solid var(--border);border-radius:11px;
+  box-shadow:2px 2px 0 var(--border);
+}
+.tora-qe-card[data-focused="true"]{
+  border-color:var(--sky);box-shadow:0 0 0 2px var(--sky-tint),3px 3px 0 var(--sky);
+}
+.tora-qe-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tora-qe-card-top strong{font-size:12.5px;font-weight:800}
+.tora-review .tora-qe-scene-pill{
+  min-height:24px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;
+  background:var(--sky-tint);border:1.5px solid var(--border);box-shadow:none;color:var(--sky-deep);
+}
+.tora-qe-input-row{display:flex;align-items:center;gap:6px}
+.tora-qe-input-row input[type="text"],.tora-qe-input-row input[type="range"]{flex:1 1 auto;padding:6px 9px;font-size:13px}
+.tora-qe-color-swatch{
+  width:38px;height:36px;padding:2px!important;border-radius:8px;cursor:pointer;flex:0 0 auto;
+}
+.tora-review .tora-qe-apply{
+  min-height:34px;padding:5px 10px;font-size:12px;background:var(--sun);box-shadow:2px 2px 0 var(--border);
+}
+.tora-qe-hint{font-size:11px;color:var(--muted);font-weight:600}
+.tora-qe-color-card{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.tora-qe-color-info{display:grid;gap:2px;min-width:0}
+.tora-qe-color-info strong{font-size:12.5px;font-weight:800}
+.tora-qe-hex{font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.tora-qe-color-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.tora-qe-media-card{display:flex;align-items:center;gap:10px}
+.tora-qe-thumb{
+  width:42px;height:42px;object-fit:contain;border-radius:7px;
+  border:1.5px solid var(--border-soft);background:var(--cream);flex:0 0 auto;
+}
+.tora-qe-media-icon{
+  width:42px;height:42px;display:grid;place-items:center;font-size:20px;
+  border-radius:7px;border:1.5px solid var(--border-soft);background:var(--sky-tint);flex:0 0 auto;
+}
+.tora-qe-media-info{display:grid;gap:2px;min-width:0;flex:1 1 auto}
+.tora-qe-media-info strong{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tora-qe-media-info span{font-size:11px;color:var(--muted);font-weight:600}
+.tora-qe-media-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+
+/* Visual Localization Table & Variant Controls */
+.tora-variant-id-row,.tora-variant-lang-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.tora-variant-id-row label,.tora-variant-lang-row label{display:grid;gap:5px;font-size:12.5px;font-weight:700}
+.tora-lang-code-head{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+.tora-qa-checklist li[data-ok="warn"]{color:#8a5600}
+.tora-loc-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.tora-loc-table{display:grid;gap:8px;max-height:260px;overflow-y:auto;padding-right:2px}
+.tora-loc-row{
+  display:grid;gap:5px;padding:8px 10px;background:var(--cream-card);
+  border:1.5px solid var(--border-soft);border-radius:9px;
+}
+.tora-loc-orig{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px}
+.tora-loc-orig strong{color:var(--ink);font-weight:800;overflow-wrap:anywhere}
+.tora-loc-row input{width:100%;padding:7px 9px;font-size:13px}
+.tora-loc-json-fields{display:grid;gap:8px;margin-top:8px}
+.tora-review .tora-danger-btn{background:var(--danger-bg);color:var(--danger);border-color:var(--coral)}
+.tora-review .tora-danger-btn:hover:not(:disabled){background:#ffd9d3}
+
+/* QA Readiness Drawer */
+.review-qa-menu>summary{background:var(--cream-card);color:var(--ink);font-size:12px;box-shadow:2px 2px 0 var(--border)}
+.review-qa-menu[data-status="ok"]>summary{background:var(--mint-bg);color:#0A5C54}
+.review-qa-menu[data-status="fail"]>summary{background:var(--danger-bg);color:var(--danger)}
+.review-menu>div.tora-qa-panel{min-width:320px;max-width:min(380px,calc(100vw - 28px));max-height:calc(100dvh - 88px);overflow-y:auto}
+.tora-qa-results{display:grid;gap:9px}
+.tora-qa-summary-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.tora-qa-checklist{list-style:none;padding:0;margin:0;display:grid;gap:5px;font-size:12px;font-weight:700}
+.tora-qa-checklist li[data-ok="true"]{color:#0A5C54}
+.tora-qa-checklist li[data-ok="false"]{color:var(--danger)}
+.tora-qa-sheet-link{display:grid;gap:5px;text-decoration:none;font-size:12px}
+.tora-qa-sheet-img{width:100%;border-radius:8px;border:2px solid var(--border);display:block;background:#101D33}
+
+@media(max-width:640px){
+  .tora-variant-id-row,.tora-variant-lang-row{grid-template-columns:1fr}
 }

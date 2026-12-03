@@ -219,9 +219,11 @@ test('chat-first New Playable and Chat Feedback Editor work end-to-end with free
   assert.equal(await page.locator('[data-mechanic]').count(), 0);
   assert.equal(await page.locator('input[type="url"]').count(), 0);
   assert.equal(await page.locator('#intake-thread .tora-bubble-assistant').count(), 0);
-  assert.equal(await page.locator('#asset-source-slider').inputValue(), '0');
+  assert.equal(await page.locator('#asset-source-slider').inputValue(), '2');
 
-  // Open '+' popover menu on degree 0 ("My assets only")
+  // Switch to degree 0 ("My assets only") and open '+' popover menu
+  await page.click('#source-stop-0');
+  assert.equal(await page.locator('#asset-source-slider').inputValue(), '0');
   await page.click('#intake-plus-btn');
   await page.waitForSelector('#intake-plus-menu:not([hidden])');
   await page.screenshot({path: resolve(shotDir, 'new-mine-plus.png')});

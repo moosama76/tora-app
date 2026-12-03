@@ -6,6 +6,12 @@ sudo apt-get install -y nodejs`,
 };
 
 const CLIENT_SNIPPETS = {
+  studio: `mkdir my-playable
+cd my-playable
+npx @tora-editor/tora editor`,
+  'claude-desktop': `mkdir my-playable
+cd my-playable
+npx @tora-editor/tora init --client claude-desktop`,
   claude: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora init --client claude-code
@@ -25,9 +31,6 @@ npx @tora-editor/tora doctor`,
   perch: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora init --client perch`,
-  studio: `mkdir my-playable
-cd my-playable
-npx @tora-editor/tora editor`,
 };
 
 const yearEl = document.getElementById('year');
@@ -54,7 +57,7 @@ function bindTabGroup(groupName, snippets, snippetId, copyBtnId, defaultKey) {
 }
 
 bindTabGroup('os', NODE_SNIPPETS, 'node-snippet', 'node-copy-btn', 'macos');
-bindTabGroup('client', CLIENT_SNIPPETS, 'mcp-snippet', 'mcp-copy-btn', 'claude');
+bindTabGroup('client', CLIENT_SNIPPETS, 'mcp-snippet', 'mcp-copy-btn', 'studio');
 
 for (const btn of document.querySelectorAll('.copy-btn')) {
   btn.addEventListener('click', async () => {

@@ -7,12 +7,17 @@ function showBootError(error) {
   document.body.innerHTML = `
     <main class="tora-creator-wrap">
       <div class="tora-creator-card">
-        <h2>Tora editor needs a server restart</h2>
+        <h2>Could not connect to Tora Studio</h2>
         <p>${String(error?.message ?? error).replace(/[<>&]/g, '')}</p>
-        <p>Stop and re-run <code>npm run dev:editor</code> in your terminal, then refresh this page.</p>
+        <p>Start Tora Studio locally with <code>npx @tora-editor/tora editor</code> (or <code>npm run dev:editor</code> from a source checkout), then click Retry below.</p>
+        <div class="review-actions">
+          <button type="button" class="review-primary" id="tora-boot-retry">Retry connection</button>
+        </div>
       </div>
     </main>
   `;
+  const retry = document.getElementById('tora-boot-retry');
+  if (retry) retry.onclick = () => location.reload();
 }
 
 async function fetchReviewMetadata(projectId) {

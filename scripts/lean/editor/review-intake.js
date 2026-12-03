@@ -83,11 +83,13 @@ export async function openIntake(initialIntakeId) {
       <img class="review-wordmark" src="./brand/tora-wordmark.svg" alt="Tora">
       <h1>New playable</h1>
       <nav class="review-actions" aria-label="Workspace actions">
+        <button type="button" id="intake-import-btn">Import .tora.json</button>
+        <input type="file" id="intake-import-picker" accept=".json,.tora.json,application/json" hidden>
         <details class="review-menu tora-demo-menu" id="intake-demos" hidden>
           <summary>Demos</summary>
           <div class="tora-demo-list" id="intake-demo-list"></div>
         </details>
-        <button type="button" class="tora-api-pill" id="intake-api-pill" data-connected="false">Connect API</button>
+        <button type="button" class="tora-api-pill" id="intake-api-pill" data-connected="false">Connect AI</button>
         <a class="review-button" id="intake-back" hidden>Back to project</a>
         <details class="review-menu" id="intake-projects" hidden>
           <summary>Open project</summary>
@@ -110,19 +112,19 @@ export async function openIntake(initialIntakeId) {
             <strong>Asset &amp; sound source</strong>
             <span class="tora-pill" id="asset-degree-pill">Your art &amp; sounds</span>
           </div>
-          <div class="tora-slider-control" data-degree="0" id="asset-slider-wrap">
+          <div class="tora-slider-control" data-degree="2" id="asset-slider-wrap">
             <div class="tora-slider-track" aria-hidden="true">
               <div class="tora-slider-fill" id="asset-slider-fill"></div>
               <span class="tora-slider-dot" data-stop="0"></span>
               <span class="tora-slider-dot" data-stop="1"></span>
               <span class="tora-slider-dot" data-stop="2"></span>
             </div>
-            <input type="range" id="asset-source-slider" min="0" max="2" step="1" value="0" aria-label="Asset source degree" aria-valuetext="My assets only">
+            <input type="range" id="asset-source-slider" min="0" max="2" step="1" value="2" aria-label="Asset source degree" aria-valuetext="Free assets only">
           </div>
           <div class="tora-slider-stops" role="radiogroup" aria-label="Asset source">
-            <button type="button" class="tora-stop-btn" id="source-stop-0" data-degree="0" role="radio" aria-checked="true" data-active="true">My assets only</button>
+            <button type="button" class="tora-stop-btn" id="source-stop-0" data-degree="0" role="radio" aria-checked="false" data-active="false">My assets only</button>
             <button type="button" class="tora-stop-btn" id="source-stop-1" data-degree="1" role="radio" aria-checked="false" data-active="false">My assets + free assets</button>
-            <button type="button" class="tora-stop-btn" id="source-stop-2" data-degree="2" role="radio" aria-checked="false" data-active="false">Free assets only</button>
+            <button type="button" class="tora-stop-btn" id="source-stop-2" data-degree="2" role="radio" aria-checked="true" data-active="true">Free assets only</button>
           </div>
           <p class="tora-slider-desc" id="asset-degree-desc"></p>
           <label class="tora-rights-check" id="intake-rights-wrap">
@@ -158,6 +160,16 @@ export async function openIntake(initialIntakeId) {
           <input type="file" id="picker-video" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden>
         </form>
       </div>
+      <section class="tora-demo-strip tora-template-strip" id="intake-template-strip" aria-label="Start from a template" hidden>
+        <div class="tora-demo-strip-head">
+          <div>
+            <h2>Start from a template</h2>
+            <span>Free, instant editable playables — no API key or coding required</span>
+          </div>
+          <button type="button" id="intake-import-inline">Open .tora.json file</button>
+        </div>
+        <div class="tora-demo-grid tora-template-grid" id="intake-template-grid"></div>
+      </section>
       <section class="tora-demo-strip" id="intake-demo-strip" aria-label="Demo playables" hidden>
         <div class="tora-demo-strip-head">
           <h2>Open a demo playable</h2>
@@ -176,6 +188,102 @@ export async function openIntake(initialIntakeId) {
 
   const connectionCtrl = createApiConnectionController({pillButton: $('intake-api-pill'), onStatusChange: updateConnectionHint});
   void connectionCtrl.refresh();
+
+  let availableTemplatesList = [];
+
+  async function importBundleFile(file) {
+    if (!file) return;
+    setError('');
+    if (file.size > 64 * 1024 * 1024) {
+      setError('E_BUNDLE_SIZE');
+      return;
+    }
+    statusEl.textContent = `Importing ${file.name}…`;
+    try {
+      const bundleText = await file.text();
+      const imported = await reviewRequest('/api/projects/import', {bundleText, copy: true});
+      location.href = imported.editorUrl ?? ('?project=' + encodeURIComponent(imported.projectId));
+    } catch (failure) {
+      statusEl.textContent = '';
+      setError(failure.message);
+    }
+  }
+
+  $('intake-import-btn').onclick = () => $('intake-import-picker').click();
+  $('intake-import-inline').onclick = () => $('intake-import-picker').click();
+  $('intake-import-picker').onchange = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) await importBundleFile(file);
+  };
+
+  async function launchTemplate(template, customBrief = '') {
+    if (template.kind === 'starter') {
+      const created = await reviewRequest('/api/starters/compose', {
+        starter: template.id,
+        name: customBrief ? deriveTitle(customBrief, template.name) : template.name,
+      });
+      location.href = created.editorUrl ?? ('?project=' + encodeURIComponent(created.projectId));
+      return;
+    }
+    const created = await reviewRequest('/api/projects/from-chat', {
+      packId: template.id,
+      prompt: customBrief || `Create a ${template.name} playable ad`,
+    });
+    location.href = created.editorUrl ?? ('?project=' + encodeURIComponent(created.projectId));
+  }
+
+  function suggestTemplateForBrief(brief) {
+    if (!availableTemplatesList.length) return null;
+    const text = String(brief ?? '').toLowerCase();
+    const pick = id => availableTemplatesList.find(item => item.id === id);
+    if (/\b(cook|burger|food|kitchen|chef|serve|stack|restaurant)\b/.test(text)) return pick('stack-and-serve') ?? availableTemplatesList[0];
+    if (/\b(sort|crate|box|organize|pack|color)\b/.test(text)) return pick('crop-sort') ?? pick('tap-targets') ?? availableTemplatesList[0];
+    if (/\b(farm|crop|harvest|garden|match|orchard|merge)\b/.test(text)) return pick('tiny-farm') ?? pick('crop-sort') ?? availableTemplatesList[0];
+    if (/\b(space|star|ship|galaxy|meteor|arcade|laser|alien)\b/.test(text)) return pick('star-salvage') ?? availableTemplatesList[0];
+    if (/\b(car|race|racing|pit|drive|truck|speed|tap)\b/.test(text)) return pick('tap-targets') ?? availableTemplatesList[0];
+    return availableTemplatesList[0];
+  }
+
+  reviewRequest('/api/starters').then(({templates}) => {
+    if (!Array.isArray(templates) || !templates.length) return;
+    availableTemplatesList = templates;
+    const grid = $('intake-template-grid');
+    grid.replaceChildren(...templates.map(template => {
+      const card = reviewElement('button', '', 'tora-template-card');
+      card.type = 'button';
+      card.dataset.templateId = template.id;
+      card.dataset.templateKind = template.kind;
+      const head = reviewElement('div', '', 'tora-demo-card-head');
+      head.append(reviewElement('strong', template.name), reviewElement('span', template.genre, 'tora-pill tora-pill-mint'));
+      card.append(head);
+      if (template.previews?.length) {
+        const thumbs = reviewElement('div', '', 'tora-pack-thumbs');
+        for (const src of template.previews.slice(0, 4)) {
+          const img = reviewElement('img');
+          img.src = src;
+          img.alt = '';
+          thumbs.append(img);
+        }
+        card.append(thumbs);
+      }
+      const cta = reviewElement('span', 'Use template (Free) →', 'tora-demo-card-cta');
+      card.append(reviewElement('p', template.description), cta);
+      card.onclick = async () => {
+        card.disabled = true;
+        cta.textContent = 'Creating playable…';
+        try {
+          await launchTemplate(template);
+        } catch (failure) {
+          card.disabled = false;
+          cta.textContent = 'Use template (Free) →';
+          setError(failure.message);
+        }
+      };
+      return card;
+    }));
+    $('intake-template-strip').hidden = false;
+  }).catch(() => {});
 
   populateDemosMenu($('intake-demos'), $('intake-demo-list')).then(demos => {
     if (!demos.length) return;
@@ -222,7 +330,7 @@ export async function openIntake(initialIntakeId) {
     $('intake-projects').hidden = false;
   }).catch(() => {});
 
-  let degreeIndex = 0;
+  let degreeIndex = 2;
   let pendingAttachments = [];
   let activeIntakeId = initialIntakeId || null;
   let activeIntake = null;
@@ -239,11 +347,11 @@ export async function openIntake(initialIntakeId) {
     if (connected) {
       hint.textContent = `Builds with ${status.providerLabel} · ${status.modelLabel}`;
     } else {
-      const connectBtn = reviewElement('button', 'Connect API', 'tora-link-btn');
+      const connectBtn = reviewElement('button', 'Connect AI key', 'tora-link-btn');
       connectBtn.type = 'button';
       connectBtn.onclick = () => connectionCtrl.open();
       hint.replaceChildren(
-        document.createTextNode('No API key connected — Send creates a $0 MCP brief · '),
+        document.createTextNode('Templates & Quick Edit work free without a key · For custom AI builds, '),
         connectBtn,
       );
     }
@@ -288,7 +396,7 @@ export async function openIntake(initialIntakeId) {
   for (let i = 0; i < 3; i++) {
     $('source-stop-' + i).onclick = () => setDegree(i);
   }
-  setDegree(0);
+  setDegree(2);
 
   function renderAttachments() {
     const strip = $('intake-attachments');
@@ -341,6 +449,10 @@ export async function openIntake(initialIntakeId) {
       try {
         const type = file.type || '';
         const ext = (file.name.split('.').pop() || '').toLowerCase();
+        if (file.name.toLowerCase().endsWith('.tora.json') || (ext === 'json' && mode === 'auto')) {
+          await importBundleFile(file);
+          return;
+        }
         if (mode === 'video' || type.startsWith('video/') || ['mp4', 'webm', 'mov'].includes(ext)) {
           statusEl.textContent = `Extracting keyframes from ${file.name}…`;
           const extracted = await extractVideoKeyframes(file);
@@ -354,14 +466,16 @@ export async function openIntake(initialIntakeId) {
           statusEl.textContent = `Preparing photo ${file.name}…`;
           pendingAttachments.push(await prepareImageFile(file, {asReference: true}));
         } else if (type.startsWith('audio/') || ['wav', 'mp3', 'ogg', 'm4a', 'aac'].includes(ext)) {
+          if (degreeIndex === 2) setDegree(1);
           statusEl.textContent = `Preparing audio ${file.name}…`;
           pendingAttachments.push(await prepareAudioFile(file));
         } else if (type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
-          const asRef = ext === 'webp' || degreeIndex === 2;
+          if (mode === 'asset' && degreeIndex === 2) setDegree(1);
+          const asRef = ext === 'webp' || (mode !== 'asset' && degreeIndex === 2);
           statusEl.textContent = `Preparing image ${file.name}…`;
           pendingAttachments.push(await prepareImageFile(file, {asReference: asRef}));
         } else {
-          throw Error(`Unsupported file "${file.name}". Attach PNG/JPEG sprites, WAV/MP3 audio, photos, or MP4/WebM video.`);
+          throw Error(`Unsupported file "${file.name}". Attach PNG/JPEG sprites, WAV/MP3 audio, photos, MP4/WebM video, or a .tora.json project.`);
         }
       } catch (failure) {
         setError(failure.message);
@@ -631,6 +745,33 @@ export async function openIntake(initialIntakeId) {
       };
       actions.append(submitBtn);
     } else {
+      const suggested = suggestTemplateForBrief(intake.brief);
+      const intro = reviewElement('p', 'Your brief is saved! Choose how you want to build it:');
+      wrap.append(intro);
+      if (suggested) {
+        const tmplBtn = reviewElement('button', `Start now with ${suggested.name} template (Free)`, 'review-primary');
+        tmplBtn.type = 'button';
+        tmplBtn.onclick = async () => {
+          tmplBtn.disabled = true;
+          tmplBtn.textContent = 'Creating playable…';
+          try {
+            await launchTemplate(suggested, intake.brief);
+          } catch (failure) {
+            tmplBtn.disabled = false;
+            tmplBtn.textContent = `Start now with ${suggested.name} template (Free)`;
+            setError(failure.message);
+          }
+        };
+        actions.append(tmplBtn);
+      }
+      if (!connectionCtrl.getStatus()?.configured) {
+        const apiBtn = reviewElement('button', 'Connect AI key for custom build', suggested ? '' : 'review-primary');
+        apiBtn.type = 'button';
+        apiBtn.onclick = () => connectionCtrl.open();
+        actions.append(apiBtn);
+      }
+      wrap.append(actions);
+
       const sourceDirective = mode.key === 'free-licensed'
         ? 'source verified commercial-use free licensed art and sound matching the brief (no AI-generated media)'
         : mode.key === 'hybrid-free'
@@ -639,21 +780,17 @@ export async function openIntake(initialIntakeId) {
       const instructionText = intake.publicationPending
         ? `Resume publication of Tora intake ${intake.id} with its saved concept.`
         : `Open Tora intake ${intake.id}, ${sourceDirective}, and build the playable. Contact sheet: ${location.href}`;
+      const handoff = reviewElement('details', '', 'review-manual');
+      handoff.append(reviewElement('summary', 'Hand off to a developer or AI coding tool (MCP)'));
       const field = reviewElement('input');
       field.readOnly = true;
       field.value = instructionText;
       field.setAttribute('aria-label', 'Agent instruction');
-      const copyBtn = reviewElement('button', 'Copy MCP agent instruction', 'review-primary');
+      const copyBtn = reviewElement('button', 'Copy MCP agent instruction');
       copyBtn.type = 'button';
       copyBtn.onclick = () => copyInstruction(field, statusEl);
-      actions.append(copyBtn);
-      if (!connectionCtrl.getStatus()?.configured) {
-        const apiBtn = reviewElement('button', 'Connect verified API');
-        apiBtn.type = 'button';
-        apiBtn.onclick = () => connectionCtrl.open();
-        actions.append(apiBtn);
-      }
-      wrap.append(actions, field);
+      handoff.append(copyBtn, field);
+      wrap.append(handoff);
       return wrap;
     }
     if (actions.childElementCount) wrap.append(actions);

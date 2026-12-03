@@ -1,4 +1,4 @@
-/* global location, URLSearchParams */
+/* global document, location, URLSearchParams, window */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
@@ -157,6 +157,7 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
   await page.click('#review-moments button[data-moment="timeout"]');
   await page.click('#review-moments button[data-moment="opening"]');
 
+  // Verify unmodified Base demo pre-baked exports work across all non-browser ad-network targets
   const hostedArtifacts = await page.evaluate(async targets => {
     const output = {};
     for (const target of targets) output[target] = await globalThis.toraHostedReview.request('/api/projects/traffic-tycoon/export', {revisionId: 'seed', target});
@@ -170,6 +171,64 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
       if (target.id === 'tiktok-ads-playable') assert.ok(entries.some(entry => entry.name === 'config.json'));
     }
   }
+
+  // Verify hosted interactive sandbox: Banner visible, Quick Edit active by default, live Budget works, Quick Edit + Undo/Redo, and visual Variants work 100% client-side!
+  assert.equal(await page.locator('#tora-sandbox-banner').isVisible(), true);
+  assert.equal(await page.locator('#review-tab-quick').getAttribute('aria-selected'), 'true');
+  assert.match(await page.locator('#review-api-pill').textContent(), /Install Local Studio/);
+  await page.waitForFunction(() => /Estimated ·/.test(document.getElementById('review-budget-summary')?.textContent ?? ''));
+
+  const firstTextInput = page.locator('#review-quick-edit-pane .tora-qe-card input[type="text"]').first();
+  await firstTextInput.waitFor();
+  const originalCopy = await firstTextInput.inputValue();
+  await firstTextInput.fill('PLAY FREE');
+  await page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first().click();
+  await page.waitForSelector('#review-undo:not([hidden])');
+  assert.equal(await firstTextInput.inputValue(), 'PLAY FREE');
+  await page.click('#review-undo');
+  await page.waitForSelector('#review-redo:not([hidden])');
+  assert.equal(await firstTextInput.inputValue(), originalCopy);
+  await page.click('#review-redo');
+  assert.equal(await firstTextInput.inputValue(), 'PLAY FREE');
+
+  // Create a visual variant directly in the hosted browser sandbox
+  await page.click('#review-variant-add');
+  await page.fill('#review-variant-label', 'Bold CTA');
+  assert.equal(await page.locator('#review-variant-id').inputValue(), 'bold-cta');
+  await page.selectOption('#review-variant-preset', 'high-contrast-cta');
+  await page.click('#review-variant-create');
+  await page.locator('#review-variant-bold-cta[aria-pressed="true"]').waitFor();
+  await page.waitForFunction(() => /Estimated ·/.test(document.getElementById('review-budget-summary')?.textContent ?? ''));
+  assert.match(await page.locator('.tora-qe-variant-notice').textContent(), /Previewing variant: Bold CTA/);
+  await page.click('#review-variant-delta-summary');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({path: resolve('reports/non-tech-visual/05-hosted-sandbox.png')});
+  const exportedBundle = await page.evaluate(() => globalThis.toraHostedReview.request('/api/projects/traffic-tycoon/review?bundle=1'));
+  assert.ok(exportedBundle.text && exportedBundle.text.includes('PLAY FREE') && exportedBundle.text.includes('bold-cta'));
+
+  // Edited playables & variants honestly direct users to .tora.json + local Tora Studio instead of returning stale pre-baked HTML
+  const editedExportErr = await page.evaluate(async () => {
+    try {
+      await globalThis.toraHostedReview.request('/api/projects/traffic-tycoon/export', {revisionId: 'seed', target: 'unity-ads-ua-playable', variantId: 'bold-cta'});
+      return null;
+    } catch (err) {
+      return err.message;
+    }
+  });
+  assert.match(editedExportErr ?? '', /\.tora\.json.*npx @tora-editor\/tora editor/);
+
+  await page.click('#review-variant-reset');
+  await page.locator('#review-variant-base[aria-pressed="true"]').waitFor();
+  const modifiedBaseExportErr = await page.evaluate(async () => {
+    try {
+      await globalThis.toraHostedReview.request('/api/projects/traffic-tycoon/export', {revisionId: 'seed', target: 'unity-ads-ua-playable'});
+      return null;
+    } catch (err) {
+      return err.message;
+    }
+  });
+  assert.match(modifiedBaseExportErr ?? '', /\.tora\.json.*npx @tora-editor\/tora editor/);
+
   assert.deepEqual(errors, []);
 });
 

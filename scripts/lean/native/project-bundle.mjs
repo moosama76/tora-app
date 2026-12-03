@@ -1,6 +1,6 @@
 import {validateDocument,check,exact,identifier} from './document.mjs';
 import {validateGlbHeader,validateMp3,validateToraMesh} from './media-validate.mjs';
-import {assertVariantStore} from './variants.mjs';
+import {assertVariantStore} from './variants-core.mjs';
 export const BUNDLE_LIMIT=64*1024*1024;
 export async function hash(value){const bytes=typeof value==='string'?new globalThis.TextEncoder().encode(value):value;return 'sha256:'+Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
 async function browserDecodeImage(bytes,mime){check(typeof globalThis.createImageBitmap==='function','Image decoder required');const image=await globalThis.createImageBitmap(new globalThis.Blob([bytes],{type:mime}));try{check(image.width>0&&image.height>0&&image.width<=4096&&image.height<=4096,'Image dimensions exceed 4096 pixels');}finally{image.close();}}

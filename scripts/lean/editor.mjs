@@ -13,6 +13,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/entry.js', ['entry.js', 'text/javascript']],
   ['/review-editor.js', ['review-editor.js', 'text/javascript']],
+  ['/quick-edit-panel.js', ['quick-edit-panel.js', 'text/javascript']],
   ['/review-intake.js', ['review-intake.js', 'text/javascript']],
   ['/review-editor.css', ['review-editor.css', 'text/css']],
   ['/brand/manrope.ttf', ['brand/manrope.ttf', 'font/ttf']],

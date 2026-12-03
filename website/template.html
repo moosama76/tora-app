@@ -34,9 +34,9 @@
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
         <span class="kicker-pill">Open Source · Local MCP-First · $0 Extra API Cost</span>
-        <h1 id="hero-title">Build editable 2D &amp; 3D <em>playable ads</em> from your AI coding agent.</h1>
+        <h1 id="hero-title">Build, localize, and ship 2D &amp; 3D <em>playable ads</em> — visually or with AI.</h1>
         <p class="hero-sub">
-          Set up Tora locally with a single <code>npx</code> command, connect <strong>Claude Code, Cursor, OpenAI Codex, or Gemini CLI</strong> via MCP — or optionally plug in your own API key (Gemini, OpenAI, Claude, OpenRouter, DeepSeek, Kimi, Qwen, GLM) — and ship auto-optimized playables across <strong>7 free ad networks</strong> built strictly with real assets.
+          Try the <strong>interactive Live Sandbox</strong> right in your browser with zero install, open the local <strong>Visual Studio</strong> to start from templates, edit copy/colors/audio, and build localized variants without code — or connect your preferred AI (<strong>Gemini, OpenAI, Claude, OpenRouter, local models</strong>, or any MCP client) and ship across <strong>7 free ad networks</strong> using real assets only.
         </p>
         <div class="hero-actions">
           <a class="btn btn-coral btn-lg" href="editor/">Launch Live Editor →</a>
@@ -71,25 +71,25 @@
 
         <div class="code-box">
           <div class="code-box-head">
-            <span>2. Create a folder &amp; connect your client</span>
+            <span>2. Launch Visual Studio or connect your AI app</span>
             <button type="button" class="copy-btn" id="mcp-copy-btn">Copy</button>
           </div>
           <div class="tab-row" role="tablist" aria-label="Client setup" data-tab-group="client">
-            <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="claude">Claude Code</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="studio">Visual Studio</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cursor">Cursor</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="codex">Codex</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="gemini">Gemini</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="codex">Codex</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude">Claude Code</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude-desktop">Claude Desktop</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="perch">Perch</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="studio">Studio</button>
           </div>
           <pre><code id="mcp-snippet">mkdir my-playable
 cd my-playable
-npx @tora-editor/tora init --client claude-code
-npx @tora-editor/tora doctor</code></pre>
+npx @tora-editor/tora editor</code></pre>
         </div>
 
         <p class="card-note">
-          Reopen your AI client in this folder after setup. Then describe the playable you want, for example, “Create a cooking playable ad with Tora.” To open the visual studio, run <code>npx @tora-editor/tora editor</code>.
+          <strong>Visual Studio</strong> opens automatically in your browser — start from 1-click templates, import <code>.tora.json</code> playables, tweak copy/colors/variants visually, and export with zero AI key. For custom AI builds, plug in any provider key inside Studio or attach your MCP client above.
         </p>
       </aside>
     </section>

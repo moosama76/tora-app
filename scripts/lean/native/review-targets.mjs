@@ -20,15 +20,25 @@ function primaryCta(project){
 export function reviewTargets(project){
  const {descriptor,index,resolution}=moduleForProject(project);
  if(descriptor)return descriptor.reviewTargets(project,resolution,index);
- if(!primitiveProject(project))return {moments:[],targets:[]};
- const cta=primaryCta(project),moments=[{id:'opening',label:'Opening'},{id:'first-input',label:'First input'},{id:'end-card',label:'End card'},{id:'timeout',label:'Timeout'}];
- return {module:'tora-native-primitives',moments,targets:cta?[{id:'cta',label:'Install button',moment:'end-card',componentIds:[cta.componentId],fields:[{id:'text',label:'Button wording',value:record(project,'components',cta.labelId).parameters.text,...fieldLimits.text}]}]:[]};
+ const isPrimitive=primitiveProject(project);
+ const hasEndCard=(project.scenes??[]).some(scene=>scene.role==='end-card');
+ const cta=primaryCta(project);
+ if(!isPrimitive&&!hasEndCard&&!cta)return {moments:[],targets:[]};
+ const hasTimeout=(project.scenes??[]).some(scene=>scene.role==='end-card'&&/fail|loss|timeout/i.test(scene.id))||project.gameplay.some(behavior=>behavior.kind==='timer'&&!behavior.parameters?.repeat);
+ const moments=[
+  {id:'opening',label:'Opening'},
+  {id:'first-input',label:'First input'},
+  ...(isPrimitive||hasEndCard?[{id:'end-card',label:'End card'}]:[]),
+  ...(isPrimitive||hasTimeout?[{id:'timeout',label:'Timeout'}]:[]),
+ ];
+ return {module:isPrimitive?'tora-native-primitives':'tora-native-scene',moments,targets:cta?[{id:'cta',label:'Install button',moment:isPrimitive||hasEndCard?'end-card':'opening',componentIds:[cta.componentId],fields:[{id:'text',label:'Button wording',value:record(project,'components',cta.labelId).parameters.text,...fieldLimits.text}]}]:[]};
 }
 export function reviewOperations(project,targetId,fields,changes,baseline=project){
  const {descriptor,index,resolution}=moduleForProject(baseline);
  if(descriptor)return descriptor.reviewOperations(project,targetId,fields,changes,baseline,resolution,index);
- if(!primitiveProject(baseline)||targetId!=='cta'||!fields.includes('text')||Object.keys(changes).length!==1)throw Error('E_REVIEW_SCOPE');
- assertValue('text',changes.text);const cta=primaryCta(baseline);if(!cta)throw Error('E_REVIEW_ROLE_UNRESOLVED');
+ const cta=primaryCta(baseline);
+ if(!cta||targetId!=='cta'||!fields.includes('text')||Object.keys(changes).length!==1)throw Error('E_REVIEW_SCOPE');
+ assertValue('text',changes.text);
  const expected=globalThis.structuredClone(project),label=record(expected,'components',cta.labelId);label.parameters.text=changes.text;
  return {operations:[{kind:'setParameter',id:label.id,key:'text',value:changes.text}],expected};
 }

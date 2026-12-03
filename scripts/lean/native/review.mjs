@@ -13,6 +13,7 @@ import {canTransferOutcomeCue,compileDeterministicIntent,deterministicIntents,el
 import {loadCatalog} from './catalog-cache.mjs';
 import {applyReviewReceiptEvent,createReviewReceipt} from './review-receipts.mjs';
 import {projectWinCueChoices} from './win-cues.mjs';
+import {summarizeQuickEdit} from './quick-edit.mjs';
 
 const uuid = value => typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const identity = current => ({revisionId:current.revisionId,contentHash:current.contentHash});
@@ -103,9 +104,9 @@ export class NativeReview {
   const activeModel=this.connectionInfo?.model??feedbackModel;
   const showPaidModel=Boolean(this.agent)&&(!this.connectionInfo||this.connectionInfo.provider==='orca');
   return {
-   expected, accepted:current.accepted, canUndo:journal.index>0,variants,
+   expected, accepted:current.accepted, canUndo:journal.index>0, canRedo:journal.index<(journal.history.length-1), variants,
    name:project.creativeBrief?.goal??id, storeUrl:project.base.storeUrl,
-   ...reviewTargets(project), passesUsed:review.passesUsed,
+   ...reviewTargets(project), quickEdit:summarizeQuickEdit(project), passesUsed:review.passesUsed,
    ...(winCue?{winCue}:{}),
    requests:review.requests.map(request=>{
     const run=request.modelRun??{};

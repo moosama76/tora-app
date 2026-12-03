@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unified Tora CLI: init, mcp, editor, doctor, check. */
-import {execFile,spawnSync} from 'node:child_process';
+import {execFile,spawn,spawnSync} from 'node:child_process';
 import {copyFileSync,existsSync,realpathSync} from 'node:fs';
 import {access,constants as fsConstants,mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -14,10 +14,10 @@ import {assertStorePath} from '../scripts/lean/native/store-path.mjs';
 const HELP=`Usage: tora <command> [options]
 
 Commands:
-  tora init [--client claude-code|cursor|codex|gemini|perch|all|print] [--global]
+  tora init [--client cursor|gemini|codex|claude-code|claude-desktop|perch|all|print] [--global]
             [--workspace <dir>] [--install-browsers|--skip-browsers] [--no-download] [--dry-run]
   tora mcp [--workspace <dir>] [--store <dir>]
-  tora editor [--port 8001] [--workspace <dir>] [--store <dir>]
+  tora editor [--port 8001] [--no-open] [--workspace <dir>] [--store <dir>]
   tora doctor [--workspace <dir>] [--json]
   tora check <artifact|rules|assets> ...
   tora --version | --help
@@ -36,7 +36,7 @@ function parseFlags(argv){
     continue;
    }
    const key=arg.slice(2);
-   if(['global','dry-run','skip-browsers','install-browsers','no-download','json','local-bin'].includes(key)){
+   if(['global','dry-run','skip-browsers','install-browsers','no-download','no-open','json','local-bin'].includes(key)){
     flags[key]=true;
    }else{
     const next=argv[i+1];
@@ -63,6 +63,32 @@ async function detectChromiumPath(){
   return {path:execPath,installed:Boolean(execPath&&existsSync(execPath))};
  }catch{
   return {path:'',installed:false};
+ }
+}
+
+export function claudeDesktopConfigPath({platform=process.platform,home=homedir(),env=process.env}={}){
+ if(platform==='darwin')return resolve(home,'Library','Application Support','Claude','claude_desktop_config.json');
+ if(platform==='win32'){
+  const appData=env.APPDATA||resolve(home,'AppData','Roaming');
+  return resolve(appData,'Claude','claude_desktop_config.json');
+ }
+ return resolve(home,'.config','Claude','claude_desktop_config.json');
+}
+
+export function openBrowser(url){
+ if(typeof url!=='string'||!/^http:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9/?=._-]*$/.test(url))return false;
+ try{
+  const [cmd,args]=process.platform==='darwin'
+   ?['open',[url]]
+   :process.platform==='win32'
+    ?['cmd',['/c','start','',url]]
+    :['xdg-open',[url]];
+  const child=spawn(cmd,args,{detached:true,stdio:'ignore',windowsHide:true});
+  child.on('error',()=>{});
+  child.unref();
+  return true;
+ }catch{
+  return false;
  }
 }
 
@@ -189,6 +215,7 @@ async function runDoctor(flags){
  const ffmpeg=commandExists('ffmpeg');
  const gstreamer=commandExists('gst-launch-1.0');
  const clientConfigs={
+  claudeDesktop:existsSync(claudeDesktopConfigPath()),
   cursorProject:existsSync(resolve(ws,'.cursor/mcp.json')),
   cursorGlobal:existsSync(resolve(homedir(),'.cursor/mcp.json')),
   geminiGlobal:existsSync(resolve(homedir(),'.gemini/settings.json')),
@@ -229,8 +256,8 @@ async function runInit(flags){
  const ws=resolveWorkspaceRoot(flags.workspace);
  const dryRun=Boolean(flags['dry-run']);
  const client=String(flags.client??'print').toLowerCase();
- const validClients=new Set(['claude-code','cursor','codex','gemini','perch','all','print']);
- if(!validClients.has(client))throw Error(`Unsupported --client "${client}". Choose claude-code, cursor, codex, gemini, perch, all, or print.`);
+ const validClients=new Set(['claude-desktop','claude-code','cursor','codex','gemini','perch','all','print']);
+ if(!validClients.has(client))throw Error(`Unsupported --client "${client}". Choose claude-desktop, claude-code, cursor, codex, gemini, perch, all, or print.`);
 
  const nodeMajor=Number(process.versions.node.split('.')[0]);
  if(!Number.isInteger(nodeMajor)||nodeMajor<22)throw Error(`Node >= 22 is required (found ${process.versions.node})`);
@@ -263,14 +290,19 @@ async function runInit(flags){
  }
 
  const entry=buildMcpClientEntry({workspaceRoot:ws,localBin:Boolean(flags['local-bin']||IS_SOURCE_CHECKOUT)});
- const targets=client==='all'?['cursor','gemini','claude-code','codex','perch']:client==='print'?[]:[client];
- // Perch starts the verified installation directly, including on systems where npx is a shell shim.
- const perchEntry={type:'stdio',...buildMcpClientEntry({workspaceRoot:ws,localBin:true})};
+ const targets=client==='all'?['claude-desktop','cursor','gemini','claude-code','codex','perch']:client==='print'?[]:[client];
+ // GUI apps (Perch, Claude Desktop) often launch without shell PATH shims for npx, so bind the verified Node path directly.
+ const directEntry=buildMcpClientEntry({workspaceRoot:ws,localBin:true});
+ const perchEntry={type:'stdio',...directEntry};
  if(targets.includes('perch')&&!dryRun)await verifyPerchMcp(perchEntry,ws);
  const results=[];
 
  for(const target of targets){
-  if(target==='cursor'){
+  if(target==='claude-desktop'){
+   const cfgPath=claudeDesktopConfigPath();
+   const merged=await mergeJsonMcpConfig(cfgPath,'tora',directEntry,{dryRun});
+   results.push({client:'claude-desktop',action:dryRun?'dry-run':'written',path:merged.path});
+  }else if(target==='cursor'){
    const cfgPath=flags.global?resolve(homedir(),'.cursor/mcp.json'):resolve(ws,'.cursor/mcp.json');
    const merged=await mergeJsonMcpConfig(cfgPath,'tora',entry,{dryRun});
    results.push({client:'cursor',action:dryRun?'dry-run':'written',path:merged.path});
@@ -302,8 +334,9 @@ async function runInit(flags){
  }
 
  if(client==='print'||(dryRun&&client!=='perch')){
+  const previewEntry=client==='claude-desktop'?directEntry:entry;
   globalThis.console.log('\nMCP server entry:');
-  globalThis.console.log(JSON.stringify({mcpServers:{tora:entry}},null,2));
+  globalThis.console.log(JSON.stringify({mcpServers:{tora:previewEntry}},null,2));
  }
  if(dryRun&&targets.includes('perch')){
   globalThis.console.log('\nPerch server entry:');
@@ -315,6 +348,9 @@ async function runInit(flags){
  }
  if(!dryRun&&targets.includes('perch')){
   globalThis.console.log('Verified Tora brief and capabilities. Reopen Perch in this folder, then describe the playable you want.');
+ }
+ if(!dryRun&&targets.includes('claude-desktop')){
+  globalThis.console.log('Claude Desktop configured. Quit and reopen Claude Desktop, then type: "Create a cooking playable ad with Tora."');
  }
  return 0;
 }
@@ -352,7 +388,12 @@ export async function runCli(argv=process.argv.slice(2)){
   const {startEditor}=await import('../scripts/serve-editor.mjs');
   const port=flags.port!==undefined?Number(flags.port):Number(process.env.EDITOR_PORT??8001);
   const {url}=await startEditor({port,workspaceRoot:flags.workspace,storeRoot:flags.store});
-  globalThis.console.log('Tora editor: '+url+'/?view=new');
+  const studioUrl=url+'/?view=new';
+  globalThis.console.log('Tora editor: '+studioUrl);
+  const shouldOpen=!flags['no-open']&&!process.env.CI&&Boolean(process.stdout.isTTY);
+  if(shouldOpen&&openBrowser(studioUrl)){
+   globalThis.console.log('Opening Tora Studio in your browser… (Press Ctrl+C here to stop Studio)');
+  }
   return 0;
  }
  if(sub==='doctor')return runDoctor(flags);
