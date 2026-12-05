@@ -13,7 +13,7 @@ const checks=[
  ...[
   'agent-tools','asset-policy','build-cache','parallel-qa-and-budget','variants-and-localization','sort-puzzle-module',
   'review','quick-edit-and-import','demos-and-hosted-editor','project-index','project-bundle','local-bundle','document',
-  'runtime','drag-drop-gestures','instance-targeting','canvas-physics2d-primitives','fps-joystick-3d',
+  'runtime','drag-drop-gestures','instance-targeting','canvas-physics2d-primitives','fps-joystick-3d','ui-anchor-3d',
   'model3d-conformance','model3d-pipeline','model3d-runtime','model3d-phase2','physics-primitives',
   'path-economy-primitives','stability','harvest-browser','star-salvage-browser','mcp','compact-discovery',
   'batch-assets-and-edit','qa-cache-and-sheets','distribution-cli','mcp-cc0-and-prep','motion-filmstrip-qa',

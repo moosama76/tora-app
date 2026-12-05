@@ -4845,6 +4845,104 @@
               "kind",
               "parameters"
             ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "ui-anchor-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "targetId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "anchor": {
+                    "enum": [
+                      "center",
+                      "top",
+                      "bottom"
+                    ]
+                  },
+                  "offsetX": {
+                    "type": "number",
+                    "minimum": -1024,
+                    "maximum": 1024
+                  },
+                  "offsetY": {
+                    "type": "number",
+                    "minimum": -1024,
+                    "maximum": 1024
+                  },
+                  "fitToProjectedBounds": {
+                    "type": "boolean"
+                  },
+                  "paddingPx": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 128
+                  },
+                  "minSizePx": {
+                    "type": "number",
+                    "minimum": 16,
+                    "maximum": 512
+                  },
+                  "maxSizePx": {
+                    "type": "number",
+                    "minimum": 32,
+                    "maximum": 1024
+                  },
+                  "squareBounds": {
+                    "type": "boolean"
+                  },
+                  "showHighlight": {
+                    "type": "boolean"
+                  },
+                  "highlightStyle": {
+                    "enum": [
+                      "ring",
+                      "pulse-ring",
+                      "box"
+                    ]
+                  },
+                  "highlightColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "syncVisibility": {
+                    "type": "boolean"
+                  },
+                  "offscreen": {
+                    "enum": [
+                      "hide",
+                      "clamp",
+                      "none"
+                    ]
+                  }
+                },
+                "required": [
+                  "targetId"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
           }
         ]
       },

@@ -6,7 +6,7 @@ import {
   BoxGeometry, CylinderGeometry, SphereGeometry, RingGeometry, CircleGeometry, Shape, Path,
   ShapeGeometry, Texture, SRGBColorSpace, Vector3, Vector2, Plane, Raycaster, PCFSoftShadowMap, DoubleSide,
   NoColorSpace, NoToneMapping, ACESFilmicToneMapping, NeutralToneMapping, DataTexture,
-  EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping, Euler, Object3D,
+  EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping, Euler, Object3D, Box3,
 } from 'three';
 
 export function contactOrigin3d(component, object, props, bodies){
@@ -422,11 +422,13 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     const confettiSystems = [];
     const modelBindings = new Map();
 
-    function tagSubtree(rootObj, rootId, sourceId, cameraAttached) {
+    function tagSubtree(rootObj, rootId, sourceId, cameraAttached, nodeId, dropShadow = false) {
       rootObj.traverse(node => {
         node.userData.toraRootId = rootId;
         node.userData.toraSourceId = sourceId;
+        if (nodeId) node.userData.toraNodeId = nodeId;
         if (cameraAttached) node.userData.cameraAttached = true;
+        if (dropShadow) node.userData.isDropShadow = true;
       });
     }
 
@@ -488,7 +490,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
               else if (params.color && !params.useTexture) child.material.color.set(params.color);
             }
             obj.add(child);
-            tagSubtree(child, rootId, sourceId, cameraAttached);
+            tagSubtree(child, rootId, sourceId, cameraAttached, comp.id, Boolean(mp.dropShadowOf));
             cachedSlots = slots;
             cachedParams = {...params};
             return true;
@@ -526,7 +528,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       obj.rotation.set(mp.rx ?? 0, mp.ry ?? 0, mp.rz ?? 0);
       obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
       obj.visible = mp.visible !== false;
-      tagSubtree(obj, rootId, sourceId, cameraAttached);
+      tagSubtree(obj, rootId, sourceId, cameraAttached, comp.id, Boolean(mp.dropShadowOf));
       parentObj.add(obj);
       return obj;
     }
@@ -646,6 +648,155 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       project(pos, width, height) {
         projVec.set(pos.x, pos.y, pos.z).project(camera);
         return {x: (projVec.x + 1) * width / 2, y: (1 - projVec.y) * height / 2};
+      },
+      projectNodeBounds(nodeId, width, height) {
+        const obj = entry.nodes.get(nodeId) ?? entry.dynamicNodes.get(nodeId);
+        if (!obj || width <= 0 || height <= 0) return null;
+        scene.updateMatrixWorld(true);
+        camera.updateMatrixWorld(true);
+        let nodeVisible = true;
+        for (let cur = obj; cur; cur = cur.parent) {
+          if (!cur.visible) { nodeVisible = false; break; }
+        }
+        const box = new Box3().setFromObject(obj);
+        const worldCenter = new Vector3();
+        if (box.isEmpty()) {
+          obj.getWorldPosition(worldCenter);
+          box.set(worldCenter, worldCenter);
+        } else {
+          box.getCenter(worldCenter);
+        }
+        const projectPoint = pt => {
+          const view = pt.clone().applyMatrix4(camera.matrixWorldInverse);
+          if (view.z >= -camera.near) return {x: 0, y: 0, behind: true};
+          const projected = pt.clone().project(camera);
+          return {x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2, behind: false};
+        };
+        const xs = [box.min.x, box.max.x], ys = [box.min.y, box.max.y], zs = [box.min.z, box.max.z];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, inFrontCount = 0;
+        for (const x of xs) for (const y of ys) for (const z of zs) {
+          const pt = new Vector3(x, y, z);
+          const view = pt.clone().applyMatrix4(camera.matrixWorldInverse);
+          if (view.z < -camera.near) {
+            inFrontCount++;
+            pt.project(camera);
+            const sx = (pt.x + 1) * width / 2, sy = (1 - pt.y) * height / 2;
+            if (sx < minX) minX = sx;
+            if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy;
+            if (sy > maxY) maxY = sy;
+          }
+        }
+        if (inFrontCount === 0) {
+          return {
+            id: nodeId,
+            visible: nodeVisible,
+            behindCamera: true,
+            left: 0, right: 0, top: 0, bottom: 0,
+            width: 0, height: 0, centerX: 0, centerY: 0,
+            anchors: {center: {x: 0, y: 0}, top: {x: 0, y: 0}, bottom: {x: 0, y: 0}},
+            worldCenter: {x: worldCenter.x, y: worldCenter.y, z: worldCenter.z},
+          };
+        }
+        if (inFrontCount < 8) {
+          for (const x of xs) for (const y of ys) for (const z of zs) {
+            const view = new Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+            if (view.z >= -camera.near) {
+              view.z = -(camera.near + 0.01);
+              view.applyMatrix4(camera.projectionMatrix);
+              const sx = (view.x + 1) * width / 2, sy = (1 - view.y) * height / 2;
+              if (sx < minX) minX = sx;
+              if (sx > maxX) maxX = sx;
+              if (sy < minY) minY = sy;
+              if (sy > maxY) maxY = sy;
+            }
+          }
+        }
+        const pCenter = projectPoint(worldCenter);
+        const pTop = projectPoint(new Vector3(worldCenter.x, box.max.y, worldCenter.z));
+        const pBottom = projectPoint(new Vector3(worldCenter.x, box.min.y, worldCenter.z));
+        const fallback = {x: (minX + maxX) / 2, y: (minY + maxY) / 2};
+        return {
+          id: nodeId,
+          visible: nodeVisible,
+          behindCamera: false,
+          left: minX,
+          right: maxX,
+          top: minY,
+          bottom: maxY,
+          width: Math.max(0, maxX - minX),
+          height: Math.max(0, maxY - minY),
+          centerX: fallback.x,
+          centerY: fallback.y,
+          anchors: {
+            center: pCenter.behind ? fallback : {x: pCenter.x, y: pCenter.y},
+            top: pTop.behind ? {x: fallback.x, y: minY} : {x: pTop.x, y: pTop.y},
+            bottom: pBottom.behind ? {x: fallback.x, y: maxY} : {x: pBottom.x, y: pBottom.y},
+          },
+          worldCenter: {x: worldCenter.x, y: worldCenter.y, z: worldCenter.z},
+        };
+      },
+      checkNodeOcclusion(nodeId, localBounds, width, height) {
+        const targetObj = entry.nodes.get(nodeId) ?? entry.dynamicNodes.get(nodeId);
+        if (!targetObj || !localBounds || localBounds.behindCamera || width <= 0 || height <= 0) {
+          return {occluded: false, occluderId: null, targetHitSamples: 0, occludedSamples: 0, occludedRatio: 0};
+        }
+        scene.updateMatrixWorld(true);
+        camera.updateMatrixWorld(true);
+        const isInTarget = obj => {
+          for (let cur = obj; cur; cur = cur.parent) if (cur === targetObj) return true;
+          return false;
+        };
+        const isRenderableHit = obj => {
+          for (let cur = obj; cur; cur = cur.parent) {
+            if (!cur.visible || cur === guideGroup || cur.userData?.cameraAttached || cur.userData?.isConfetti || cur.userData?.isDropShadow) return false;
+          }
+          const mat = obj.material;
+          if (mat && !Array.isArray(mat) && mat.transparent && (mat.opacity ?? 1) < 0.25) return false;
+          return Boolean(obj.userData?.toraNodeId || obj.userData?.toraRootId);
+        };
+        const cx = localBounds.centerX, cy = localBounds.centerY;
+        const dx = Math.max(1, localBounds.width * 0.22), dy = Math.max(1, localBounds.height * 0.22);
+        const samples = [
+          {x: cx, y: cy, center: true},
+          {x: cx - dx, y: cy - dy, center: false},
+          {x: cx + dx, y: cy - dy, center: false},
+          {x: cx - dx, y: cy + dy, center: false},
+          {x: cx + dx, y: cy + dy, center: false},
+        ];
+        let targetHitSamples = 0, occludedSamples = 0, centerOccluded = false;
+        const blockerCounts = new Map();
+        for (const sample of samples) {
+          if (sample.x < 0 || sample.x > width || sample.y < 0 || sample.y > height) continue;
+          ndc.set((sample.x / width) * 2 - 1, 1 - (sample.y / height) * 2);
+          raycaster.near = 0.05;
+          raycaster.far = 200;
+          raycaster.setFromCamera(ndc, camera);
+          const targetHits = raycaster.intersectObject(targetObj, true).filter(hit => isRenderableHit(hit.object));
+          if (!targetHits.length) continue;
+          targetHitSamples++;
+          const targetDist = targetHits[0].distance;
+          const sceneHits = raycaster.intersectObjects(scene.children, true);
+          for (const hit of sceneHits) {
+            if (!isRenderableHit(hit.object)) continue;
+            if (hit.distance >= targetDist - 0.02) break;
+            if (isInTarget(hit.object)) break;
+            const blockerId = hit.object.userData?.toraNodeId ?? hit.object.userData?.toraRootId ?? null;
+            if (blockerId && blockerId !== nodeId) {
+              occludedSamples++;
+              if (sample.center) centerOccluded = true;
+              blockerCounts.set(blockerId, (blockerCounts.get(blockerId) ?? 0) + 1);
+            }
+            break;
+          }
+        }
+        const occludedRatio = targetHitSamples > 0 ? occludedSamples / targetHitSamples : 0;
+        let occluderId = null, bestCount = 0;
+        for (const [id, count] of blockerCounts) {
+          if (count > bestCount) { bestCount = count; occluderId = id; }
+        }
+        const occluded = targetHitSamples > 0 && (occludedRatio >= 0.6 || (centerOccluded && occludedRatio >= 0.5));
+        return {occluded, occluderId: occluded ? occluderId : null, targetHitSamples, occludedSamples, occludedRatio};
       },
       unproject(x, y, width, height, elevation) {
         ndc.set((x / width) * 2 - 1, 1 - (y / height) * 2);
@@ -884,8 +1035,9 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     } else {
       const followBody = p.followTargetId ? bodies3d?.get(p.followTargetId) : undefined;
       const targetZ = followBody ? followBody.z * (p.followZFactor ?? 0.12) : (p.lookAtZ ?? 0);
-      if (entry.lastTime < 0 || waveTime < entry.lastTime) entry.focusZ = targetZ;
-      else if (!aimLocked) entry.focusZ += (targetZ - entry.focusZ) * (1 - Math.exp(-6 * dt));
+      const firstSync = entry.lastTime < 0 || waveTime < entry.lastTime;
+      if (firstSync) entry.focusZ = targetZ;
+      else if (!aimLocked && dt > 0) entry.focusZ += (targetZ - entry.focusZ) * (1 - Math.exp(-6 * dt));
       entry.lastTime = waveTime;
       const intro = Math.max(0, 1 - waveTime / 1.5);
       victorySway = !p.followTargetId && (p.introLift ?? 2) === 0;
@@ -895,7 +1047,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         const baseX = (portrait ? (p.cameraX ?? 10) : (p.landscapeCameraX ?? 13)) + swayX;
         const baseY = portrait ? (p.cameraY ?? 18) + intro * (p.introLift ?? 2) : (p.landscapeCameraY ?? 15);
         const baseZ = (portrait ? (p.cameraZ ?? 21) : (p.landscapeCameraZ ?? 18)) + swayZ;
-        const y = dt === 0 ? baseY : entry.camera.position.y + (baseY - entry.camera.position.y) * (1 - Math.exp(-6 * dt));
+        const y = firstSync ? baseY : (dt === 0 ? entry.camera.position.y : entry.camera.position.y + (baseY - entry.camera.position.y) * (1 - Math.exp(-6 * dt)));
         entry.camera.position.set(baseX, y, baseZ + entry.focusZ);
         entry.camera.fov = camFov;
         entry.camera.lookAt(p.lookAtX ?? 0, p.lookAtY ?? 0.15, entry.focusZ);
@@ -904,6 +1056,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     }
     entry.camera.updateProjectionMatrix();
     entry.camera.updateMatrixWorld(true);
+    entry.scene.updateMatrixWorld(true);
     return {entry, waveTime, victorySway, poseParts};
   }
 

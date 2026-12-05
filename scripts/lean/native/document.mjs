@@ -121,6 +121,18 @@ export function validateDocument(p){
    while(ancestor){check(!ancestor.prototype,'E_NATIVE_LAYOUT');ancestor=g.byId.get(ancestor.parentId);}
    check(p.gameplay.filter(other=>other.componentId===c.id&&other.kind==='responsive-layout').length===1,'E_NATIVE_LAYOUT');
   }
+  if(b.kind==='ui-anchor-3d'){
+   const owner=g.byId.get(b.componentId),target=g.byId.get(b.parameters.targetId);
+   check(!['native.stage3d.v1','native.mesh3d.v1'].includes(owner.contract)&&!owner.prototype,'E_NATIVE_LAYOUT',{...bctx,reason:'ui_anchor_3d_requires_2d_component'});
+   let ancestor=owner.parentId?g.byId.get(owner.parentId):undefined;
+   while(ancestor){check(!ancestor.prototype,'E_NATIVE_LAYOUT',{...bctx,reason:'ui_anchor_3d_cannot_be_under_prototype'});ancestor=g.byId.get(ancestor.parentId);}
+   check(p.gameplay.filter(other=>other.componentId===owner.id&&other.kind==='ui-anchor-3d').length===1,'E_NATIVE_LAYOUT',{...bctx,reason:'duplicate_ui_anchor_3d'});
+   check(!p.gameplay.some(other=>other.componentId===owner.id&&['responsive-layout','drag','motion'].includes(other.kind)),'E_NATIVE_LAYOUT',{...bctx,reason:'conflicting_layout_or_motion_behavior'});
+   check(identifier(b.parameters.targetId)&&target?.contract==='native.mesh3d.v1'&&target.sceneId===owner.sceneId,'E_NATIVE_REFERENCE',{...bctx,targetId:b.parameters.targetId,reason:'ui_anchor_3d_requires_scene_mesh3d_target'});
+   let targetAnc=target;
+   while(targetAnc){check(!targetAnc.prototype,'E_NATIVE_REFERENCE',{...bctx,targetId:b.parameters.targetId,reason:'ui_anchor_3d_target_cannot_be_prototype'});targetAnc=targetAnc.parentId?g.byId.get(targetAnc.parentId):undefined;}
+   check((b.parameters.minSizePx??48)<=(b.parameters.maxSizePx??260),'E_NATIVE_PROPERTY',{...bctx,key:'minSizePx',reason:'min_size_exceeds_max_size'});
+  }
  }
  function condition(c,depth=0){
   check(depth<8,'E_NATIVE_LIMIT');if(c.all||c.any){check(exact(c,[c.all?'all':'any']));const a=c.all??c.any;check(Array.isArray(a)&&a.length>0&&a.length<=8);a.forEach(x=>condition(x,depth+1));return;}

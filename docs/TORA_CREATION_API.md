@@ -39,7 +39,7 @@ Call `tora_brief` before authoring, then use `tora_capabilities({summary:true})`
 - Delivery: `tora_render`, `tora_qa`, `tora_export`, `tora_variants`.
 - External review: `tora_review_claim`, `tora_review_propose`, `tora_review_needs_scope`.
 
-Use `tora_create` for an empty native project and `tora_edit` for generic scene authoring. The two starters are `stack-and-serve` (3D burger) and `tap-targets` (2D racing). `tora_starters` is also the source of browser card metadata. `deliver:true` writes the draft, editable bundle, and QA evidence.
+Use `tora_create` for an empty native project and `tora_edit` for generic scene authoring. The three starters are `stack-and-serve` (3D burger), `tap-targets` (2D racing), and `tap-targets-3d` (3D multi-target tap with `ui-anchor-3d`). `tora_starters` is also the source of browser card metadata. `deliver:true` writes the draft, editable bundle, and QA evidence.
 
 `tora_upload_assets` handles one or up to 32 assets; use a one-item batch for a single file. Prefer workspace `filePath` values to avoid MCP frame limits. PNG/JPEG/WAV/MP3 uploads accept up to 8 MB; workspace GLB/glTF/OBJ inputs accept up to 32 MiB. Delivery assets are bounded to 700,000 bytes and original masters and license evidence are retained. Use `tora_prep_assets` for mechanical image work and dependency-aware 3D preparation.
 

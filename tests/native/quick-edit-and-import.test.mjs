@@ -32,6 +32,7 @@ test('non-technical APIs: starters, .tora.json import, quick-edit with pixel fal
   const startersData = await startersRes.json();
   assert.ok(startersData.templates.some(item => item.id === 'tap-targets' && item.kind === 'starter'));
   assert.ok(startersData.templates.some(item => item.id === 'stack-and-serve' && item.kind === 'starter'));
+  assert.ok(startersData.templates.some(item => item.id === 'tap-targets-3d' && item.kind === 'starter'));
 
   // 2. POST /api/starters/compose creates an editable 2D playable with zero AI keys and exposes moments + quickEdit
   const composedRes = await post('/api/starters/compose', {starter: 'tap-targets', name: 'Turbo Pit'});

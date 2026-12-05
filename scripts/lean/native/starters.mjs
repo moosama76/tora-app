@@ -17,6 +17,13 @@ const cars = ['blue', 'red', 'yellow', 'green'];
 const carSources = Object.fromEntries(cars.map(color => [
   color, `assets/kenney-racing/source/racing-pack/extracted/PNG/Cars/car_${color}_1.png`,
 ]));
+const targets3d = ['target1', 'target2', 'target3', 'target4'];
+const target3dSources = {
+  target1: 'Models/GLB format/burger.glb',
+  target2: 'Models/GLB format/frying-pan.glb',
+  target3: 'Models/GLB format/pot.glb',
+  target4: 'Models/GLB format/plate.glb',
+};
 
 const definitions = {
   'stack-and-serve': {
@@ -29,6 +36,7 @@ const definitions = {
     timeoutTitle: 'So close',
     art: Object.fromEntries(['burger', 'plate', 'frying-pan', 'pot'].map(model => [model, `Models/GLB format/${model}.glb`])),
     artPack: 'kenney-food-kit',
+    artMime: 'model/gltf-binary',
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'arcade-pop/win.wav', loss: 'arcade-pop/loss.wav'},
   },
   'tap-targets': {
@@ -41,7 +49,21 @@ const definitions = {
     timeoutTitle: 'Race awaits',
     art: carSources,
     artPack: 'kenney-racing-pack',
+    artMime: 'image/',
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'audio/victory.wav', loss: 'arcade-pop/loss.wav'},
+  },
+  'tap-targets-3d': {
+    name: 'Bistro Rush',
+    genre: '3D Tap & Collect',
+    tagline: 'Tap four 3D dishes directly on the counter using projected 3D touch rings across portrait and landscape.',
+    mechanic: 'Tap all four 3D kitchen items on the counter to finish service.',
+    palette: {background: '#17323a', surface: '#fff5e1', ink: '#1f1a17', accent: '#ffb84d'},
+    winTitle: 'Table served!',
+    timeoutTitle: 'Orders waiting',
+    art: target3dSources,
+    artPack: 'kenney-food-kit',
+    artMime: 'model/gltf-binary',
+    audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'arcade-pop/win.wav', loss: 'arcade-pop/loss.wav'},
   },
 };
 
@@ -58,7 +80,7 @@ export const starterInputProperties = {
   durationSeconds: {type: 'integer', minimum: 10, maximum: 60},
   winHoldSeconds: {type: 'number', minimum: 0.25, maximum: 3},
   palette: strings(['background','surface','ink','accent']),
-  art: strings([...Object.keys(definitions['stack-and-serve'].art), ...cars]),
+  art: strings([...Object.keys(definitions['stack-and-serve'].art), ...cars, ...targets3d]),
   audio: strings(['music','step','win','loss']),
 };
 
@@ -155,9 +177,11 @@ function backdrop(make,scene,palette){
   make.component(id,scene,'rectangle',0,0,390,700,{fill:palette.background},{parentId});
 }
 
-function progress(make,count,palette){
-  make.component('starter.progress',gameplay,'group',125,62,140,20,{}, {order:15});
-  make.landscape('starter.progress',475,106);
+function progress(make,count,palette,landscapePos=[475,106]){
+  const totalWidth = Math.max(23, (count - 1) * 28 + 23);
+  const portraitX = Math.round((390 - totalWidth) / 2);
+  make.component('starter.progress',gameplay,'group',portraitX,62,totalWidth,20,{}, {order:15});
+  make.landscape('starter.progress',landscapePos[0],landscapePos[1]);
   for(let i=0;i<count;i++){
     make.component(`starter.pip.${i}`,gameplay,'rectangle',i*28,2,23,10,{
       fill:palette.surface+'32',radius:5,
@@ -349,14 +373,112 @@ function tapTargets(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}
   return targets.length;
 }
 
+function bistroStage(make,scene,palette,{fullBleed=false,plan}={}){
+  const stage = scene+'.counter';
+  const parentId = fullBleed
+    ? make.placed(stage,scene,0,0,390,700,[0,0,700/390,390/700],1)
+    : make.placed(stage,scene,0,128,390,402,[34,13,.9],1);
+  make.component(stage,scene,'stage3d',0,0,390,fullBleed?700:402,{
+    skyColor:palette.background,hemiSkyColor:'#fff3dc',hemiGroundColor:'#355259',
+    hemiIntensity:1.35,sunColor:'#fff0cf',sunIntensity:3.0,sunX:-4,sunY:9,sunZ:5,
+    shadowsEnabled:true,shadowMapSize:'1024',toneMapping:'aces',renderMaxDim:600,
+    cameraX:0,cameraY:fullBleed?5.35:4.5,cameraZ:fullBleed?5.25:5.2,cameraFov:fullBleed?36:35,
+    landscapeCameraX:0,landscapeCameraY:fullBleed?5.5:4.3,landscapeCameraZ:fullBleed?3.9:4.9,landscapeCameraFov:fullBleed?36:34,
+    lookAtX:0,lookAtY:fullBleed?.04:.06,lookAtZ:fullBleed?.08:0,introLift:fullBleed?.001:0,
+  },{parentId});
+  const prop = (id,parameters) =>
+    make.component(id,scene,'mesh3d',0,0,0,0,{
+      primitive:'box',castShadow:false,receiveShadow:true,...parameters,
+    },{parentId:stage});
+  prop(stage+'.top',{x:0,y:-.14,z:0,sx:2.58,sy:.24,sz:2.54,color:'#734b36'});
+  prop(stage+'.trim',{x:0,y:-.28,z:0,sx:2.72,sy:.08,sz:2.68,color:'#d9b892'});
+  prop(stage+'.runner',{x:0,y:-.015,z:0,sx:2.26,sy:.02,sz:2.2,color:'#244852'});
+  const item = (id,role,parameters) =>
+    make.component(id,scene,'mesh3d',0,0,0,0,{
+      primitive:'model',materialMode:'lambert',pivotMode:'bottom-center',normalizeSize:.54,
+      castShadow:true,receiveShadow:true,...parameters,
+    },{parentId:stage,assetSlots:[{slotId:'source',assetId:`starter.asset.${role}`}]});
+  plan?.(item,stage);
+  return stage;
+}
+
+const bistroSpots = [
+  {role:'target1',x:-.68,y:.02,z:.71,ry:.35,phase:0},
+  {role:'target2',x:.68,y:.02,z:.71,ry:-.55,phase:1.5},
+  {role:'target3',x:-.68,y:.02,z:-.71,ry:.45,phase:3.0},
+  {role:'target4',x:.68,y:.02,z:-.71,ry:-.3,phase:4.5},
+];
+
+function tapTargets3d(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}){
+  bistroStage(make,gameplay,palette,{fullBleed:true,plan:item=>{
+    for(const spot of bistroSpots){
+      const meshId = `starter.item.${spot.role}`;
+      item(meshId,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry});
+      make.behavior(meshId+'.bob',meshId,'oscillate-3d',{axis:'y',amplitude:.02,angularSpeed:1.75,phase:spot.phase});
+      make.behavior(meshId+'.burst',meshId,'emitter',{
+        origin:'contact-3d',coverage:'local',shape:'confetti',color:palette.accent,color2:palette.surface,color3:'#ff7a59',
+        count:14,speed:130,lifetime:.48,gravity:240,spread:260,
+      });
+    }
+  }});
+  for(const spot of bistroSpots){
+    const meshId = `starter.item.${spot.role}`;
+    const btnId = `starter.target.${spot.role}`;
+    make.component(btnId,gameplay,'button',0,0,64,64,{
+      radius:48,fill:'#00000000',hoverFill:palette.accent+'22',pressedFill:palette.surface+'44',
+      stroke:palette.accent,strokeWidth:0,
+    },{order:12});
+    make.behavior(btnId+'.anchor',btnId,'ui-anchor-3d',{
+      targetId:meshId,anchor:'center',fitToProjectedBounds:true,paddingPx:6,minSizePx:54,maxSizePx:92,
+      squareBounds:true,showHighlight:true,highlightStyle:'pulse-ring',highlightColor:palette.accent,
+      syncVisibility:true,offscreen:'hide',
+    });
+    make.behavior(btnId+'.press',btnId,'press-feedback',{scaleDown:.9,springBackSeconds:.15,liftShadow:false});
+    make.bind(btnId+'.collect',{kind:'click',componentId:btnId},[
+      set(meshId,'visible',false),
+      set(btnId,'enabled',false),
+      {kind:'emit',behaviorId:meshId+'.burst'},
+      play('step'),
+      {kind:'add',variableId:steps,value:1},
+    ]);
+  }
+  make.behavior('starter.guide','starter.target.target1','tutorial-hand',{
+    targetId:'starter.item.target1',mode:'tap',idleDelaySeconds:.85,hideOnFirstInput:true,
+  });
+  const instruction = 'starter.hint';
+  make.component(instruction,gameplay,'group',65,596,260,54,{}, {order:22});
+  make.landscape(instruction,220,330);
+  make.label(instruction+'.text',gameplay,0,0,260,54,'Tap every dish',28,palette.surface,instruction);
+  for(let index=0;index<bistroSpots.length;index++){
+    make.bind(`starter.step.${index+1}`,{kind:'variableChange',variableId:steps},[
+      ...(index===0?[play('music'),set(instruction,'visible',false)]:[]),
+      set(`starter.pip.${index}`,'fill',palette.accent),
+      ...(index===bistroSpots.length-1?[{kind:'changeScene',sceneId:win,delaySeconds:winHoldSeconds}]:[]),
+    ],{all:[eq(steps,index+1)]});
+  }
+  outcome(make,win,winTitle,ctaLabel,palette,()=>bistroStage(make,win,palette,{
+    plan:item=>bistroSpots.forEach(spot=>{
+      const id = `${win}.hero.${spot.role}`;
+      item(id,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry});
+      make.behavior(id+'.bob',id,'oscillate-3d',{axis:'y',amplitude:.028,angularSpeed:1.6,phase:spot.phase});
+    }),
+  }));
+  outcome(make,timeout,timeoutTitle,ctaLabel,palette,()=>bistroStage(make,timeout,palette,{
+    plan:item=>bistroSpots.forEach(spot=>{
+      item(`${timeout}.hero.${spot.role}`,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry});
+    }),
+  }));
+  return bistroSpots.length;
+}
+
 function composition(input, settings){
   const make = builder();
   const {palette,durationSeconds} = settings;
   backdrop(make,gameplay,palette);
   make.variable(steps);
   audioRig(make);
-  const count = (input.starter==='stack-and-serve'?stackAndServe:tapTargets)(make,settings);
-  progress(make,count,palette);
+  const count = (input.starter==='stack-and-serve'?stackAndServe:input.starter==='tap-targets-3d'?tapTargets3d:tapTargets)(make,settings);
+  progress(make,count,palette,input.starter==='tap-targets-3d'?[296,22]:[475,106]);
   const deadline = 'starter.deadline';
   make.behavior(deadline,gameplay+'.backdrop','timer',{seconds:durationSeconds,repeat:false});
   make.bind(deadline+'.transition',timer(deadline),[
@@ -375,9 +497,9 @@ async function starterSources(input, definition, catalog, remoteFetcher){
     const sourceId = requested ?? entry?.id;
     check(sourceId,'E_STARTER_ASSET_UNAVAILABLE',{role,path});
     const source = await resolveCc0SourceItem(sourceId,{catalog,remoteFetcher});
-    const expectedType = isArt?(input.starter==='stack-and-serve'?'model/gltf-binary':'image/'):'audio/';
+    const expectedType = isArt?definition.artMime:'audio/';
     check(source.mime.startsWith(expectedType),'E_STARTER_ASSET_TYPE',{role,expectedType});
-    if(role==='burger'){
+    if(input.starter==='stack-and-serve'&&role==='burger'){
       const {subNodes=[]} = inspectMedia(source.bytes,source.mime);
       check(['bun-bottom',...layers].every(layer=>subNodes.includes(layer)),'E_STARTER_BURGER_NODES',{role});
     }

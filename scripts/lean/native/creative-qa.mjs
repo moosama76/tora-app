@@ -26,7 +26,7 @@ export const DEFAULT_VIEWPORTS=Object.freeze([
 
 const stateOrder=['opening','after-first-input','end-card','timeout'];
 const pixelGlyphs=new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.:,+-/\' ']);
-const layoutBlockers=new Set(['stage-overflow','parent-clip-crop','text-overflow','text-clipped','rtl-alignment','text-illegible','touch-target-small','interactive-overlap','sdk-safe-area-collision','panel-off-center','panel-edge-cramped','backdrop-incomplete','panel-content-overlap','duplicate-visible-copy','header-off-center']);
+const layoutBlockers=new Set(['stage-overflow','parent-clip-crop','text-overflow','text-clipped','rtl-alignment','text-illegible','touch-target-small','interactive-overlap','sdk-safe-area-collision','panel-off-center','panel-edge-cramped','backdrop-incomplete','panel-content-overlap','duplicate-visible-copy','header-off-center','anchor-3d-target-offscreen','anchor-3d-misaligned','anchor-3d-occluded']);
 const roleWords={
  win:['win','won','winner','success','successful','victory','victorious','complete','completed','completion','goal','payoff'],
  loss:['loss','lose','lost','failure','failed','fail','gameover','timeout','deadline'],
@@ -706,15 +706,35 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     const bindings=new Map(current.eventBindings.map(binding=>[binding.eventId,binding]));
     const multiply=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
     const clickEvents=current.events.filter(event=>event.kind==='click'&&byId.has(event.componentId));
-    const liveState=activeScene?globalThis.toraRuntime?.state?.():null;
-    const scene=liveState?.scene??current.base.startScene;
+    const liveState=globalThis.toraRuntime?.state?.()??null;
+    const liveAudit=globalThis.toraRuntime?.auditSceneLayout?.()??null;
+    const anchor3dByComp=new Map((current.gameplay??[]).filter(behavior=>behavior.kind==='ui-anchor-3d').map(behavior=>[behavior.componentId,behavior.parameters]));
+    const liveAnchorByComp=new Map((liveAudit?.anchors3d??[]).map(row=>[row.id,row]));
+    const liveInteractiveById=new Map((liveAudit?.interactive??[]).map(row=>[row.id,row]));
+    const scene=(activeScene?liveState?.scene:undefined)??current.base.startScene;
     const parameters=component=>({...component.parameters,...liveState?.components?.[component.id]?.parameters});
+    const nodeChainVisible=startNode=>{
+     for(let node=startNode;node;node=byId.get(node.parentId)){
+      const params=parameters(node);
+      if(params.visible===false||params.opacity===0)return false;
+     }
+     return true;
+    };
     const eligible=event=>{
      const component=byId.get(event.componentId);
      if(component.sceneId!==scene||component.prototype||parameters(component).enabled===false)return false;
      for(let node=component;node;node=byId.get(node.parentId)){
       const params=parameters(node);
       if(params.visible===false||params.opacity===0)return false;
+      const anchorCfg=anchor3dByComp.get(node.id);
+      if(anchorCfg){
+       if(anchorCfg.syncVisibility!==false){
+        const targetNode=byId.get(anchorCfg.targetId);
+        if(!targetNode||!nodeChainVisible(targetNode))return false;
+       }
+       const liveAnchor=liveAnchorByComp.get(node.id);
+       if(liveAnchor&&!liveAnchor.visible)return false;
+      }
      }
      return true;
     };
@@ -762,7 +782,14 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     const matrix=world(component),{width,height}=parameters(component);
     const screen=pt=>({x:rect.left+offsetX+pt.x*scale,y:rect.top+offsetY+pt.y*scale});
     const liveMatches=candidates[0]?.fromInstance?liveInstances.filter(instance=>instance.prototypeId===component.id):[];
-    const center=liveMatches.length?{x:liveMatches[0].x+width/2,y:liveMatches[0].y+height/2}:{x:matrix[0]*width/2+matrix[2]*height/2+matrix[4],y:matrix[1]*width/2+matrix[3]*height/2+matrix[5]};
+    const liveRow=!liveMatches.length?liveInteractiveById.get(component.id):undefined;
+    const liveAnchorBounds=!liveMatches.length?liveAnchorByComp.get(component.id)?.overlayBounds:undefined;
+    const liveBounds=liveRow?.bounds??liveAnchorBounds;
+    const center=liveMatches.length
+     ?{x:liveMatches[0].x+width/2,y:liveMatches[0].y+height/2}
+     :liveBounds
+      ?{x:(liveBounds.left+liveBounds.right)/2,y:(liveBounds.top+liveBounds.bottom)/2}
+      :{x:matrix[0]*width/2+matrix[2]*height/2+matrix[4],y:matrix[1]*width/2+matrix[3]*height/2+matrix[5]};
     const start=screen(center),kind=candidates[0]?.kind;
     if(kind==='drag'){
      if(liveMatches.length>1&&current.gameplay.some(behavior=>behavior.kind==='drop-zone'&&behavior.componentId===component.id)){
@@ -1140,6 +1167,9 @@ function layoutRemediation(kind){
   'text-clutter-heavy':'Cut narration and tutorial prose; playable ads are an experience, not a tutorial. Keep screens to concise visual cues and short punchy labels.',
   'particle-style-clash':'Match particle shape to the playable art direction (use circle/square for vector art; reserve pixel-confetti for pixel art).',
   'header-off-center':'Align centered banner or instruction text horizontally with the panel directly below it in both portrait and landscape.',
+  'anchor-3d-target-offscreen':'Adjust the 3D camera, landscapeCamera settings, or 3D mesh position so every anchored 3D target remains clearly inside all portrait and landscape viewports.',
+  'anchor-3d-misaligned':'Keep each anchored 2D UI overlay aligned with its projected 3D target bounds (reduce offsetX/offsetY or enable fitToProjectedBounds).',
+  'anchor-3d-occluded':'Reposition the 3D camera, target mesh, or blocking foreground 3D mesh so the anchored target is unobstructed across portrait and landscape viewports.',
  })[kind]??'Repair the reported layout defect and rerun the viewport audit.';
 }
 function addLayoutReport(audit,viewport,state,blockers,warnings,expectedCopy){
@@ -1210,7 +1240,21 @@ export async function runBrowserQa(options={}){
  if(!outputDir)throw Error('A deterministic output directory is required');
  if(!htmlPath&&typeof options.html!=='string'&&typeof options.htmlString!=='string')throw Error('Supply an HTML artifact path or HTML string');
  const html=typeof options.html==='string'?options.html:typeof options.htmlString==='string'?options.htmlString:await readFile(htmlPath,'utf8');
- const project=options.project??projectFromHtml(html),blockers=[],warnings=[],interactions=[],states=[],screenshots=[],storeChecks={};
+ const project=options.project??projectFromHtml(html),blockers=[],warnings=[],interactions=[],states=[],screenshots=[],storeChecks={},anchors3dChecks=[];
+ const compactRect=rect=>rect?{left:Math.round(rect.left*10)/10,top:Math.round(rect.top*10)/10,right:Math.round(rect.right*10)/10,bottom:Math.round(rect.bottom*10)/10}:null;
+ const recordAnchors3d=(result,viewport,state)=>{
+  if(!Array.isArray(result?.anchors3d)||!result.anchors3d.length)return;
+  anchors3dChecks.push({
+   viewport:normalizeViewport(viewport),state,
+   anchors:result.anchors3d.map(row=>({
+    id:row.id,targetId:row.targetId,visible:Boolean(row.visible),
+    behindCamera:Boolean(row.behindCamera),offscreen:Boolean(row.offscreen),
+    clippedFraction:row.clippedFraction,occluded:Boolean(row.occluded),
+    ...(row.occluderId?{occluderId:row.occluderId}:{}),
+    targetBounds:compactRect(row.targetBounds),overlayBounds:compactRect(row.overlayBounds),
+   })),
+  });
+ };
  let contactSheets=[],motionFilmstrips=[],video=null;
  const screenshotDir=resolve(outputDir,'screenshots');await mkdir(screenshotDir,{recursive:true});
  const staleCleanup=[
@@ -1245,6 +1289,7 @@ export async function runBrowserQa(options={}){
    blockers.push(issue('blocker','layout-audit-failed',null,'Repair the runtime layout audit so every key state can be inspected.',{viewport,detail:`${state}: ${error.message}`,metrics:{state}}));return;
   }
   addLayoutReport(result,viewport,state,blockers,warnings,options.expectedCopyChecks?.[state]);
+  recordAnchors3d(result,viewport,state);
  };
  const checkStore=async(targetSession,state)=>{
   const result=await targetSession.verifyStore();
@@ -1389,7 +1434,7 @@ export async function runBrowserQa(options={}){
   }
  }finally{await session.close?.();}
  for(const state of Object.keys(options.expectedCopyChecks??{}))if(!states.some(row=>row.state===state&&row.status==='checked'))blockers.push(issue('blocker','localized-copy-state-unavailable',null,'Make every state containing localized copy reachable and auditable.',{detail:`Required localized state was not checked: ${state}`,metrics:{state}}));
- const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',storeCta:storeChecks,interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied',expectedCopyStates:Object.keys(options.expectedCopyChecks??{})}});
+ const report=formatCreativeQaReport({scope:'browser',blockers,warnings,interactions,states,screenshots,contactSheets,motionFilmstrips,video,checks:{viewports:DEFAULT_VIEWPORTS,browserContexts:wantVideo?2:1,primaryInteraction:'project-click-events',storeCta:storeChecks,interactionLimitMs:INTERACTION_LIMIT_MS,minTouchPx:MIN_TOUCH_PX,stateHook:stateHook?typeof stateHook:'not-supplied',expectedCopyStates:Object.keys(options.expectedCopyChecks??{}),...(anchors3dChecks.length?{anchors3d:anchors3dChecks}:{})}});
  await writeCreativeQaReport(report,outputDir);return report;
 }
 export const runBrowserAudit=runBrowserQa;

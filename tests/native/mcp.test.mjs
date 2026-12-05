@@ -62,7 +62,7 @@ test('MCP roundtrip preserves edits, revisions, preview and editable exports',as
 test('MCP composes complete editable drafts with verified starter assets and payout transitions',async t=>{
  const c=await client(t,{isolatedWorkspace:true});
  const discover=c.value(await c.call('tora_starters'));
- assert.deepEqual(discover.starters.map(starter=>starter.id),['stack-and-serve','tap-targets']);
+ assert.deepEqual(discover.starters.map(starter=>starter.id),['stack-and-serve','tap-targets','tap-targets-3d']);
  const rejected=await c.call('tora_compose_starter',{id:'stack-and-serve',starter:'stack-and-serve',art:{blue:'wrong-role'}});
  assert.equal(rejected.result.isError,true);
  assert.match(rejected.result.content[0].text,/E_STARTER_ART_ROLE/);

@@ -673,6 +673,67 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 "E_NATIVE_PHYSICS",
             )?;
         }
+        if s(b, "kind") == "ui-anchor-3d" {
+            let owner = objects[s(b, "componentId")];
+            require(
+                !["native.stage3d.v1", "native.mesh3d.v1"].contains(&s(owner, "contract"))
+                    && owner["prototype"] == false,
+                "E_NATIVE_LAYOUT",
+            )?;
+            let mut ancestor = owner;
+            while let Some(parent) = ancestor.get("parentId").and_then(|v| v.as_str()) {
+                ancestor = objects[parent];
+                require(ancestor["prototype"] == false, "E_NATIVE_LAYOUT")?;
+            }
+            require(
+                behaviors
+                    .values()
+                    .filter(|other| {
+                        s(other, "componentId") == s(owner, "id")
+                            && s(other, "kind") == "ui-anchor-3d"
+                    })
+                    .count()
+                    == 1,
+                "E_NATIVE_LAYOUT",
+            )?;
+            require(
+                !behaviors.values().any(|other| {
+                    s(other, "componentId") == s(owner, "id")
+                        && ["responsive-layout", "drag", "motion"].contains(&s(other, "kind"))
+                }),
+                "E_NATIVE_LAYOUT",
+            )?;
+            let target_id = b["parameters"]
+                .get("targetId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let target = objects
+                .get(target_id)
+                .copied()
+                .ok_or_else(|| fail("E_NATIVE_REFERENCE", "Missing ui-anchor-3d target"))?;
+            require(
+                s(target, "contract") == "native.mesh3d.v1"
+                    && s(target, "sceneId") == s(owner, "sceneId"),
+                "E_NATIVE_REFERENCE",
+            )?;
+            let mut target_anc = target;
+            loop {
+                require(target_anc["prototype"] == false, "E_NATIVE_REFERENCE")?;
+                match target_anc.get("parentId").and_then(|v| v.as_str()) {
+                    Some(parent) => target_anc = objects[parent],
+                    None => break,
+                }
+            }
+            let min_sz = b["parameters"]
+                .get("minSizePx")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(48.0);
+            let max_sz = b["parameters"]
+                .get("maxSizePx")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(260.0);
+            require(min_sz <= max_sz, "E_NATIVE_PROPERTY")?;
+        }
     }
     for board in behaviors
         .values()
@@ -1578,6 +1639,47 @@ mod tests {
                 .unwrap_err()
                 .code,
             "E_NATIVE_REFERENCE"
+        );
+
+        let mut anchored = document();
+        anchored["components"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"a3d.stage","label":"Stage","contract":"native.stage3d.v1","sceneId":"scene.play","order":1,"transform":[1,0,0,1,0,0],"parameters":{"width":390,"height":700,"visible":true,"opacity":1,"skyColor":"#182640","hemiSkyColor":"#dbeafe","hemiGroundColor":"#263854","hemiIntensity":1.7,"sunColor":"#fff0cf","sunIntensity":2.1,"sunX":-7,"sunY":16,"sunZ":9,"cameraX":0,"cameraY":4,"cameraZ":5,"cameraFov":38,"landscapeCameraX":0,"landscapeCameraY":4,"landscapeCameraZ":5,"landscapeCameraFov":36,"lookAtX":0,"lookAtY":0,"lookAtZ":0},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"a3d.carrot","label":"Carrot","contract":"native.mesh3d.v1","parentId":"a3d.stage","sceneId":"scene.play","order":2,"transform":[1,0,0,1,0,0],"parameters":{"width":80,"height":80,"visible":true,"opacity":1,"primitive":"box","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"sx":1,"sy":1,"sz":1,"color":"#ff8833","useTexture":false},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"a3d.ring","label":"Ring","contract":"native.button.v1","sceneId":"scene.play","order":3,"transform":[1,0,0,1,0,0],"parameters":{"width":64,"height":64,"visible":true,"opacity":1,"enabled":true,"fill":"#ffb84d22","stroke":"#ffb84d","strokeWidth":2,"radius":32,"hoverFill":"#ffb84d44","pressedFill":"#fff5e166","disabledFill":"#666666"},"assetSlots":[],"prototype":false}),
+        ]);
+        anchored["gameplay"].as_array_mut().unwrap().push(
+            serde_json::json!({"id":"a3d.anchor","componentId":"a3d.ring","kind":"ui-anchor-3d","parameters":{"targetId":"a3d.carrot","offsetY":-20,"fitToProjectedBounds":true,"showHighlight":true}}),
+        );
+        accept(&anchored);
+
+        let mut bad_anchor_target = anchored.clone();
+        bad_anchor_target["gameplay"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|b| b["id"] == "a3d.anchor")
+            .unwrap()["parameters"]["targetId"] = "a3d.stage".into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&bad_anchor_target).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_REFERENCE"
+        );
+
+        let mut bad_anchor_bounds = anchored.clone();
+        let bad_params = &mut bad_anchor_bounds["gameplay"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|b| b["id"] == "a3d.anchor")
+            .unwrap()["parameters"];
+        bad_params["minSizePx"] = 180.into();
+        bad_params["maxSizePx"] = 96.into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&bad_anchor_bounds).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_PROPERTY"
         );
     }
 

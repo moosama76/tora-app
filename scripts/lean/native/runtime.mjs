@@ -105,7 +105,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
- const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),fpsStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,stage3dMgr;
+ const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),projected3dBounds=new Map(),resolvedAnchors3d=new Map(),fpsStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,stage3dMgr;
+ const uiAnchors3d=new Map(project.gameplay.filter(behavior=>behavior.kind==='ui-anchor-3d').map(behavior=>[behavior.componentId,behavior.parameters]));
  if(project.components.some(c=>c.contract==='native.stage3d.v1'))stage3dMgr=createStage3dManager(project,assets,()=>{if(!destroyed)Promise.resolve().then(()=>{if(!destroyed)render();});},overrides);
  /* 3d:end */
  const object=id=>runtimeNodes.get(id)??byId.get(id),behaviorOn=(kind,id)=>project.gameplay.find(b=>b.kind===kind&&b.componentId===id);
@@ -125,7 +126,23 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const running=()=>!edit&&!paused&&!document.hidden&&networkReady&&networkVisible&&started&&!closed;
  const cancelInput=()=>{pendingStore=undefined;cancelAim();/* 3d:start */cancelAim3d();cancelLook3d();/* 3d:end */cancelJoysticks();cancelDrag();gestureInput=undefined;hoverDrop=undefined;continuousInput=undefined;for(const store of strokeStates.values())store.cancel();gestureTweens.clear();matchGesture=undefined;for(const board of matchBoards.values())board.cancelSelection();if(matchBoards.size)matchSelected=undefined;pressed=undefined;pressPointerId=undefined;pressStates.clear();};
  const diagnose=message=>{halted=true;diagnostics.push(message);diagnostics=diagnostics.slice(-16);queue=[];};
- const props=c=>({...c.parameters,...(c.prototypeId?overrides.get(c.prototypeId)?.parameters:{}),...overrides.get(c.runtimeId??c.id)?.parameters});
+ const rawProps=c=>({...c.parameters,...(c.prototypeId?overrides.get(c.prototypeId)?.parameters:{}),...overrides.get(c.runtimeId??c.id)?.parameters});
+ function props(c){
+  const base=rawProps(c);
+  /* 3d:start */
+  const id=c.runtimeId??c.id,anchor=resolvedAnchors3d.get(id);
+  if(anchor){
+   if(anchor.fittedWidth!==undefined&&c.contract!=='native.group.v1'){base.width=anchor.fittedWidth;base.height=anchor.fittedHeight;}
+   if(!anchor.visible)base.visible=false;
+  }else if(c.contract==='native.text.v1'&&c.parentId){
+   const parentAnchor=resolvedAnchors3d.get(c.parentId),parent=parentAnchor&&object(c.parentId);
+   if(parent?.contract==='native.button.v1'&&parentAnchor.fittedWidth!==undefined&&c.transform[0]===1&&c.transform[1]===0&&c.transform[2]===0&&c.transform[3]===1&&c.transform[4]===0&&c.transform[5]===0&&c.parameters.width===parent.parameters.width&&c.parameters.height===parent.parameters.height){
+    base.width=parentAnchor.fittedWidth;base.height=parentAnchor.fittedHeight;
+   }
+  }
+  /* 3d:end */
+  return base;
+ }
  function pressTransform(c,matrix){
   const press=pressStates.get(c.id);
   if(!press||reducedMotion?.matches)return matrix;
@@ -145,6 +162,21 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  function transform(c){
   const authored=c.transform,current=overrides.get(c.runtimeId??c.id)?.transform??authored;
+  /* 3d:start */
+  const anchor3d=resolvedAnchors3d.get(c.runtimeId??c.id);
+  if(anchor3d&&anchor3d.anchorPoint){
+   const result=[...current],p=props(c);
+   if(c.contract==='native.group.v1'&&anchor3d.groupScaleX!==undefined){
+    result[0]*=anchor3d.groupScaleX;result[1]*=anchor3d.groupScaleX;
+    result[2]*=anchor3d.groupScaleY;result[3]*=anchor3d.groupScaleY;
+   }
+   const parentMat=c.parentId?world(object(c.parentId)):identityMatrix();
+   const localCenter=point(inverseMatrix(parentMat),anchor3d.cx,anchor3d.cy);
+   result[4]=localCenter.x-(result[0]*p.width+result[2]*p.height)/2;
+   result[5]=localCenter.y-(result[1]*p.width+result[3]*p.height)/2;
+   return pressTransform(c,result);
+  }
+  /* 3d:end */
   const layout=responsiveLayouts.get(c.prototypeId??c.id);
   if(!layout)return pressTransform(c,current);
   const stage=viewport(),result=[...current];
@@ -572,11 +604,166 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(hitResult){const target=object(hitResult.id);if(target)emit(instanceEvent('raycastHit3d',target,stageComp));}
   else emit({kind:'raycastMiss3d',componentId:stageComp.id});
  }
+ function projectMeshBoundsToStage(c,stageInfo){
+  if(!stage3dMgr||!c||c.contract!=='native.mesh3d.v1')return null;
+  const stageComp=stageInfo?.stageComp??findStage3dOf(c);if(!stageComp)return null;
+  const entry=stageInfo?.entry??stage3dMgr.getStage(stageComp);
+  const fullBleed=stageInfo?stageInfo.fullBleed:Boolean(entry?.isFullBleed);
+  const localW=stageInfo?(fullBleed?stageInfo.worldWidth:stageInfo.stageWidth):(entry?.lastWidth??0);
+  const localH=stageInfo?(fullBleed?stageInfo.worldHeight:stageInfo.stageHeight):(entry?.lastHeight??0);
+  if(!entry||localW<=0||localH<=0)return null;
+  const raw=entry.projectNodeBounds?.(c.id,localW,localH);
+  if(!raw)return null;
+  const toStage=pt=>{
+   if(fullBleed){const ox=stageInfo?stageInfo.drawX:(entry.lastX??0),oy=stageInfo?stageInfo.drawY:(entry.lastY??0);return {x:ox+pt.x,y:oy+pt.y};}
+   const sm=stageInfo?.m??world(stageComp);
+   return point(sm,pt.x,pt.y);
+  };
+  if(raw.behindCamera){
+   return {id:c.id,stageId:stageComp.id,visible:raw.visible,behindCamera:true,localBounds:raw,stageLocalWidth:localW,stageLocalHeight:localH,stageEntry:entry,bounds:{left:0,right:0,top:0,bottom:0,width:0,height:0,centerX:0,centerY:0},anchors:{center:{x:0,y:0},top:{x:0,y:0},bottom:{x:0,y:0}}};
+  }
+  const corners=[[raw.left,raw.top],[raw.right,raw.top],[raw.right,raw.bottom],[raw.left,raw.bottom]].map(([x,y])=>toStage({x,y}));
+  const left=Math.min(...corners.map(pt=>pt.x)),right=Math.max(...corners.map(pt=>pt.x)),top=Math.min(...corners.map(pt=>pt.y)),bottom=Math.max(...corners.map(pt=>pt.y));
+  const bounds={left,right,top,bottom,width:Math.max(0,right-left),height:Math.max(0,bottom-top),centerX:(left+right)/2,centerY:(top+bottom)/2};
+  const anchors={center:toStage(raw.anchors.center),top:toStage(raw.anchors.top),bottom:toStage(raw.anchors.bottom)};
+  return {id:c.id,stageId:stageComp.id,visible:raw.visible,behindCamera:false,localBounds:raw,stageLocalWidth:localW,stageLocalHeight:localH,stageEntry:entry,bounds,anchors};
+ }
+ function syncStagesAndAnchors3d(stage){
+  resolvedAnchors3d.clear();
+  projected3dBounds.clear();
+  if(!stage3dMgr)return;
+  const activeAnchors=[];
+  for(const [compId,cfg]of uiAnchors3d){
+   const comp=byId.get(compId);
+   if(comp&&comp.sceneId===scene)activeAnchors.push({comp,cfg});
+  }
+  if(!activeAnchors.length)return;
+  const stageInfos=new Map();
+  for(const stageComp of project.components){
+   if(stageComp.contract!=='native.stage3d.v1'||stageComp.sceneId!==scene||stageComp.prototype||!visible(stageComp))continue;
+   const fullBleed=Boolean(fullBleed3dIds.has(stageComp.id)&&renderBleed);
+   const m=world(stageComp),sp=rawProps(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
+   const worldWidth=fullBleed?renderBleed.w:sp.width*sx,worldHeight=fullBleed?renderBleed.h:sp.height*sy;
+   const drawX=fullBleed?renderBleed.x:0,drawY=fullBleed?renderBleed.y:0;
+   const designHeight=fullBleed?stage.height:sp.height*sy;
+   const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:rawProps,bodies3d,fpsPose:fpsStates.get(stageComp.id),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth,worldHeight,designHeight});
+   Object.assign(entry,{lastX:drawX,lastY:drawY,lastWidth:fullBleed?worldWidth:sp.width,lastHeight:fullBleed?worldHeight:sp.height,lastDesignH:designHeight,isFullBleed:fullBleed});
+   stageInfos.set(stageComp.id,{stageComp,entry,m,fullBleed,drawX,drawY,worldWidth,worldHeight,stageWidth:sp.width,stageHeight:sp.height});
+  }
+  const boundsRect=anchorBounds(stage);
+  const rawVisible=node=>{for(let cur=node;cur;cur=cur.parentId?object(cur.parentId):undefined){const rp=rawProps(cur);if(!rp.visible||rp.opacity<=0)return false;}return true;};
+  for(const {comp,cfg}of activeAnchors){
+   const ownerVisible=rawVisible(comp),targetComp=object(cfg.targetId),stageComp=targetComp?findStage3dOf(targetComp):undefined;
+   const stageInfo=stageComp?stageInfos.get(stageComp.id):undefined;
+   const targetVisible=Boolean(targetComp&&stageInfo&&rawVisible(targetComp));
+   const proj=targetComp&&stageInfo?projectMeshBoundsToStage(targetComp,stageInfo):null;
+   const behindCamera=Boolean(!proj||proj.behindCamera);
+   let clippedFraction=1,offscreen=true;
+   if(proj&&!proj.behindCamera){
+    const tb=proj.bounds;
+    const interW=Math.max(0,Math.min(tb.right,boundsRect.right)-Math.max(tb.left,boundsRect.left));
+    const interH=Math.max(0,Math.min(tb.bottom,boundsRect.bottom)-Math.max(tb.top,boundsRect.top));
+    if(tb.width<.5&&tb.height<.5){
+     const insidePt=tb.centerX>=boundsRect.left&&tb.centerX<=boundsRect.right&&tb.centerY>=boundsRect.top&&tb.centerY<=boundsRect.bottom;
+     clippedFraction=insidePt?0:1;offscreen=!insidePt;
+    }else{
+     const area=Math.max(1,tb.width*tb.height);
+     clippedFraction=Math.max(0,Math.min(1,1-(interW*interH)/area));
+     offscreen=interW<=0||interH<=0;
+    }
+   }
+   const baseP=rawProps(comp);
+   let fittedWidth,fittedHeight,groupScaleX,groupScaleY;
+   if(proj&&!proj.behindCamera&&cfg.fitToProjectedBounds){
+    const pad=cfg.paddingPx??10,minSz=cfg.minSizePx??48,maxSz=cfg.maxSizePx??260;
+    let rw=proj.bounds.width+pad*2,rh=proj.bounds.height+pad*2;
+    if(cfg.squareBounds){const side=Math.max(rw,rh);rw=side;rh=side;}
+    fittedWidth=Math.max(minSz,Math.min(maxSz,rw));
+    fittedHeight=Math.max(minSz,Math.min(maxSz,rh));
+    if(comp.contract==='native.group.v1'&&baseP.width>0&&baseP.height>0){
+     groupScaleX=fittedWidth/baseP.width;
+     groupScaleY=fittedHeight/baseP.height;
+    }
+   }
+   const effW=fittedWidth??baseP.width,effH=fittedHeight??baseP.height;
+   const anchorPt=proj&&!proj.behindCamera?(proj.anchors[cfg.anchor??'center']??{x:proj.bounds.centerX,y:proj.bounds.centerY}):null;
+   let cx=anchorPt?anchorPt.x+(cfg.offsetX??0):0,cy=anchorPt?anchorPt.y+(cfg.offsetY??0):0;
+   const offscreenMode=cfg.offscreen??'hide';
+   if(anchorPt&&offscreenMode==='clamp'){
+    const halfW=effW/2,halfH=effH/2;
+    cx=Math.max(boundsRect.left+halfW,Math.min(boundsRect.right-halfW,cx));
+    cy=Math.max(boundsRect.top+halfH,Math.min(boundsRect.bottom-halfH,cy));
+   }
+   let overlayVisible=ownerVisible;
+   if((cfg.syncVisibility!==false)&&!targetVisible)overlayVisible=false;
+   if(behindCamera)overlayVisible=false;
+   if(offscreenMode==='hide'&&offscreen)overlayVisible=false;
+   const entry={
+    componentId:comp.id,targetId:cfg.targetId,stageId:stageComp?.id??null,config:cfg,
+    ownerHiddenByAuthor:!ownerVisible,targetVisible,visible:overlayVisible,behindCamera,offscreen,clippedFraction,
+    targetBounds:proj&&!proj.behindCamera?proj.bounds:null,
+    localBounds:proj?.localBounds??null,stageLocalWidth:proj?.stageLocalWidth??0,stageLocalHeight:proj?.stageLocalHeight??0,stageEntry:proj?.stageEntry??null,
+    anchorPoint:anchorPt,cx,cy,fittedWidth,fittedHeight,groupScaleX,groupScaleY,
+    showHighlight:Boolean(cfg.showHighlight&&overlayVisible&&proj&&!proj.behindCamera),
+   };
+   resolvedAnchors3d.set(comp.id,entry);
+   if(proj&&!proj.behindCamera){
+    projected3dBounds.set(cfg.targetId,{...proj.bounds,visible:targetVisible,behindCamera:false,offscreen,clippedFraction:Number(clippedFraction.toFixed(3))});
+   }
+  }
+ }
+ function drawAnchor3dHighlight(anchor){
+  if(!anchor?.showHighlight||!anchor.targetBounds)return;
+  const tb=anchor.targetBounds,cfg=anchor.config,pad=cfg.paddingPx??10,minSz=cfg.minSizePx??48,maxSz=cfg.maxSizePx??260;
+  let w=Math.max(minSz,Math.min(maxSz,tb.width+pad*2)),h=Math.max(minSz,Math.min(maxSz,tb.height+pad*2));
+  if(cfg.squareBounds){const side=Math.max(w,h);w=side;h=side;}
+  const cx=tb.centerX,cy=tb.centerY,style=cfg.highlightStyle??'pulse-ring',col=cfg.highlightColor??'#fff0bd';
+  const pulse=style==='pulse-ring'&&!reducedMotion?.matches?Math.sin(ambientTime*4.2):0;
+  const wave=style==='pulse-ring'&&!reducedMotion?.matches?(ambientTime*.9)%1:0;
+  ctx.save();
+  if(style==='box'){
+   const halfW=w/2,halfH=h/2,l=cx-halfW,t=cy-halfH,r=cx+halfW,b=cy+halfH,arm=Math.max(8,Math.min(18,Math.min(w,h)*.28));
+   const drawBrackets=(strokeStyle,lineWidth)=>{
+    ctx.strokeStyle=strokeStyle;ctx.lineWidth=lineWidth;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
+    ctx.moveTo(l,t+arm);ctx.lineTo(l,t);ctx.lineTo(l+arm,t);
+    ctx.moveTo(r-arm,t);ctx.lineTo(r,t);ctx.lineTo(r,t+arm);
+    ctx.moveTo(r,b-arm);ctx.lineTo(r,b);ctx.lineTo(r-arm,b);
+    ctx.moveTo(l+arm,b);ctx.lineTo(l,b);ctx.lineTo(l,b-arm);
+    ctx.stroke();
+   };
+   drawBrackets('#00000066',6);
+   drawBrackets(col,3);
+  }else{
+   const rx=Math.max(22,(w/2)*(1+pulse*.035)),ry=Math.max(22,(h/2)*(1+pulse*.035));
+   if(style==='pulse-ring'&&!reducedMotion?.matches){
+    ctx.save();
+    ctx.globalAlpha*=.48*(1-wave);
+    ctx.strokeStyle=col;ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.ellipse(cx,cy,rx*(1+wave*.18),ry*(1+wave*.18),0,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+   }
+   ctx.save();
+   ctx.globalAlpha*=.1;
+   ctx.fillStyle=col;
+   ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.fill();
+   ctx.restore();
+   ctx.strokeStyle='#00000066';ctx.lineWidth=5.5;
+   ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.stroke();
+   ctx.strokeStyle=col;ctx.lineWidth=3;
+   ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
+ }
  function project3dToStage(compId){
   if(!stage3dMgr)return null;
   const c=object(compId);if(!c||c.contract!=='native.mesh3d.v1')return null;
   const stageComp=findStage3dOf(c);if(!stageComp)return null;
   const entry=stage3dMgr.getStage(stageComp);if(!entry||!entry.lastWidth||!entry.lastHeight)return null;
+  const box=entry.projectNodeBounds?.(c.id,entry.lastWidth,entry.lastHeight);
+  if(box&&!box.behindCamera){
+   const pt=box.anchors?.center??{x:box.centerX,y:box.centerY};
+   return entry.isFullBleed?{x:entry.lastX+pt.x,y:entry.lastY+pt.y}:point(world(stageComp),pt.x,pt.y);
+  }
   const body=bodies3d.get(c.id),p=props(c);
   const local=entry.project({x:body?body.x:(p.x??0),y:body?body.y:(p.y??0),z:body?body.z:(p.z??0)},entry.lastWidth,entry.lastHeight);
   return entry.isFullBleed?{x:entry.lastX+local.x,y:entry.lastY+local.y}:point(world(stageComp),local.x,local.y);
@@ -619,11 +806,12 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    bodies:[...bodies3d.values()].map(b=>({id:b.id,sourceId:b.sourceId,x:b.x,y:b.y,z:b.z,vx:b.vx,vy:b.vy,vz:b.vz,atRest:Boolean(b.atRest),captured:Boolean(b.captured),airborne:Boolean(b.airborne)})),
    aiming:aiming3d?{componentId:aiming3d.sourceId,pointerId:aiming3d.pointerId,power:aiming3d.power}:null,
    projected:Object.fromEntries(projected3d),
+   projectedBounds:Object.fromEntries(projected3dBounds),
    fps:Object.fromEntries([...fpsStates].map(([id,s])=>[id,{x:s.x,y:s.y,z:s.z,yaw:s.yaw,pitch:s.pitch}])),
   };
  }
  /* 3d:end */
- function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
+ function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
  function flushPendingMusic(){
   if(!audio||audio.state!=='running'||!pendingLoopAudio.size)return;
   const queued=[...pendingLoopAudio.values()];
@@ -932,7 +1120,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(next==='__restart'){reset();return;}
   if(next===scene)return;
   delayedScene=undefined;
-  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
+  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
  }
  function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;enterScene(next);}}if(queue.length)diagnose('Event/action budget exhausted');}
  function world(c){return multiplyMatrix(c.parentId?world(object(c.parentId)):identityMatrix(),transform(c));}
@@ -1046,6 +1234,10 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   /* 3d:end */
   if(!stageClipped)clipStage(true);
+  /* 3d:start */
+  const anchorHighlight=resolvedAnchors3d.get(c.runtimeId??c.id);
+  if(anchorHighlight?.showHighlight){ctx.save();if(!unstacked&&c.parentId)ctx.transform(...inverseMatrix(parent));drawAnchor3dHighlight(anchorHighlight);ctx.restore();}
+  /* 3d:end */
   ctx.save();ctx.transform(...(unstacked?m:transform(c)));ctx.globalAlpha*=p.opacity;const press=pressStates.get(c.id);if(press?.behavior.liftShadow){ctx.shadowColor='#00000055';ctx.shadowBlur=8;ctx.shadowOffsetY=4;}let nextClips=clips;if(c.contract==='native.group.v1'&&p.clip){ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();nextClips=[...clips,{matrix:m,width:p.width,height:p.height}];}
  let maskRendered=false;
  if(!['native.group.v1','native.text.v1','native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.stage3d.v1','native.mesh3d.v1'].includes(c.contract)){
@@ -1165,7 +1357,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(hoverDrop&&visible(hoverDrop.c)){const c=hoverDrop.c,p=props(c);ctx.save();ctx.transform(...world(c));ctx.strokeStyle=hoverDrop.highlightColor??'#ffffff';ctx.lineWidth=4;ctx.globalAlpha=.85;ctx.strokeRect(-4,-4,p.width+8,p.height+8);ctx.restore();}
   if(drag?.b.parameters.bringToFront){const c=object(drag.targetId);if(c)drawObject(c,c.parentId?world(object(c.parentId)):identityMatrix(),[],c.prototypeId);}
  }
- function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}/* 3d:end */stageClipRect=anchorBounds(stage);paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.age!==undefined)continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
+ function render(){previousCtaAppearances=ctaAppearances;ctaAppearances=new Map();const stage=viewport();if(paintedLandscape!==undefined&&paintedLandscape!==stage.landscape)cancelInput();paintedLandscape=stage.landscape;const dpr=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=stageBackdropColor(stage);ctx.fillRect(0,0,w,h);const scale=Math.min(w/stage.width,h/stage.height),ox=(w-stage.width*scale)/2,oy=(h-stage.height*scale)/2;currentRenderScale=scale||1;currentRenderDpr=dpr;ctx.translate(ox,oy);ctx.scale(scale,scale);if(shake){const progress=Math.min(1,shake.elapsed/shake.seconds),strength=shake.intensity*(1-progress);ctx.translate(Math.sin(shake.elapsed*95)*strength,Math.cos(shake.elapsed*113)*strength);}stageClipRect=stage;stageClipped=false;/* 3d:start */renderBleed=undefined;fullBleedAncestors.clear();fullBleed3dIds.clear();if(stage3dMgr&&scale>0&&w>=2&&h>=2){renderBleed={x:-ox/scale,y:-oy/scale,w:w/scale,h:h/scale,pw:w*dpr,ph:h*dpr};for(const c of project.components){if(c.contract!=='native.stage3d.v1'||c.sceneId!==scene||c.prototype||!visible(c))continue;let ok=true;const anc=[];for(let cur=c.parentId?object(c.parentId):undefined;cur;cur=cur.parentId?object(cur.parentId):undefined){const cp=props(cur);if(cur.contract!=='native.group.v1'||cp.clip||cp.opacity<1){ok=false;break;}anc.push(cur.id);}if(!ok)continue;const m=world(c),p=props(c);if(Math.abs(m[1])>.001||Math.abs(m[2])>.001)continue;const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);if(m[4]>1||m[5]>1||m[4]+p.width*sx<stage.width-1||m[5]+p.height*sy<stage.height-1)continue;fullBleed3dIds.add(c.id);for(const id of anc)fullBleedAncestors.add(id);}}syncStagesAndAnchors3d(stage);/* 3d:end */stageClipRect=anchorBounds(stage);paint=[];for(const c of roots())drawObject(c);clipStage(true);for(const c of instances)if(!c.parentId)drawObject(c,identityMatrix(),[],c.prototypeId);drawDropFeedback();drawAim();if(edit&&selected){let prototype=byId.get(selected);while(prototype?.parentId)prototype=byId.get(prototype.parentId);if(prototype?.prototype)drawObject(prototype);}drawConfetti();ctx.save();for(const p of particles){if(p.age!==undefined)continue;const fade=Math.min(1,p.life*2),radius=1.5+2.5*fade;ctx.globalAlpha=fade;ctx.globalCompositeOperation=p.shape==='square'?'source-over':'lighter';ctx.fillStyle=p.color;if(p.shape==='square'){const size=Math.max(2,Math.round(radius*1.6));ctx.fillRect(Math.round(p.x-size/2),Math.round(p.y-size/2),size,size);continue;}ctx.globalCompositeOperation='lighter';ctx.shadowColor=p.color;ctx.shadowBlur=particles.length<=16?6:0;ctx.strokeStyle=p.color;ctx.lineWidth=1.5+fade;ctx.beginPath();ctx.moveTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();}ctx.restore();drawGameFeedback();if(edit&&selected){const rows=paint.filter(r=>r.c.contract!=='native.group.v1'&&(r.c.id===selected||isDescendant(r.c,selected)));if(rows.length){const boxes=rows.map(r=>geometry(r.c,r.m)),l=Math.min(...boxes.map(b=>b.left)),t=Math.min(...boxes.map(b=>b.top));ctx.strokeStyle='#55e6ef';ctx.lineWidth=2/scale;ctx.strokeRect(l,t,Math.max(...boxes.map(b=>b.right))-l,Math.max(...boxes.map(b=>b.bottom))-t);}}clipStage(false);if(scale>0)drawConfetti(undefined,{x:-ox/scale,y:-oy/scale,width:w/scale,height:h/scale});}
  function auditViewport(ids){
   const required=Array.isArray(ids)?[...new Set(ids)]:undefined;
   render();
@@ -1365,8 +1557,53 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }else if(wordCount>12||copyTexts.length>4){
    add('text-clutter-heavy','warning',copyTexts[0]?.id??null,'Screen copy is getting dense; consider trimming narration so gameplay carries the experience.',{blocks:copyTexts.length,wordCount,charCount,texts:copyTexts.map(item=>item.raw)});
   }
+  /* 3d:start */
+  const anchors3dReport=[];
+  for(const anchor of resolvedAnchors3d.values()){
+   if(required&&!required.includes(anchor.componentId))continue;
+   if(anchor.ownerHiddenByAuthor||!anchor.targetVisible)continue;
+   const row=rows.find(r=>(r.c.prototypeId??r.c.id)===anchor.componentId);
+   let overlayBounds=row?geometry(row.c,row.m):null;
+   if(row&&row.c.contract==='native.group.v1'&&(!overlayBounds||overlayBounds.right<=overlayBounds.left||overlayBounds.bottom<=overlayBounds.top)){
+    const desc=rows.filter(r=>r.c.contract!=='native.group.v1'&&isDescendant(r.c,row.c.id)).map(r=>geometry(r.c,r.m));
+    if(desc.length)overlayBounds={left:Math.min(...desc.map(b=>b.left)),right:Math.max(...desc.map(b=>b.right)),top:Math.min(...desc.map(b=>b.top)),bottom:Math.max(...desc.map(b=>b.bottom))};
+   }
+   let occlusion={occluded:false,occluderId:null,targetHitSamples:0,occludedSamples:0,occludedRatio:0};
+   if(!anchor.behindCamera&&!anchor.offscreen&&anchor.stageEntry&&anchor.localBounds){
+    occlusion=anchor.stageEntry.checkNodeOcclusion(anchor.targetId,anchor.localBounds,anchor.stageLocalWidth,anchor.stageLocalHeight);
+   }
+   const summary={
+    id:anchor.componentId,targetId:anchor.targetId,stageId:anchor.stageId,
+    visible:anchor.visible,behindCamera:anchor.behindCamera,offscreen:anchor.offscreen,
+    clippedFraction:Number(anchor.clippedFraction.toFixed(3)),
+    targetBounds:anchor.targetBounds,overlayBounds,
+    occluded:occlusion.occluded,occluderId:occlusion.occluderId,
+   };
+   anchors3dReport.push(summary);
+   if(anchor.behindCamera||anchor.offscreen||anchor.clippedFraction>.25){
+    add('anchor-3d-target-offscreen','blocker',anchor.componentId,'Anchored 3D target is behind the camera, off-screen, or significantly clipped in this viewport.',{targetId:anchor.targetId,behindCamera:anchor.behindCamera,offscreen:anchor.offscreen,clippedFraction:summary.clippedFraction,targetBounds:anchor.targetBounds,viewportBounds:boundsRect},anchor.targetId);
+   }
+   if(overlayBounds&&anchor.targetBounds&&!anchor.behindCamera&&!anchor.offscreen){
+    const tb=anchor.targetBounds,ob=overlayBounds;
+    const interW=Math.min(ob.right,tb.right)-Math.max(ob.left,tb.left);
+    const interH=Math.min(ob.bottom,tb.bottom)-Math.max(ob.top,tb.top);
+    const overlaps=interW>0&&interH>0;
+    const gapX=Math.max(0,Math.max(ob.left-tb.right,tb.left-ob.right));
+    const gapY=Math.max(0,Math.max(ob.top-tb.bottom,tb.top-ob.bottom));
+    const edgeGap=Math.hypot(gapX,gapY);
+    const hasInteractiveChild=interactiveRows.some(ir=>isDescendant(ir.c,anchor.componentId));
+    const needsOverlap=Boolean((row&&isInteractive(row))||hasInteractiveChild||anchor.config.fitToProjectedBounds);
+    if((needsOverlap&&!overlaps)||(!needsOverlap&&edgeGap>72)){
+     add('anchor-3d-misaligned','blocker',anchor.componentId,'Anchored 2D overlay does not align with its projected 3D target bounds.',{targetId:anchor.targetId,targetBounds:tb,overlayBounds:ob,edgeGap:Number(edgeGap.toFixed(1)),interactive:Boolean((row&&isInteractive(row))||hasInteractiveChild)},anchor.targetId);
+    }
+   }
+   if(occlusion.occluded){
+    add('anchor-3d-occluded','blocker',anchor.componentId,'Anchored 3D target is occluded from the camera by another foreground 3D mesh.',{targetId:anchor.targetId,occluderId:occlusion.occluderId,occludedRatio:Number(occlusion.occludedRatio.toFixed(2)),targetHitSamples:occlusion.targetHitSamples,occludedSamples:occlusion.occludedSamples},occlusion.occluderId??anchor.targetId);
+   }
+  }
+  /* 3d:end */
   const missing=required?required.filter(id=>{if(found.has(id))return false;const component=object(id);if(component?.contract==='native.mesh3d.v1')return false;return !component||visible(component);}):[];
-  return {ok:!defects.some(defect=>defect.severity==='blocker')&&missing.length===0,viewport:{...stage,canvasWidth:canvas.clientWidth,canvasHeight:canvas.clientHeight,scale},defects,missing,interactive:interactiveRows.map(row=>({id:row.c.prototypeId??row.c.id,bounds:geometry(row.c,row.m)})),texts:rows.filter(row=>row.c.contract==='native.text.v1').map(row=>({id:row.c.prototypeId??row.c.id,text:row.textContent??'',direction:row.textMetrics?.direction??'ltr',align:row.textMetrics?.resolvedAlign??props(row.c).align})),safeArea:safe};
+  return {ok:!defects.some(defect=>defect.severity==='blocker')&&missing.length===0,viewport:{...stage,canvasWidth:canvas.clientWidth,canvasHeight:canvas.clientHeight,scale},defects,missing,interactive:interactiveRows.map(row=>({id:row.c.prototypeId??row.c.id,bounds:geometry(row.c,row.m)})),texts:rows.filter(row=>row.c.contract==='native.text.v1').map(row=>({id:row.c.prototypeId??row.c.id,text:row.textContent??'',direction:row.textMetrics?.direction??'ltr',align:row.textMetrics?.resolvedAlign??props(row.c).align})),/* 3d:start */...(anchors3dReport.length?{anchors3d:anchors3dReport}:{}),/* 3d:end */safeArea:safe};
  }
  function isDescendant(c,id){while(c.parentId){if(c.parentId===id)return true;c=object(c.parentId);}return false;}
  function inCameraWorld(c){for(let current=c;current;current=current.parentId?object(current.parentId):undefined)if(project.gameplay.some(b=>b.kind==='camera-follow'&&b.componentId===(current.prototypeId??current.id)))return true;return false;}
