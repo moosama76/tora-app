@@ -12,7 +12,7 @@ import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {PACKAGE_ROOT} from '../../scripts/lean/runtime-paths.mjs';
 import {ensureNativeBinary,packageVersion,platformTarget,resolveNativeTool} from '../../scripts/lean/native/native-bin.mjs';
-import {buildMcpClientEntry,claudeDesktopConfigPath,mergeJsonMcpConfig} from '../../bin/tora.mjs';
+import {buildMcpClientEntry,buildOpenCodeEntry,claudeDesktopConfigPath,dshConfigPath,hermesConfigPath,mergeDshPatchYaml,mergeHermesYamlConfig,mergeJsonMcpConfig,opencodeConfigPath} from '../../bin/tora.mjs';
 import {buildCliPackage} from '../../scripts/build-cli-package.mjs';
 
 const sha256=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
@@ -230,6 +230,99 @@ test('tora init connects Perch from a workspace and preserves other servers and 
  assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
 });
 
+test('tora init configures OpenCode, Hermes, and DeepSeek Harness without listing them in --help',async t=>{
+ const ws=await mkdtemp(resolve('/tmp/tora-agents-'));
+ t.after(()=>rm(ws,{recursive:true,force:true}));
+ const hermesHome=resolve(ws,'hermes-home');
+ const dshHome=resolve(ws,'dsh-home');
+ const xdgConfig=resolve(ws,'xdg-config');
+ const env={...process.env,HERMES_HOME:hermesHome,DSH_HOME:dshHome,XDG_CONFIG_HOME:xdgConfig};
+ const toraBin=resolve(PACKAGE_ROOT,'bin/tora.mjs');
+ const run=(args,extraEnv={})=>spawnSync(process.execPath,[toraBin,...args],{cwd:ws,env:{...env,...extraEnv},encoding:'utf8'});
+
+ // --help stays clean of unlisted clients
+ const help=run(['--help']);
+ assert.equal(help.status,0,help.stderr);
+ for(const hidden of ['cursor','perch','hermes','opencode','deepseek'])assert.ok(!help.stdout.toLowerCase().includes(hidden),hidden);
+
+ // 1. OpenCode (project opencode.json + global XDG path + preserves existing mcp entries)
+ const ocPath=opencodeConfigPath({workspaceRoot:ws,global:false});
+ assert.equal(ocPath,resolve(ws,'opencode.json'));
+ assert.equal(opencodeConfigPath({workspaceRoot:ws,global:true,env}),resolve(xdgConfig,'opencode/opencode.json'));
+ await writeFile(ocPath,JSON.stringify({mcp:{other:{type:'local',command:['echo','hi'],enabled:true}},theme:'dark'},null,2)+'\n');
+ const ocDry=run(['init','--client','opencode','--workspace',ws,'--skip-browsers','--no-download','--dry-run']);
+ assert.equal(ocDry.status,0,ocDry.stderr);
+ assert.match(ocDry.stdout,/\[opencode\] dry-run:/);
+ assert.equal(JSON.parse(await readFile(ocPath,'utf8')).mcp.tora,undefined);
+
+ const ocWrite=run(['init','--client','opencode','--workspace',ws,'--skip-browsers','--no-download']);
+ assert.equal(ocWrite.status,0,ocWrite.stderr);
+ const ocMerged=JSON.parse(await readFile(ocPath,'utf8'));
+ assert.equal(ocMerged.theme,'dark');
+ assert.deepEqual(ocMerged.mcp.other,{type:'local',command:['echo','hi'],enabled:true});
+ assert.deepEqual(ocMerged.mcp.tora,buildOpenCodeEntry(buildMcpClientEntry({workspaceRoot:ws,localBin:true})));
+ assert.equal(JSON.parse(await readFile(ocPath+'.bak','utf8')).mcp.tora,undefined);
+
+ // 2. Hermes ($HERMES_HOME/config.yaml — preserves sibling servers, comments, updates idempotently)
+ const hermesPath=hermesConfigPath({env});
+ assert.equal(hermesPath,resolve(hermesHome,'config.yaml'));
+ await mkdir(hermesHome,{recursive:true});
+ const initialHermes='model: "nous/hermes"\n# existing servers\nmcp_servers:\n  github:\n    command: "npx"\n    args:\n      - "-y"\n      - "mcp-github"\nother_section: true\n';
+ await writeFile(hermesPath,initialHermes);
+ const hermesDry=run(['init','--client','hermes','--workspace',ws,'--skip-browsers','--no-download','--dry-run']);
+ assert.equal(hermesDry.status,0,hermesDry.stderr);
+ assert.equal(await readFile(hermesPath,'utf8'),initialHermes);
+
+ const hermesWrite=run(['init','--client','hermes','--workspace',ws,'--skip-browsers','--no-download']);
+ assert.equal(hermesWrite.status,0,hermesWrite.stderr);
+ const hermesText=await readFile(hermesPath,'utf8');
+ assert.match(hermesText,/model: "nous\/hermes"/);
+ assert.match(hermesText,/github:\n {4}command: "npx"/);
+ assert.match(hermesText,/ {2}tora:\n {4}command:/);
+ assert.match(hermesText,/other_section: true/);
+ assert.equal(await readFile(hermesPath+'.bak','utf8'),initialHermes);
+ // Re-running updates tora block in place without duplicating it
+ const hermesRepeat=await mergeHermesYamlConfig(hermesPath,'tora',{command:'node',args:['custom.mjs']});
+ assert.equal((hermesRepeat.text.match(/^\s+tora:/gm)??[]).length,1);
+ assert.match(hermesRepeat.text,/command: "node"/);
+ // Inline empty mcp_servers: {} expands cleanly
+ const emptyMapYaml=resolve(ws,'hermes-empty.yaml');
+ await writeFile(emptyMapYaml,'mcp_servers: {}\n');
+ const expanded=await mergeHermesYamlConfig(emptyMapYaml,'tora',{command:'npx',args:['-y','@tora-editor/tora','mcp']});
+ assert.match(expanded.text,/^mcp_servers:\n {2}tora:\n {4}command: "npx"/);
+
+ // 3. DeepSeek Harness ($DSH_HOME/profiles/<profile>/cordis.patch.yml + dsh alias + profile guard)
+ assert.throws(()=>dshConfigPath({profile:'../escape',env}),/Invalid --profile/);
+ const dshPath=dshConfigPath({profile:'web',env});
+ assert.equal(dshPath,resolve(dshHome,'profiles/web/cordis.patch.yml'));
+ await mkdir(dirname(dshPath),{recursive:true});
+ const initialDsh='- insert:\n    - id: mcp-other\n      name: "@deepseek-ai/dsh-mcp-client"\n      config:\n        serverName: other\n';
+ await writeFile(dshPath,initialDsh);
+ const dshDry=run(['init','--client','deepseek-harness','--workspace',ws,'--skip-browsers','--no-download','--dry-run']);
+ assert.equal(dshDry.status,0,dshDry.stderr);
+ assert.equal(await readFile(dshPath,'utf8'),initialDsh);
+
+ const dshWrite=run(['init','--client','dsh','--workspace',ws,'--skip-browsers','--no-download']);
+ assert.equal(dshWrite.status,0,dshWrite.stderr);
+ const dshText=await readFile(dshPath,'utf8');
+ assert.match(dshText,/id: mcp-other/);
+ assert.match(dshText,/id: mcp-tora/);
+ assert.match(dshText,/name: "@deepseek-ai\/dsh-mcp-client"/);
+ assert.match(dshText,/transport: "stdio"/);
+ assert.equal(await readFile(dshPath+'.bak','utf8'),initialDsh);
+ // Idempotent update on existing mcp-tora entry
+ const dshRepeat=await mergeDshPatchYaml(dshPath,{command:'node',args:['updated.mjs']});
+ assert.equal((dshRepeat.text.match(/id:\s*mcp-tora/g)??[]).length,1);
+ assert.match(dshRepeat.text,/command: "node"/);
+
+ // Doctor detects all 3 configured clients
+ const doctor=run(['doctor','--workspace',ws,'--json']);
+ const report=JSON.parse(doctor.stdout);
+ assert.equal(report.clientConfigs.opencodeProject,true);
+ assert.equal(report.clientConfigs.hermes,true);
+ assert.equal(report.clientConfigs.deepseekHarness,true);
+});
+
 test('packed CLI and native optional dependency run zero-Rust MCP and editor from read-only node_modules',async t=>{
  const sandbox=await mkdtemp(resolve('/tmp/tora-pack-smoke-'));
  const stagedOut=resolve(sandbox,'staged');
@@ -295,10 +388,10 @@ test('packed CLI and native optional dependency run zero-Rust MCP and editor fro
  const binLink=resolve(pkgHost,'node_modules/.bin/tora');
  await symlink(resolve(installedPkg,'bin/tora.mjs'),binLink);
 
- for(const [module,exercise] of [['check-harvest-outcome-audio.mjs','exerciseHarvestOutcomeAudio'],['check-salvage.mjs','exerciseSalvageOutcomeAudio']]){
-  const checker=pathToFileURL(resolve(installedPkg,'scripts/lean/native',module));
-  assert.equal(typeof (await import(checker.href))[exercise],'function');
- }
+ const qaAdapters=await import(pathToFileURL(resolve(installedPkg,'scripts/lean/native/qa-adapters.mjs')).href);
+ const variantAdapters=await import(pathToFileURL(resolve(installedPkg,'scripts/lean/native/variant-adapters.mjs')).href);
+ assert.equal(typeof qaAdapters.qaAdapterForProject,'function');
+ assert.equal(typeof variantAdapters.variantAdapterForProject,'function');
 
  // Make both installed packages read-only to prove zero writes into node_modules/.
  await setTreeWritable(installedPkg,false);

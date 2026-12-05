@@ -77,6 +77,7 @@ export async function buildPagesEditor(out = resolve(root, 'dist/pages-editor'),
   await cp(resolve(root, 'scripts/lean/editor/review-editor.css'), resolve(out, 'review-editor.css'));
   await cp(resolve(root, 'scripts/lean/editor/review-editor.js'), resolve(out, 'review-editor.js'));
   await cp(resolve(root, 'scripts/lean/editor/quick-edit-panel.js'), resolve(out, 'quick-edit-panel.js'));
+  await cp(resolve(root, 'scripts/lean/editor/project-launcher.js'), resolve(out, 'project-launcher.js'));
   await buildSandboxCoreBundle(resolve(out, 'sandbox-core.js'));
   await writeFile(resolve(out, 'review-runtime.js'), await reviewRuntimeBundle());
   await writeFile(resolve(out, 'demos.json'), JSON.stringify(demosManifest, null, 2) + '\n');
@@ -161,12 +162,15 @@ if (isImported && requested) {
         canRedo: false,
         name: saved.project.creativeBrief?.goal ?? saved.project.projectId,
         storeUrl: saved.project.base?.storeUrl ?? '',
-        moments: [
-          {id: 'opening', label: 'Opening'},
-          {id: 'first-input', label: 'First input'},
-          ...(saved.project.scenes?.some(s => s.role === 'end-card') ? [{id: 'end-card', label: 'End card'}, {id: 'timeout', label: 'Timeout'}] : []),
-        ],
+        moments: saved.project.gameplay?.some(b => b.kind === 'match-board') && saved.project.variables?.some(v => v.id === 'harvest.phase')
+          ? [{id: 'opening', label: 'Opening'}, {id: 'first-harvest', label: 'First harvest'}, {id: 'end-card', label: 'End card'}, ...(saved.project.gameplay.some(b => b.id === 'harvest.deadline') ? [{id: 'timeout', label: 'Timeout'}] : [])]
+          : [
+              {id: 'opening', label: 'Opening'},
+              {id: 'first-input', label: 'First input'},
+              ...(saved.project.scenes?.some(s => s.role === 'end-card') ? [{id: 'end-card', label: 'End card'}, {id: 'timeout', label: 'Timeout'}] : []),
+            ],
         targets: [],
+        scopes: [],
         requests: [],
         variants: saved.variants ?? emptyVariantStore(),
       },
@@ -318,8 +322,9 @@ globalThis.toraHostedReview = {
     const p = url.pathname;
     if (!body) {
       if (p.endsWith('/api/creation/capabilities')) return {networkTargets: ${JSON.stringify(networkTargets)}};
+      if (p.endsWith('/api/projects')) return {projects: []};
+      if (p.endsWith('/api/starters')) return {starters: [], templates: []};
       if (p.endsWith('/api/demos')) return {demos: manifest.demos};
-      if (p.endsWith('/review/connection')) return {configured: false, supportedProviders: []};
       if (p.endsWith('/budget')) {
         return estimateHostedBudget(url.searchParams.get('target') || 'unity-ads-ua-playable', url.searchParams.get('variant') || 'base');
       }
@@ -391,16 +396,11 @@ globalThis.toraHostedReview = {
       return {...listVariantsPayload(), variant: nextVariant};
     }
     if (p.endsWith('/review')) {
-      if (body.action === 'store') {
-        const {project: next} = applyQuickEditInMemory(currentProject(), [{kind: 'storeUrl', url: body.url}]);
-        pushRevision(next);
-        persist();
-        return currentMetadata();
-      }
       if (body.action === 'request') {
         const req = {
           id: body.requestId || crypto.randomUUID(),
-          expected: currentMetadata().expected,
+          baseline: body.baseline || currentMetadata().expected,
+          expected: body.baseline || currentMetadata().expected,
           notes: body.notes || [],
           status: 'waiting',
           createdAt: Date.now(),
@@ -436,49 +436,21 @@ globalThis.toraHostedReview = {
   },
 };
 
-if (query.get('project') !== seed.id) {
+if (query.get('view') !== 'new' && query.get('project') !== seed.id) {
   query.set('project', seed.id);
   globalThis.history.replaceState(null, '', '?' + query);
 }
 
-const {openReview} = await import('./review-editor.js?v=${cacheBust}');
-await openReview(seed.id, currentMetadata());
+if (query.get('view') === 'new') {
+  const {openLauncher} = await import('./project-launcher.js?v=${cacheBust}');
+  await openLauncher();
+} else {
+  const {openReview} = await import('./review-editor.js?v=${cacheBust}');
+  await openReview(seed.id, currentMetadata());
+}
 
 const newLink = document.getElementById('review-new-link');
 if (newLink) newLink.hidden = true;
-
-const apiPill = document.getElementById('review-api-pill');
-if (apiPill) {
-  apiPill.textContent = 'Install Local Studio';
-  apiPill.title = 'Run Tora Studio locally for AI builds, asset optimization, QA, and all 7 ad-network exporters';
-  apiPill.onclick = () => {
-    const existing = document.getElementById('tora-install-local-dialog');
-    if (existing) { existing.showModal(); return; }
-    const dlg = document.createElement('dialog');
-    dlg.id = 'tora-install-local-dialog';
-    dlg.className = 'tora-modal';
-    dlg.innerHTML = \`
-      <div class="tora-modal-card">
-        <div class="tora-modal-head">
-          <div>
-            <h2>Install Tora Studio locally</h2>
-            <p class="tora-modal-sub">Unlock custom AI builds, image/audio/3D optimization, 4-screen Creative QA, and verified exports for all 7 ad networks — 100% free &amp; private on your computer.</p>
-          </div>
-          <button type="button" class="tora-modal-close" id="tora-local-close" aria-label="Close">×</button>
-        </div>
-        <p><strong>Step 1:</strong> Install Node.js 22+ from <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">nodejs.org ↗</a> (skip if installed).</p>
-        <p><strong>Step 2:</strong> Open Terminal (Mac) or PowerShell (Windows) and run:</p>
-        <pre style="margin:0;padding:10px 12px;background:#fff;border:2px solid #141a29;border-radius:10px;overflow-x:auto"><code>mkdir my-playable &amp;&amp; cd my-playable
-npx @tora-editor/tora editor</code></pre>
-        <p class="tora-api-footnote">Any <code>.tora.json</code> you download here opens straight in local Studio. Optional: connect Gemini, OpenAI, Claude, OpenRouter, or a local model inside Studio — or attach any MCP client with <code>npx @tora-editor/tora init</code>.</p>
-      </div>
-    \`;
-    document.body.append(dlg);
-    dlg.querySelector('#tora-local-close').onclick = () => dlg.close();
-    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-    dlg.showModal();
-  };
-}
 
 const nav = document.querySelector('.review-header nav');
 if (nav) {

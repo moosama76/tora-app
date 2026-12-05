@@ -7,7 +7,7 @@ import {Buffer} from 'node:buffer';
 import {setTimeout} from 'node:timers';
 import process from 'node:process';
 import {loadCatalog} from './catalog-cache.mjs';
-import {moduleForProject} from './modules/index.mjs';
+import {qaAdapterForProject} from './qa-adapters.mjs';
 import {builtInPlaythrough} from './outcome-playthrough.mjs';
 import {isAudioMime,validateGlbHeader} from './media-validate.mjs';
 import {glbBudgetInfo} from './export-budget.mjs';
@@ -613,7 +613,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
  const playEnding=async(targetPage,session)=>{
   const current=await readProject(targetPage);
   if(!current)return {available:false,required:false};
-  const {win,timeout}=endingScenes(current),{descriptor}=moduleForProject(current);
+  const {win,timeout}=endingScenes(current),descriptor=qaAdapterForProject(current);
   if(descriptor?.qa?.playToEndCard)return {...await descriptor.qa.playToEndCard(targetPage,current),required:true};
   if(!win.length)return {available:false,required:false};
   const play=builtInPlaythrough(current);
@@ -804,7 +804,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
   async enterTimeout(){
    const current=await readProject(page);
    if(!current)return {available:false,required:false};
-   const {descriptor}=moduleForProject(current),{timeout}=endingScenes(current);
+   const descriptor=qaAdapterForProject(current),{timeout}=endingScenes(current);
    const phaseVariable=descriptor?.qa?.phaseVariable??null;
    const lossBindings=current.eventBindings.filter(binding=>binding.actions.some(
     action=>action.kind==='changeScene'&&timeout.includes(action.sceneId),

@@ -14,8 +14,6 @@ import {packageVersion} from './native-bin.mjs';
 import {fetchCc0Properties,pivotMode,stageCc0ItemSchema} from './cc0-inputs.mjs';
 import {availablePacks,capabilities,capabilitiesForPacks,capabilitySummary,compactCapabilities} from './contracts.mjs';
 import {NativeReview} from './review.mjs';
-import {reviewRoutingFlags} from './review-resolver.mjs';
-import {ReviewIntake} from './review-intake.mjs';
 import {targets} from './network-targets.mjs';
 import {AssetCatalog} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
@@ -35,30 +33,24 @@ export const tools=[];
 function define(name,description,properties={},required=[],readOnly=false){tools.push({name:'tora_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,openWorldHint:false}});}
 define('brief','Read current production instructions and core authoring documentation. Load domain guides with packs or legacy full references with full:true. Pass alreadyRead:[{name,sha256}] on re-reads to omit unchanged docs.',{packs:strings,full:boolean,alreadyRead:{type:'array',items:{type:'object',properties:{name:string,sha256:string},required:['name','sha256'],additionalProperties:false}}},[],true);
 define('capabilities','Discover supported contracts. Use packs for domains, names for exact descriptors, summary for the pack index, format:"compact" for concise schema with units, or omit all for the full registry.',{names:strings,packs:strings,summary:boolean,format:{type:'string',enum:['full','compact']}},[],true);
-define('compose','Compose an editable playable from a structured creative concept and prepared artwork. Read tora_brief and discover creative-concept capabilities first. Returns creative review status and requirement trace.',{id:string,name:string,concept:{type:'object'}},['id','concept']);
 define('starters','List tested editable playable starters and their visual asset roles. Use for simple requests that match a starter.',{},[],true);
 define('compose_starter','Create a new editable playable draft with a complete win, timeout and Store CTA. Pick a starter using tora_starters, use its bundled CC0 assets or verified source IDs, and set deliver:true to write the draft, editable bundle, and QA evidence together.',starterInputProperties,['id','starter']);
 define('create','Create an empty editable native project. Read tora_brief first.',{id:string,name:string,androidUrl:string},['id','name']);
-define('inspect','Inspect current state and revision identity. Use tree:true for a compact scene outline, narrow with ids/search, or full:true for the complete project. includeBudget adds the selected target/variant budget.',{id:string,revisionId:string,ids:strings,fields:strings,search:string,full:boolean,tree:boolean,sceneId:string,includeBudget:boolean,target:string,variantId:string},['id'],true);
+define('inspect','Inspect current state and revision identity. Use tree:true for a compact scene outline, narrow with ids/search, or full:true for the complete project. includeBudget adds the selected target/variant budget; includeReview adds compact pending review requests.',{id:string,revisionId:string,ids:strings,fields:strings,search:string,full:boolean,tree:boolean,sceneId:string,includeBudget:boolean,includeReview:boolean,target:string,variantId:string},['id'],true);
 define('edit','Preview and commit native operations against expected revision. Supply operations or commitPreviewDigest (not both). Scope lists intended changed IDs; scopeCreates:true auto-allows brand-new records whose pre-existing targets are in scope.',{id:string,expected,operations:{type:'array',items:{type:'object'}},scope:strings,previewOnly:boolean,previewDigest:string,commitPreviewDigest:string,scopeCreates:boolean},['id','expected','scope']);
 define('list_assets','Search verified local and cached CC0 assets with dimensions, 3D facts, and style families. Set includeRemote:true to also search allowlisted Kenney, Quaternius, and OpenGameArt CC0 packs.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:string,includeRemote:boolean,limit:integer},[],true);
 define('fetch_cc0_pack','Fetch, license-verify, optimize, and cache one allowlisted Kenney, Quaternius, or OpenGameArt CC0 pack into the active workspace cache. Supports 2D, audio, and bounded 3D model preparation.',fetchCc0Properties,['sourceUrl']);
 define('stage_cc0_assets','Stage up to 32 verified local or cached remote CC0 assets into a project in one atomic revision with server-enforced provenance and single visual style family.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
 define('prep_assets','Prepare directory-based OBJ/glTF/GLB models with local dependencies, or prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
-define('upload_asset','Upload images, audio and 3D models. Local GLB, OBJ and glTF file paths support 32 MiB. Use prep_assets for multi-file models. Supply base64 data, a workspace filePath, or sourceHash from a retained original. Auto is default; lossless/none and preserveResolution are optional.',{id:string,expected,filePath:string,asset:assetSchema},['id','expected','asset']);
 define('upload_assets','Batch upload and optimize up to 32 PNG/JPEG/WAV/MP3/mesh assets in one atomic revision. Prefer workspace filePath (avoids the 12 MiB MCP frame limit) or supply base64 data / retained sourceHash.',{id:string,expected,items:{type:'array',items:{type:'object',properties:{filePath:string,asset:assetSchema},required:['asset'],additionalProperties:false}}},['id','expected','items']);
 define('render','Write an HTML scene preview to output. Open it in a browser for visual inspection; this tool does not capture screenshots.',{id:string,revisionId:string,sceneId:string,output:string},['id','output']);
 define('qa','Run deterministic static, acoustic, four-viewport layout, primary-interaction, and motion filmstrip QA on a native revision. Pass recordVideo:true for an opt-in WebM clip or fitTargetBudget:true to verify a target-fitted export variant. A pass is engineering verification, not creative, device, or network acceptance.',{id:string,revisionId:string,output:string,target:{type:'string',enum:[...targets]},motionFilmstrip:boolean,recordVideo:boolean,fitTargetBudget:boolean,variantId:string,confirmReviewed:string},['id']);
 define('export','Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a batch of targets to outputDir, a pinned variant matrix, or an editable project bundle. Set fitTargetBudget:true to opt in to deterministic export-time budget fitting without mutating stored revisions. Network exports must pass Creative QA and Rust artifact inspection on the exact delivered artifact; project format exports the current working head. Passing QA is not visual, device, or network approval.',{id:string,revisionId:string,output:string,format:{type:'string',enum:['project']},target:{type:'string',enum:[...targets]},targets:{type:'array',items:{type:'string',enum:[...targets]}},variants:strings,variantId:string,outputDir:string,fitTargetBudget:boolean,confirmReviewed:string},['id']);
 define('variants','List, materialize/diff, upsert, delete, or create preset creative variants. Locale variants require complete visible component, variable, and runtime-action translations.',{id:string,revisionId:string,action:{type:'string',enum:['list','diff','upsert','delete','preset']},variantId:string,variant:{type:'object'},expectedVariantRevision:integer,preset:string,label:string,language:string,texts:{type:'object'},actionTexts:{type:'object'},variables:{type:'object'},storeUrl:string,direction:{type:'string',enum:['auto','ltr','rtl']},text:string},['id','action']);
 define('history','Save, undo or redo against expected revision.',{id:string,expected,action:{type:'string',enum:['save','undo','redo']}},['id','expected','action']);
-define('review_claim','Claim an editor review request and read its authorized fields. Inspect the baseline and follow the selected scope.',{id:string,requestId:string},['id','requestId']);
-define('review_propose','Submit one creative revision against the claimed review request. For a note list, key changes by scoped note ID and then by authorized field ID. For older single-note requests, key changes directly by field ID. Each unique proposalId (UUID) counts as one pass. Wait for creator review before another proposal.',{id:string,requestId:string,proposalId:string,changes:{type:'object'},summary:string},['id','requestId','proposalId','changes','summary']);
-define('review_resolve','Run an enabled deterministic review intent through the shared native candidate service. Does not promote the candidate.',{id:string,requestId:string},['id','requestId']);
+define('review_claim','Claim a scoped editor review request. Returns its exact baseline, native record scopes, notes, frames, and any existing candidate.',{id:string,requestId:string},['id','requestId']);
+define('review_propose','Submit native operations for every note in a review request. The stored request supplies authorization. Creates are checked against the computed diff and shared reference rules; candidates require standalone-browser QA and are never committed automatically.',{id:string,requestId:string,proposalId:string,operations:{type:'array',items:{type:'object'}},addressedNoteIds:strings,summary:string},['id','requestId','proposalId','operations','addressedNoteIds','summary']);
 define('review_needs_scope','Explain why a claimed note needs a different or broader edit before attempting it.',{id:string,requestId:string,reason:string},['id','requestId','reason']);
-define('intake_read','Read a local studio intake and list source asset IDs and the brief.',{id:string},['id'],true);
-define('intake_claim','Claim a submitted studio intake. Use the Harvest Restore or Star Salvage concept contract selected by the intake and reference the retained asset IDs.',{id:string},['id']);
-define('intake_build','Build the initial Harvest Restore or Star Salvage playable from an intake with its v2 concept. Omit harvest.assets or salvage.assets, which are resolved from the intake.',{id:string,concept:{type:'object'}},['id']);
 
 function valid(value,schema){
  if(schema.type==='object'){if(!value||typeof value!=='object'||Array.isArray(value))return false;if(schema.required?.some(k=>!Object.hasOwn(value,k)))return false;if(schema.additionalProperties===false&&Object.keys(value).some(k=>!Object.hasOwn(schema.properties,k)))return false;return Object.entries(schema.properties??{}).every(([k,s])=>!Object.hasOwn(value,k)||valid(value[k],s));}
@@ -82,8 +74,7 @@ export function createMcpServer({
  const store=new ProjectStore(resolvedStoreRoot,{workspaceRoot:ws});
  const service=new NativeService(store,new EditorState(store),{browserProvider});
  const agent=new NativeAgentTools(service);
- const review=new NativeReview(service,{deterministic:reviewRoutingFlags().deterministic});
- const intakes=new ReviewIntake(service);
+ const review=new NativeReview(service);
  const assetCatalog=catalog??new AssetCatalog({root:PACKAGE_ROOT});
  const cc0Fetcher=remoteFetcher??new RemoteCc0Fetcher({workspaceRoot:ws,catalog:assetCatalog});
 
@@ -127,7 +118,7 @@ export function createMcpServer({
     if(known.get(doc.name)===sha256)return {name:doc.name,path:doc.path,sha256,omitted:true};
     return doc;
    });
-   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Establish one coherent visual style and an asset plan before implementation. Use the retained, authorized studio assets for studio intake. For sourced packs use free third-party libraries with verified commercial-use license evidence, author, source URL, and source hashes. Keep visual assets within one style family; audio may use a separate compatible pack. Asset creation and image generation are outside this authoring workflow. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
+   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Establish one coherent visual style and an asset plan before implementation. Use retained project assets or free third-party libraries with verified commercial-use license evidence, author, source URL, and source hashes. Keep visual assets within one style family; audio may use a separate compatible pack. Asset creation and image generation are outside this authoring workflow. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
   }
   if(name==='tora_capabilities'){
    if(args.summary)return capabilitySummary();
@@ -159,11 +150,8 @@ export function createMcpServer({
   if(!['tora_inspect'].includes(name)&&!briefRead)throw Error('E_MCP_READ_BRIEF_FIRST');
   if(name==='tora_compose_starter')return composeStarter(args,{service,catalog:assetCatalog,remoteFetcher:cc0Fetcher,workspaceRoot:ws});
   if(name==='tora_variants'){
-   if(args.action==='list')return service.listVariants(args.id);
-   if(args.action==='diff'){if(!args.variantId)throw Error('E_MCP_ARGUMENT');return service.diffVariant(args.id,args.variantId,{revisionId:args.revisionId});}
-   if(args.action==='upsert'){if(!args.variant)throw Error('E_MCP_ARGUMENT');return service.upsertVariant(args.id,args.variant,{expectedVariantRevision:args.expectedVariantRevision});}
-   if(args.action==='delete'){if(!args.variantId)throw Error('E_MCP_ARGUMENT');return service.deleteVariant(args.id,args.variantId,{expectedVariantRevision:args.expectedVariantRevision});}
-   if(!args.variantId||!args.preset)throw Error('E_MCP_ARGUMENT');return service.createPresetVariant(args.id,{...args,id:args.variantId});
+   try{return await agent.run({...args,command:'variants'});}
+   catch(err){if(err.message==='E_AGENT_ARGUMENT')throw Error('E_MCP_ARGUMENT',{cause:err});throw err;}
   }
   if(name==='tora_fetch_cc0_pack'){
    const receipt=await cc0Fetcher.fetchPackWithFallback(args);
@@ -185,23 +173,8 @@ export function createMcpServer({
    return prepAssets({workspaceRoot:ws,items:args.items,catalog:assetCatalog,remoteFetcher:cc0Fetcher});
   }
   if(name==='tora_review_claim')return review.claim(args.id,args.requestId);
-  if(name==='tora_review_propose')return review.propose(args.id,args);
-  if(name==='tora_review_resolve'){
-   const result=await review.resolveDeterministic(args.id,args.requestId);
-   if(!result)throw Error('E_REVIEW_INTENT_UNSUPPORTED');
-   return result;
-  }
+  if(name==='tora_review_propose'){const {id,...proposal}=args;return review.propose(id,proposal);}
   if(name==='tora_review_needs_scope')return review.needsScope(args.id,args.requestId,args.reason);
-  if(name==='tora_intake_read')return intakes.read(args.id);
-  if(name==='tora_intake_claim')return intakes.claim(args.id);
-  if(name==='tora_intake_build')return intakes.build(args.id,args.concept?{concept:args.concept}:{});
-  if(name==='tora_upload_asset'){
-   const current=await service.read(args.id);if(current.revisionId!==args.expected.revisionId||current.contentHash!==args.expected.contentHash)throw Error('E_NATIVE_STALE');
-   const asset={...args.asset};
-   if([args.filePath,asset.data,asset.sourceHash,asset.useOriginal].filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
-   const r=await service.upload(args.id,{expected:args.expected,asset},{workspaceRoot:ws,filePaths:[args.filePath]});
-   return {status:'UPLOADED',asset:r.asset,expected:{revisionId:r.revisionId,contentHash:r.contentHash}};
-  }
   if(name==='tora_upload_assets'){
    if(!Array.isArray(args.items)||args.items.length<1||args.items.length>32)throw Error('E_MCP_ARGUMENT');
    for(const item of args.items){
@@ -239,9 +212,8 @@ export function createMcpServer({
    const result=await call(request.params?.name,request.params?.arguments??{});
    const content=[];
    if(request.params.name==='tora_review_claim'){
-    const {frame,frames,...details}=result;
+    const {frames,...details}=result;
     content.push({type:'text',text:JSON.stringify(details)});
-    if(frame)content.push({type:'image',mimeType:'image/jpeg',data:frame});
     for(const {noteId,data} of frames??[]){
      content.push({type:'text',text:'Frozen frame for note '+noteId},{type:'image',mimeType:'image/jpeg',data});
     }

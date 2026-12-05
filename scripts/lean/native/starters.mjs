@@ -21,6 +21,8 @@ const carSources = Object.fromEntries(cars.map(color => [
 const definitions = {
   'stack-and-serve': {
     name: 'Stack & Serve',
+    genre: '3D Cooking',
+    tagline: 'Stack five 3D burger ingredients to complete an order with a celebratory end card.',
     mechanic: 'Stack five 3D ingredients to finish an order.',
     palette: {background: '#382322', surface: '#fff2d7', ink: '#321b1a', accent: '#ffc15e'},
     winTitle: 'Order up!',
@@ -31,6 +33,8 @@ const definitions = {
   },
   'tap-targets': {
     name: 'Pit Stop Dash',
+    genre: '2D Racing',
+    tagline: 'Tap cars arriving in pit boxes with crisp arcade feedback and a Store CTA.',
     mechanic: 'Tap each car as it arrives at a pit box to finish the round.',
     palette: {background: '#132635', surface: '#dbeaf2', ink: '#10232c', accent: '#ffc750'},
     winTitle: 'Grid ready!',
@@ -62,6 +66,7 @@ export function listStarters(){
   return {
     starters: Object.entries(definitions).map(([id, definition]) => ({
       id, name: definition.name, mechanic: definition.mechanic,
+      genre: definition.genre, tagline: definition.tagline,
       visualPack: definition.artPack, artRoles: Object.keys(definition.art),
     })),
     defaults: {durationSeconds: 25, winHoldSeconds: 0.9, ctaLabel: 'Play now'},

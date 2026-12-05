@@ -16,10 +16,6 @@ import {NativeService} from '../../scripts/lean/native/service.mjs';
 import {NativeAgentTools} from '../../scripts/lean/native/agent-tools.mjs';
 import {nativeApi} from '../../scripts/lean/native/api.mjs';
 import {registerSource,readOriginal,verifyImageSignature} from '../../scripts/lean/native/assets.mjs';
-import {ReviewIntake} from '../../scripts/lean/native/review-intake.mjs';
-import {AssetCatalog} from '../../scripts/lean/native/asset-catalog.mjs';
-import {IntakeCreatorTools} from '../../scripts/lean/native/intake-creator-tools.mjs';
-import {musicAsset} from '../../scripts/lean/native/author-games.mjs';
 
 function makeWav(freq=440){
  const rate=22050,frames=2205,buf=Buffer.alloc(44+frames*2);
@@ -120,7 +116,7 @@ test('tora_upload_assets and HTTP batch assets upload 6 mixed PNG/WAV files in 1
  const origin=`http://127.0.0.1:${server.address().port}`;
  const httpAssets=[
   {id:'http.png',mime:'image/png',data:pngBytes.toString('base64'),rights:'HTTP fixture'},
-  {id:'http.wav',mime:'audio/wav',data:musicAsset().data,rights:'HTTP fixture'},
+  {id:'http.wav',mime:'audio/wav',data:makeWav().toString('base64'),rights:'HTTP fixture'},
  ];
  const res=await fetch(`${origin}/api/projects/${id}/assets`,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify({expected:uploaded.expected,assets:httpAssets})});
  assert.equal(res.status,201);
@@ -128,25 +124,6 @@ test('tora_upload_assets and HTTP batch assets upload 6 mixed PNG/WAV files in 1
  assert.equal(body.assets.length,2);
  const afterHttpJournal=await history.readRevisionJournal(id);
  assert.equal(afterHttpJournal.history.length,afterJournal.history.length+1);
-});
-
-test('IntakeCreatorTools.stageAssets commits multiple catalog assets in 1 single revision',async t=>{
- await mkdir('reports',{recursive:true});
- const root=await mkdtemp(resolve('reports/stage-batch-'));
- t.after(()=>rm(root,{recursive:true,force:true}));
- const store=new ProjectStore(root),history=new EditorState(store),service=new NativeService(store,history);
- const intakes=new ReviewIntake(service);
- const draft=await intakes.create({projectId:'stage-batch-game',name:'Stage Batch',brief:'Test batch staging.',studio:'Test',rights:'CC0',mechanic:'custom',assetSource:'free-licensed'});
- const catalog=await new AssetCatalog().load();
- const farmSprites=catalog.list({query:'farm',kind:'sprite',limit:4});
- assert.ok(farmSprites.length>=3);
- const tools=new IntakeCreatorTools(service,intakes,draft,{catalog});
- await tools.ensureDraft();
- const before=(await history.readRevisionJournal('stage-batch-game')).history.length;
- const staged=await tools.stageAssets({catalogAssetIds:farmSprites.map(s=>s.id)});
- assert.equal(staged.staged.length,farmSprites.length);
- const after=(await history.readRevisionJournal('stage-batch-game')).history.length;
- assert.equal(after,before+1,'stageAssets must commit all assets in 1 revision');
 });
 
 test('edit supports commitPreviewDigest with strict scope enforcement and reference-safe scopeCreates',async t=>{

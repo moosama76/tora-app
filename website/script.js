@@ -16,10 +16,6 @@ npx @tora-editor/tora init --client claude-desktop`,
 cd my-playable
 npx @tora-editor/tora init --client claude-code
 npx @tora-editor/tora doctor`,
-  cursor: `mkdir my-playable
-cd my-playable
-npx @tora-editor/tora init --client cursor
-npx @tora-editor/tora doctor`,
   codex: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora init --client codex
@@ -28,9 +24,6 @@ npx @tora-editor/tora doctor`,
 cd my-playable
 npx @tora-editor/tora init --client gemini
 npx @tora-editor/tora doctor`,
-  perch: `mkdir my-playable
-cd my-playable
-npx @tora-editor/tora init --client perch`,
 };
 
 const yearEl = document.getElementById('year');

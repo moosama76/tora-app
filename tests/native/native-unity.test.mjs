@@ -6,13 +6,11 @@ import {resolve} from 'node:path';
 import {build} from 'esbuild';
 import {spawnSync} from 'node:child_process';
 import {chromium} from 'playwright';
-import {composeNativeConcept} from '../../scripts/lean/native/concept.mjs';
-import {emptyProject,applyOperations} from '../../scripts/lean/native/document.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
-import {nativeConcept} from '../helpers/native-concept.mjs';
+import {fixtureProject} from '../helpers/native-fixture.mjs';
 
 async function artifact(root,target){
- const composition=composeNativeConcept(nativeConcept()),project=applyOperations(emptyProject({id:'unity-native',name:'Unity native'}),composition.operations).project;
+ const {project}=await fixtureProject('tap-collect','unity-native');
  const result=await compileNative(project,{target}),file=resolve(root,target==='unity-ads-ua-playable'?'index.html':target+'.html');
  await writeFile(file,result.html);
  assert.equal(result.manifest.target,target);

@@ -10,12 +10,9 @@ import {analyzeAudio} from '../../scripts/lean/native/audio-analysis.mjs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {Buffer} from 'node:buffer';
 import {chromium} from 'playwright';
-import {createGolfProof} from '../../scripts/lean/native/author-primitive-proofs.mjs';
+import {createGolfProof} from '../../scripts/dev/author-primitive-proofs.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
 import {runCreativeQa} from '../../scripts/lean/native/creative-qa.mjs';
-import {reviewOperations,reviewTargets} from '../../scripts/lean/native/review-targets.mjs';
-import {createProjectIndex} from '../../scripts/lean/native/project-index.mjs';
-import {resolveProjectRoles} from '../../scripts/lean/native/modules/index.mjs';
 
 const bodyParameters={mode:'dynamic',shape:'circle',restitution:.82,friction:1.2,linearDamping:.25,gravity:0,maxSpeed:900,restSpeed:12,restDelaySeconds:.25,wallBounce:true,spinToRotation:false};
 const aimParameters={dragMode:'anywhere',minPullPx:14,maxPullPx:160,minSpeed:60,maxSpeed:850,invert:true,onlyWhenAtRest:true,showTrajectory:true,trajectoryDots:8,trajectoryBounces:1,trajectoryColor:'#fff9ec'};
@@ -164,16 +161,4 @@ test('3D mini golf exports both targets, passes Creative QA, and plays all 3 hol
   assert.deepEqual(await page.evaluate(()=>globalThis.toraRuntime.state().diagnostics),[]);await page.close();
  }finally{await browser.close();}
  assert.deepEqual(errors,[]);
-});
-
-
-test('generic primitive review exposes all moments and scoped CTA operations',async()=>{
- const {project}=await createGolfProof(),metadata=reviewTargets(project);
- assert.deepEqual(metadata.moments.map(moment=>moment.id),['opening','first-input','end-card','timeout']);
- const resolution=resolveProjectRoles(createProjectIndex(project));assert.equal(resolution.status,'resolved');assert.equal(resolution.roles.primaryCta.labelId,'scene.win.cta.label');
- assert.equal(metadata.targets[0].id,'cta');
- const changed=reviewOperations(project,'cta',['text'],{text:'Tee off'});
- assert.equal(changed.expected.components.find(component=>component.id==='scene.win.cta.label').parameters.text,'Tee off');
- assert.deepEqual(changed.operations,[{kind:'setParameter',id:'scene.win.cta.label',key:'text',value:'Tee off'}]);
- assert.throws(()=>reviewOperations(project,'h2.gate.osc',['text'],{text:'No'}),/E_REVIEW_SCOPE/);
 });

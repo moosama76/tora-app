@@ -16,8 +16,22 @@ const RUNTIME_TS_SOURCES=[
 ];
 const STATIC_COPY_PATHS=[
  'bin/tora.mjs',
- 'scripts/lean',
  'scripts/serve-editor.mjs',
+ 'scripts/lean/editor.mjs',
+ 'scripts/lean/editor',
+ 'scripts/lean/editor-state.mjs',
+ 'scripts/lean/project-store.mjs',
+ 'scripts/lean/runtime-paths.mjs',
+ 'scripts/lean/matrix.mjs',
+ ...[
+  'agent-cli','agent-tools','api','asset-catalog','asset-lineage','asset-policy','asset-prep','assets','audio-analysis','audio-assets','audio-optimize',
+  'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-staging','compiler','concurrency','contracts','creative-qa','demos','document',
+  'export-budget','html','local-bundle','mcp-server','media-validate','native-bin','network-targets','outcome-playthrough','pixel-text',
+  'project-bundle','project-index','qa-adapters','quick-edit','remote-cc0-fetcher','review','schema','schema-vocabulary','service','scope',
+  'starters','store-path','variant-adapters','variants-core','variants','win-cues','zip',
+ ].map(name=>`scripts/lean/native/${name}.mjs`),
+ 'scripts/lean/native/document.d.mts',
+ 'scripts/lean/native/modules',
  'packages/creative-project/src/native-structural.mjs',
  'packages/creative-project/project-v21.schema.json',
  'crates/packer/trusted',
@@ -26,7 +40,12 @@ const STATIC_COPY_PATHS=[
  'LICENSE',
  'NOTICE',
  'README.md',
- 'docs',
+ 'docs/PLAYABLE_BRIEF.md',
+ 'docs/TORA_CREATION_API.md',
+ 'docs/TORA_AGENT_SETUP.md',
+ 'docs/NATIVE_AGENT_TOOLS.md',
+ 'docs/MIGRATION_0_3.md',
+ 'docs/reference',
  'skills',
  'assets/free-assets/catalog.json',
 ];
@@ -102,6 +121,80 @@ async function copyStarterCc0(cliDir){
  return totalBytes;
 }
 
+async function verifyRuntimeManifest(cliDir){
+ const forbidden=[
+  /(?:^|\/)scripts\/dev\//,/(?:^|\/)scripts\/lean\/native\/(?:prepare-|author-|check-|verify\.mjs|concept\.mjs|model-client\.mjs|chat-compose\.mjs|intake-creator-|review-(?:agent-tools|connection|fields|intake|intents|provider|resolver|targets|receipts)\.mjs)/,
+  /(?:^|\/)scripts\/lean\/model-client\.mjs$/,/(?:^|\/)scripts\/lean\/editor\/review-intake\.js$/,/(?:^|\/)source\/(?:showcase|fixtures)\//,/(?:^|\/)(?:tests|reports|fixtures|benchmarks)\//,
+ ];
+ const files=[];
+ async function collect(dir){
+  for(const entry of await readdir(dir,{withFileTypes:true})){
+   const full=resolve(dir,entry.name),rel=relative(cliDir,full).replaceAll('\\','/');
+   if(forbidden.some(pattern=>pattern.test(rel)))throw Error(`Excluded development file in CLI package: ${rel}`);
+   if(entry.isDirectory())await collect(full);
+   else files.push(full);
+  }
+ }
+ await collect(cliDir);
+ const seen=new Set(),missing=[];
+ async function resolveImports(file){
+  if(seen.has(file)||!existsSync(file))return;seen.add(file);
+  const source=await readFile(file,'utf8'),specifiers=[...source.matchAll(/(?:from\s*|import\()\s*['"]([^'"]+)['"]/g)].map(match=>match[1]);
+  for(const specifier of specifiers){
+   if(!specifier.startsWith('.'))continue;
+   if(specifier==='./compatibility.mjs')continue;
+   let target=resolve(dirname(file),specifier).replace(/\.ts$/,'.mjs');
+   if(!existsSync(target)){missing.push(`${relative(cliDir,file)} -> ${specifier}`);continue;}
+   if((await stat(target)).isFile())await resolveImports(target);
+  }
+ }
+ for(const entry of ['bin/tora.mjs','scripts/serve-editor.mjs','scripts/lean/native/mcp-server.mjs','scripts/lean/native/agent-cli.mjs','scripts/lean/editor/entry.js'])
+  await resolveImports(resolve(cliDir,entry));
+ const requiredResources=[
+  'PRODUCTION_MASTER.md',
+  'docs/PLAYABLE_BRIEF.md',
+  'docs/reference/CORE_AUTHORING.md',
+  'docs/reference/packs/3d.md',
+  'docs/reference/packs/canvas-physics.md',
+  'docs/reference/packs/drag-gestures.md',
+  'docs/reference/packs/entities-targeting.md',
+  'docs/reference/packs/match-board.md',
+  'docs/reference/packs/path-network.md',
+  'skills/tora-playables/SKILL.md',
+  'skills/tora-playables/references/win-effects-and-cta.md',
+  'skills/tora-ui-fundamentals/SKILL.md',
+  'packages/creative-project/project-v21.schema.json',
+  'crates/packer/trusted/native.js',
+  'crates/packer/trusted/native-meta.json',
+  'crates/packer/trusted/native-3d.js',
+  'crates/packer/trusted/native-3d-meta.json',
+  'crates/packer/trusted/review-runtime.js',
+  'crates/packer/trusted/review-runtime-meta.json',
+  'crates/packer/trusted/mraid-host.iife.js',
+  'crates/packer/trusted/vendor-hosts.iife.js',
+  'crates/packer/trusted/host-bundles-meta.json',
+  'network-rules/unity-ads-ua-playable.json',
+  'network-rules/applovin-growth-playable.json',
+  'network-rules/ironsource-levelplay-playable.json',
+  'network-rules/meta-audience-playable.json',
+  'network-rules/google-ads-app-playable.json',
+  'network-rules/mintegral-appgrowth-single-html.json',
+  'network-rules/mintegral-appgrowth-zip.json',
+  'network-rules/tiktok-ads-playable.json',
+  'assets/free-assets/catalog.json',
+  'assets/kenney-food-starter/burger.glb',
+  'assets/kenney-food-starter/plate.glb',
+  'assets/kenney-food-starter/frying-pan.glb',
+  'assets/kenney-food-starter/pot.glb',
+  'assets/kenney-racing/plan.json',
+ ];
+ for(const rel of requiredResources){
+  if(!existsSync(resolve(cliDir,rel)))missing.push(`required resource -> ${rel}`);
+ }
+ if(missing.length)throw Error(`Unresolved CLI runtime dependencies:\n${missing.join('\n')}`);
+ return {files:seen.size,packageFiles:files.length};
+}
+
 export async function buildCliPackage({
  outRoot=resolve(ROOT,'dist/packages'),
  binDir,
@@ -109,7 +202,7 @@ export async function buildCliPackage({
  version,
 }={}){
  const rootPkg=JSON.parse(await readFile(resolve(ROOT,'package.json'),'utf8'));
- const pkgVersion=version??rootPkg.version??'0.2.0';
+ const pkgVersion=version??rootPkg.version??'0.3.0';
  const cliDir=resolve(outRoot,'tora');
  await rm(outRoot,{recursive:true,force:true});
  await mkdir(cliDir,{recursive:true});
@@ -213,7 +306,8 @@ export async function buildCliPackage({
  }
 
  const totalCliBytes=await dirSize(cliDir);
- return {cliDir,platformDirs,version:pkgVersion,starterBytes,totalCliBytes};
+ const verification=await verifyRuntimeManifest(cliDir);
+ return {cliDir,platformDirs,version:pkgVersion,starterBytes,totalCliBytes,verification};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

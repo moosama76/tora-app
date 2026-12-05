@@ -1,6 +1,6 @@
 {
   "name": "tora-playables",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -36,7 +36,7 @@
     "lint": "eslint bin packages scripts tests eslint.config.mjs",
     "test:host": "node --test tests/host/*.test.mjs",
     "test:editor": "node --test tests/lean/scene-document.test.mjs tests/editor/*.test.mjs",
-    "test:native": "node scripts/lean/native/verify.mjs",
+    "test:native": "node scripts/dev/verify.mjs",
     "test:mcp": "node --test tests/native/mcp.test.mjs",
     "test": "npm run test:host && npm run test:editor && npm run test:native",
     "verify:native": "bash scripts/verify-native.sh",

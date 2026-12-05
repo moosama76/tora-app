@@ -27,7 +27,7 @@
     "globalName": "ToraNative"
   },
   "inputs": [
-    "scripts/lean/scene-document.mjs",
+    "scripts/lean/matrix.mjs",
     "scripts/lean/native/match-board.mjs",
     "scripts/lean/native/interaction-gestures.mjs",
     "scripts/lean/native/instance-steering.mjs",
@@ -53,6 +53,6 @@
     "scripts/lean/native/runtime.mjs"
   ],
   "javascriptBytes": 869983,
-  "sha256": "sha256:cd3f595db65331bcc493ecef94ff09c7a6894b9928ba401c73b6453aa2c2a930",
+  "sha256": "sha256:15e0a89e917fd19b6ca0fb370e28db71aa62dbbd6f30165cbb641346dbfb6dc4",
   "externalImports": []
 }

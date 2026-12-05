@@ -10,7 +10,7 @@ import {loadCatalogSync,resetCatalogCache} from '../../scripts/lean/native/catal
 import {NativeService} from '../../scripts/lean/native/service.mjs';
 import {emptyProject} from '../../scripts/lean/native/document.mjs';
 import {registerSource} from '../../scripts/lean/native/assets.mjs';
-import {musicAsset} from '../../scripts/lean/native/author-games.mjs';
+import {musicAsset} from '../../scripts/dev/author-games.mjs';
 
 const revision=()=> 'rev-00000000-0000-4000-8000-000000000000';
 

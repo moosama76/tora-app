@@ -1,5 +1,5 @@
 /* global Image,atob,navigator,window,document,devicePixelRatio,requestAnimationFrame,cancelAnimationFrame,Path2D */
-import {multiplyMatrix,inverseMatrix,identityMatrix} from '../scene-document.mjs';
+import {multiplyMatrix,inverseMatrix,identityMatrix} from '../matrix.mjs';
 import {createMatchBoard} from './match-board.mjs';
 import {createDropOccupancy,resolveDropZone,classifySwipe,createHoldCharge,createGestureTweens,computeJoystickVector} from './interaction-gestures.mjs';
 import {createInstanceSteering,createRng,seedFromText,findNearestByTeam,turnToward} from './instance-steering.mjs';

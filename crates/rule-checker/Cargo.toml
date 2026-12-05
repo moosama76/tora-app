@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-creative-project-schema = { path = "../creative-project-schema", version = "=0.2.0" }
-packer = { path = "../packer", version = "=0.2.0" }
+creative-project-schema = { path = "../creative-project-schema", version = "=0.3.0" }
+packer = { path = "../packer", version = "=0.3.0" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"

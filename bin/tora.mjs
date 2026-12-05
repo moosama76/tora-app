@@ -14,7 +14,7 @@ import {assertStorePath} from '../scripts/lean/native/store-path.mjs';
 const HELP=`Usage: tora <command> [options]
 
 Commands:
-  tora init [--client cursor|gemini|codex|claude-code|claude-desktop|perch|all|print] [--global]
+  tora init [--client gemini|codex|claude-code|claude-desktop|all|print] [--global]
             [--workspace <dir>] [--install-browsers|--skip-browsers] [--no-download] [--dry-run]
   tora mcp [--workspace <dir>] [--store <dir>]
   tora editor [--port 8001] [--no-open] [--workspace <dir>] [--store <dir>]
@@ -106,18 +106,56 @@ export function buildMcpClientEntry({workspaceRoot,localBin=IS_SOURCE_CHECKOUT}=
  };
 }
 
-export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false,serverKey='mcpServers'}={}){
- let existing={};
+export function opencodeConfigPath({workspaceRoot,global=false,env=process.env,home=homedir()}={}){
+ if(global)return resolve(env.XDG_CONFIG_HOME||resolve(home,'.config'),'opencode','opencode.json');
+ return resolve(resolveWorkspaceRoot(workspaceRoot),'opencode.json');
+}
+
+export function hermesConfigPath({env=process.env,home=homedir()}={}){
+ return resolve(env.HERMES_HOME||resolve(home,'.hermes'),'config.yaml');
+}
+
+export function dshConfigPath({profile='web',env=process.env,home=homedir()}={}){
+ const name=String(profile||'web').trim();
+ if(!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(name))throw Error(`Invalid --profile "${profile}".`);
+ return resolve(env.DSH_HOME||resolve(home,'.dsh'),'profiles',name,'cordis.patch.yml');
+}
+
+export function buildOpenCodeEntry(entry){
+ return {
+  type:'local',
+  command:[entry.command,...(entry.args??[])],
+  ...(entry.env&&Object.keys(entry.env).length?{environment:entry.env}:{}),
+  enabled:true,
+ };
+}
+
+async function writeAtomicWithBackup(filePath,serialized,{existed,dryRun}){
+ if(dryRun)return;
+ await mkdir(dirname(filePath),{recursive:true});
+ const backupPath=filePath+'.bak';
+ if(existed&&!existsSync(backupPath))copyFileSync(filePath,backupPath);
+ const tmp=`${filePath}.${process.pid}.tmp`;
+ try{
+  await writeFile(tmp,serialized,'utf8');
+  await rename(tmp,filePath);
+ }finally{
+  await rm(tmp,{force:true});
+ }
+}
+
+export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false,serverKey='mcpServers',defaultRoot}={}){
+ let existing=defaultRoot?{...defaultRoot}:{};
  const existed=existsSync(filePath);
  if(existed){
   const raw=await readFile(filePath,'utf8');
-  existing=raw.trim()?JSON.parse(raw):{};
+  existing=raw.trim()?JSON.parse(raw):(defaultRoot?{...defaultRoot}:{});
   if(!existing||typeof existing!=='object'||Array.isArray(existing)){
    throw Error(`Config file is not a JSON object: ${filePath}`);
   }
  }
  const servers=existing[serverKey];
- if(serverKey==='servers'&&servers!==undefined&&(!servers||typeof servers!=='object'||Array.isArray(servers))){
+ if((serverKey==='servers'||serverKey==='mcp')&&servers!==undefined&&(!servers||typeof servers!=='object'||Array.isArray(servers))){
   throw Error(`Config field "${serverKey}" is not a JSON object: ${filePath}`);
  }
  const next={
@@ -128,19 +166,128 @@ export async function mergeJsonMcpConfig(filePath,serverName,entry,{dryRun=false
   },
  };
  const serialized=JSON.stringify(next,null,2)+'\n';
- if(!dryRun){
-  await mkdir(dirname(filePath),{recursive:true});
-  const backupPath=filePath+'.bak';
-  if(existed&&!existsSync(backupPath))copyFileSync(filePath,backupPath);
-  const tmp=`${filePath}.${process.pid}.tmp`;
-  try{
-   await writeFile(tmp,serialized,'utf8');
-   await rename(tmp,filePath);
-  }finally{
-   await rm(tmp,{force:true});
+ await writeAtomicWithBackup(filePath,serialized,{existed,dryRun});
+ return {path:filePath,existed,dryRun,config:next};
+}
+
+function renderHermesServerYaml(serverName,entry,indent=2){
+ const pad=n=>' '.repeat(indent+n);
+ const lines=[
+  `${pad(0)}${serverName}:`,
+  `${pad(2)}command: ${JSON.stringify(entry.command)}`,
+  `${pad(2)}args:`,
+  ...(entry.args??[]).map(arg=>`${pad(4)}- ${JSON.stringify(arg)}`),
+ ];
+ if(entry.env&&Object.keys(entry.env).length){
+  lines.push(`${pad(2)}env:`);
+  for(const [k,v] of Object.entries(entry.env))lines.push(`${pad(4)}${k}: ${JSON.stringify(v)}`);
+ }
+ lines.push(`${pad(2)}timeout: 120`);
+ return lines.join('\n');
+}
+
+export async function mergeHermesYamlConfig(filePath,serverName,entry,{dryRun=false}={}){
+ const existed=existsSync(filePath);
+ const raw=existed?(await readFile(filePath,'utf8')).replace(/\r\n/g,'\n'):'';
+ let serialized;
+ if(!raw.trim()){
+  serialized=`mcp_servers:\n${renderHermesServerYaml(serverName,entry,2)}\n`;
+ }else{
+  const lines=raw.split('\n');
+  if(lines.at(-1)==='')lines.pop();
+  const sectionStart=lines.findIndex(line=>/^mcp_servers\s*:/.test(line));
+  if(sectionStart===-1){
+   serialized=[...lines,'','mcp_servers:',renderHermesServerYaml(serverName,entry,2)].join('\n')+'\n';
+  }else{
+   let sectionEnd=lines.length;
+   for(let i=sectionStart+1;i<lines.length;i++){
+    if(/^[^#\s]/.test(lines[i])){sectionEnd=i;break;}
+   }
+   const inlineRest=lines[sectionStart].replace(/^mcp_servers\s*:/,'').trim();
+   if(inlineRest==='{}'||inlineRest==='null'||inlineRest==='~'){
+    lines[sectionStart]='mcp_servers:';
+    lines.splice(sectionStart+1,0,...renderHermesServerYaml(serverName,entry,2).split('\n'));
+   }else{
+    const escaped=serverName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const entryRe=new RegExp(`^(\\s+)${escaped}\\s*:`);
+    let entryStart=-1,indent=2;
+    for(let i=sectionStart+1;i<sectionEnd;i++){
+     const match=entryRe.exec(lines[i]);
+     if(match){entryStart=i;indent=match[1].length;break;}
+    }
+    if(entryStart!==-1){
+     let entryEnd=sectionEnd;
+     for(let i=entryStart+1;i<sectionEnd;i++){
+      if(!lines[i].trim()||/^\s*#/.test(lines[i]))continue;
+      const spaces=lines[i].match(/^(\s*)/)[1].length;
+      if(spaces<=indent){entryEnd=i;break;}
+     }
+     while(entryEnd>entryStart+1&&!lines[entryEnd-1].trim())entryEnd--;
+     lines.splice(entryStart,entryEnd-entryStart,...renderHermesServerYaml(serverName,entry,indent).split('\n'));
+    }else{
+     let insertAt=sectionEnd;
+     while(insertAt>sectionStart+1&&(!lines[insertAt-1].trim()||/^\s*#/.test(lines[insertAt-1])))insertAt--;
+     lines.splice(insertAt,0,...renderHermesServerYaml(serverName,entry,2).split('\n'));
+    }
+   }
+   serialized=lines.join('\n')+'\n';
   }
  }
- return {path:filePath,existed,dryRun,config:next};
+ await writeAtomicWithBackup(filePath,serialized,{existed,dryRun});
+ return {path:filePath,existed,dryRun,text:serialized};
+}
+
+function renderDshPluginItem(entry,serverName='tora',baseIndent=4){
+ const pad=n=>' '.repeat(baseIndent+n);
+ const lines=[
+  `${pad(0)}- id: mcp-${serverName}`,
+  `${pad(2)}name: "@deepseek-ai/dsh-mcp-client"`,
+  `${pad(2)}config:`,
+  `${pad(4)}serverName: ${JSON.stringify(serverName)}`,
+  `${pad(4)}transport: "stdio"`,
+  `${pad(4)}command: ${JSON.stringify(entry.command)}`,
+  `${pad(4)}args:`,
+  ...(entry.args??[]).map(arg=>`${pad(6)}- ${JSON.stringify(arg)}`),
+ ];
+ if(entry.env&&Object.keys(entry.env).length){
+  lines.push(`${pad(4)}env:`);
+  for(const [k,v] of Object.entries(entry.env))lines.push(`${pad(6)}${k}: ${JSON.stringify(v)}`);
+ }
+ return lines.join('\n');
+}
+
+export async function mergeDshPatchYaml(filePath,entry,{dryRun=false,serverName='tora'}={}){
+ const existed=existsSync(filePath);
+ const raw=existed?(await readFile(filePath,'utf8')).replace(/\r\n/g,'\n'):'';
+ let serialized;
+ if(!raw.trim()){
+  serialized=`- insert:\n${renderDshPluginItem(entry,serverName,4)}\n`;
+ }else{
+  const lines=raw.split('\n');
+  if(lines.at(-1)==='')lines.pop();
+  const escaped=serverName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const itemRe=new RegExp(`^(\\s*)-\\s+id\\s*:\\s*['"]?mcp-${escaped}['"]?\\s*$`);
+  let entryStart=-1,indent=4;
+  for(let i=0;i<lines.length;i++){
+   const match=itemRe.exec(lines[i]);
+   if(match){entryStart=i;indent=match[1].length;break;}
+  }
+  if(entryStart!==-1){
+   let entryEnd=lines.length;
+   for(let i=entryStart+1;i<lines.length;i++){
+    if(!lines[i].trim()||/^\s*#/.test(lines[i]))continue;
+    const spaces=lines[i].match(/^(\s*)/)[1].length;
+    if(spaces<=indent){entryEnd=i;break;}
+   }
+   while(entryEnd>entryStart+1&&!lines[entryEnd-1].trim())entryEnd--;
+   lines.splice(entryStart,entryEnd-entryStart,...renderDshPluginItem(entry,serverName,indent).split('\n'));
+   serialized=lines.join('\n')+'\n';
+  }else{
+   serialized=[...lines,'','- insert:',renderDshPluginItem(entry,serverName,4)].join('\n')+'\n';
+  }
+ }
+ await writeAtomicWithBackup(filePath,serialized,{existed,dryRun});
+ return {path:filePath,existed,dryRun,text:serialized};
 }
 
 async function verifyPerchMcp(entry,workspace){
@@ -222,6 +369,10 @@ async function runDoctor(flags){
   claudeProject:existsSync(resolve(ws,'.mcp.json')),
   perchProject:existsSync(resolve(ws,'.perch/mcp.json')),
   perchGlobal:existsSync(resolve(homedir(),'.perch/mcp.json')),
+  opencodeProject:existsSync(opencodeConfigPath({workspaceRoot:ws,global:false})),
+  opencodeGlobal:existsSync(opencodeConfigPath({workspaceRoot:ws,global:true})),
+  hermes:existsSync(hermesConfigPath()),
+  deepseekHarness:existsSync(dshConfigPath({profile:flags.profile??'web'})),
  };
  const ok=nodeOk&&Boolean(nativeInfo)&&!nativeError&&storeSafe&&journalSafe;
  const report={
@@ -255,9 +406,10 @@ async function runDoctor(flags){
 async function runInit(flags){
  const ws=resolveWorkspaceRoot(flags.workspace);
  const dryRun=Boolean(flags['dry-run']);
- const client=String(flags.client??'print').toLowerCase();
- const validClients=new Set(['claude-desktop','claude-code','cursor','codex','gemini','perch','all','print']);
- if(!validClients.has(client))throw Error(`Unsupported --client "${client}". Choose claude-desktop, claude-code, cursor, codex, gemini, perch, all, or print.`);
+ const rawClient=String(flags.client??'print').toLowerCase();
+ const client=rawClient==='dsh'?'deepseek-harness':rawClient;
+ const validClients=new Set(['claude-desktop','claude-code','cursor','codex','gemini','perch','opencode','hermes','deepseek-harness','all','print']);
+ if(!validClients.has(client))throw Error(`Unsupported --client "${rawClient}". Choose claude-desktop, claude-code, codex, gemini, all, or print.`);
 
  const nodeMajor=Number(process.versions.node.split('.')[0]);
  if(!Number.isInteger(nodeMajor)||nodeMajor<22)throw Error(`Node >= 22 is required (found ${process.versions.node})`);
@@ -323,6 +475,18 @@ async function runInit(flags){
    const cfgPath=flags.global?resolve(homedir(),'.claude.json'):resolve(ws,'.mcp.json');
    const merged=await mergeJsonMcpConfig(cfgPath,'tora',entry,{dryRun});
    results.push({client:'claude-code',action:dryRun?'dry-run':'written',path:merged.path});
+  }else if(target==='opencode'){
+   const cfgPath=opencodeConfigPath({workspaceRoot:ws,global:Boolean(flags.global)});
+   const merged=await mergeJsonMcpConfig(cfgPath,'tora',buildOpenCodeEntry(entry),{dryRun,serverKey:'mcp',defaultRoot:{$schema:'https://opencode.ai/config.json'}});
+   results.push({client:'opencode',action:dryRun?'dry-run':'written',path:merged.path});
+  }else if(target==='hermes'){
+   const cfgPath=hermesConfigPath();
+   const merged=await mergeHermesYamlConfig(cfgPath,'tora',entry,{dryRun});
+   results.push({client:'hermes',action:dryRun?'dry-run':'written',path:merged.path});
+  }else if(target==='deepseek-harness'){
+   const cfgPath=dshConfigPath({profile:flags.profile??'web'});
+   const merged=await mergeDshPatchYaml(cfgPath,entry,{dryRun,serverName:'tora'});
+   results.push({client:'deepseek-harness',action:dryRun?'dry-run':'written',path:merged.path});
   }else if(target==='codex'){
    if(!dryRun&&commandExists('codex')){
     const res=spawnSync('codex',['mcp','add','tora','--',entry.command,...entry.args],{cwd:ws,stdio:'inherit'});
@@ -333,7 +497,7 @@ async function runInit(flags){
   }
  }
 
- if(client==='print'||(dryRun&&client!=='perch')){
+ if(client==='print'||(dryRun&&!['perch','opencode','hermes','deepseek-harness'].includes(client))){
   const previewEntry=client==='claude-desktop'?directEntry:entry;
   globalThis.console.log('\nMCP server entry:');
   globalThis.console.log(JSON.stringify({mcpServers:{tora:previewEntry}},null,2));
@@ -341,6 +505,18 @@ async function runInit(flags){
  if(dryRun&&targets.includes('perch')){
   globalThis.console.log('\nPerch server entry:');
   globalThis.console.log(JSON.stringify({servers:{tora:perchEntry}},null,2));
+ }
+ if(dryRun&&targets.includes('opencode')){
+  globalThis.console.log('\nOpenCode MCP entry:');
+  globalThis.console.log(JSON.stringify({mcp:{tora:buildOpenCodeEntry(entry)}},null,2));
+ }
+ if(dryRun&&targets.includes('hermes')){
+  globalThis.console.log('\nHermes config.yaml entry:');
+  globalThis.console.log(`mcp_servers:\n${renderHermesServerYaml('tora',entry,2)}`);
+ }
+ if(dryRun&&targets.includes('deepseek-harness')){
+  globalThis.console.log('\nDeepSeek Harness cordis.patch.yml entry:');
+  globalThis.console.log(`- insert:\n${renderDshPluginItem(entry,'tora',4)}`);
  }
  for(const r of results){
   if(r.command)globalThis.console.log(`[${r.client}] Run: ${r.command}`);
@@ -351,6 +527,15 @@ async function runInit(flags){
  }
  if(!dryRun&&targets.includes('claude-desktop')){
   globalThis.console.log('Claude Desktop configured. Quit and reopen Claude Desktop, then type: "Create a cooking playable ad with Tora."');
+ }
+ if(!dryRun&&targets.includes('opencode')){
+  globalThis.console.log('OpenCode configured. Restart OpenCode (or run `opencode mcp`) to verify Tora tools.');
+ }
+ if(!dryRun&&targets.includes('hermes')){
+  globalThis.console.log('Hermes configured. Restart Hermes (or run `/reload-mcp`), then check `hermes tools list`.');
+ }
+ if(!dryRun&&targets.includes('deepseek-harness')){
+  globalThis.console.log('DeepSeek Harness configured. Restart DeepSeek Harness (e.g. `npx @deepseek-ai/dsh web`) to load Tora MCP tools.');
  }
  return 0;
 }

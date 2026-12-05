@@ -6,7 +6,7 @@ import {mountNative} from '../../scripts/lean/native/runtime.mjs';
 import {emptyProject,applyOperations} from '../../scripts/lean/native/document.mjs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {createTrafficProof} from '../../scripts/lean/native/author-primitive-proofs.mjs';
+import {createTrafficProof} from '../../scripts/dev/author-primitive-proofs.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
 import {runCreativeQa} from '../../scripts/lean/native/creative-qa.mjs';
 

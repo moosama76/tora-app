@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {dingDangOperations} from '../../scripts/lean/native/author-games.mjs';
+import {dingDangOperations} from '../../scripts/dev/author-games.mjs';
 import {emptyProject,applyOperations,graph} from '../../scripts/lean/native/document.mjs';
 import {mountNative} from '../../scripts/lean/native/runtime.mjs';
 

@@ -39,8 +39,8 @@ async function tryOpenDemo(projectId) {
 
 try {
   if (query.get('view') === 'new' || !project) {
-    const {openIntake} = await import('./review-intake.js');
-    await openIntake(query.get('intake'));
+    const {openLauncher} = await import('./project-launcher.js');
+    await openLauncher();
   } else {
     let activeId = project;
     let metadata = await fetchReviewMetadata(activeId);
@@ -59,8 +59,8 @@ try {
       const {openReview} = await import('./review-editor.js');
       await openReview(activeId, metadata);
     } else {
-      const {openIntake} = await import('./review-intake.js');
-      await openIntake(query.get('intake'));
+      const {openLauncher} = await import('./project-launcher.js');
+      await openLauncher();
     }
   }
 } catch (error) {

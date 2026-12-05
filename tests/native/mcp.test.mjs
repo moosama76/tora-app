@@ -1,14 +1,17 @@
 import test from 'node:test';
 import process from 'node:process';
-import {Buffer} from 'node:buffer';
 import {setTimeout,clearTimeout} from 'node:timers';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
-import {strategicConcept} from '../helpers/native-concept.mjs';
+import {ProjectStore} from '../../scripts/lean/project-store.mjs';
+import {EditorState} from '../../scripts/lean/editor-state.mjs';
+import {NativeService} from '../../scripts/lean/native/service.mjs';
+import {NativeReview} from '../../scripts/lean/native/review.mjs';
 
 async function client(t,{isolatedWorkspace=false}={}){
  await mkdir('reports',{recursive:true});const root=await mkdtemp(resolve('reports/tora-mcp-test-'));
@@ -25,14 +28,14 @@ async function client(t,{isolatedWorkspace=false}={}){
  const call=(name,args={})=>request('tools/call',{name,arguments:args});
  const value=response=>{assert.equal(response.error,undefined,JSON.stringify(response));assert.notEqual(response.result.isError,true,JSON.stringify(response));return response.result.structuredContent??JSON.parse(response.result.content.find(c=>c.type==='text').text);};
  const blocked=await call('tora_create',{id:'before-brief',name:'Must be rejected'});assert.equal(blocked.result.isError,true);assert.match(JSON.stringify(blocked.result),/E_MCP_READ_BRIEF_FIRST/);
- const blockedCompose=await call('tora_compose',{id:'compose-before-brief',concept:{}});assert.equal(blockedCompose.result.isError,true);assert.match(JSON.stringify(blockedCompose.result),/E_MCP_READ_BRIEF_FIRST/);
+ const removed=await call('tora_compose',{id:'compose-before-brief',concept:{}});assert.equal(removed.result.isError,true);assert.match(JSON.stringify(removed.result),/E_MCP_UNKNOWN_TOOL/);
  const loaded=await call('tora_brief');assert.notEqual(loaded.result.isError,true,JSON.stringify(loaded));
  return {root,brief,request,call,value};
 }
 
 test('MCP exposes current briefs and discoverable native tools from any working directory',async t=>{
  const c=await client(t),listed=await c.request('tools/list');assert.equal(listed.error,undefined);
- const names=listed.result.tools.map(x=>x.name);for(const name of ['tora_brief','tora_capabilities','tora_compose','tora_create','tora_inspect','tora_edit','tora_upload_asset','tora_render','tora_qa','tora_export','tora_history'])assert.ok(names.includes(name),name);
+ const names=listed.result.tools.map(x=>x.name);assert.equal(names.length,20);for(const name of ['tora_brief','tora_capabilities','tora_create','tora_inspect','tora_edit','tora_upload_assets','tora_render','tora_qa','tora_export','tora_history','tora_review_claim','tora_review_propose','tora_review_needs_scope'])assert.ok(names.includes(name),name);for(const removed of ['tora_compose','tora_upload_asset','tora_review_resolve','tora_intake_read','tora_intake_claim','tora_intake_build'])assert.ok(!names.includes(removed),removed);
  const brief=await c.call('tora_brief');assert.notEqual(brief.result.isError,true);const text=JSON.stringify(brief.result);assert.ok(text.includes('preserve rewarding feedback'));assert.ok(text.includes('Mandatory visual-method selection'));
  const winGuidance=resolve('skills/tora-playables/references/win-effects-and-cta.md');
  assert.deepEqual(c.value(brief).documents.find(document=>document.name==='winEffectsAndCta'),{
@@ -132,301 +135,70 @@ test('MCP tora_brief falls back to in-repo docs/PLAYABLE_BRIEF.md on fresh machi
 test('MCP uploads and attaches real PNG artwork to an editable image object',async t=>{
  const c=await client(t),id='mcp-image';const created=c.value(await c.call('tora_create',{id,name:'Image proof'}));
  const data=(await readFile('fixtures/native/ding-dang-assets/cat_0.png')).toString('base64');
- const uploaded=c.value(await c.call('tora_upload_asset',{id,expected:created.expected,asset:{id:'asset.hero',mime:'image/png',data,rights:'Repository fixture used only for integration verification; see fixture provenance.'}}));
+ const uploaded=c.value(await c.call('tora_upload_assets',{id,expected:created.expected,items:[{asset:{id:'asset.hero',mime:'image/png',data,rights:'Repository fixture used only for integration verification; see fixture provenance.'}}]}));
  assert.equal(uploaded.status,'UPLOADED');
  const edited=c.value(await c.call('tora_edit',{id,expected:uploaded.expected,scope:['hero'],operations:[{kind:'createComponent',component:{id:'hero',contract:'native.image.v1',assetSlots:[{slotId:'source',assetId:'asset.hero'}],parameters:{width:100,height:100}}}]}));
  assert.equal(edited.status,'COMMITTED');
  const output=resolve(c.root,'image.tora.json');c.value(await c.call('tora_export',{id,format:'project',output}));
- const text=await readFile(output,'utf8'),bundle=JSON.parse(text);assert.ok(bundle.assets[uploaded.asset.hash]);assert.ok(text.includes('asset.hero'));
+ const text=await readFile(output,'utf8'),bundle=JSON.parse(text);assert.ok(bundle.assets[uploaded.assets[0].hash]);assert.ok(text.includes('asset.hero'));
 });
 
 
 test('MCP uploads a bounded workspace file and reuses its retained original',async t=>{
  const c=await client(t),id='mcp-file-upload';const created=c.value(await c.call('tora_create',{id,name:'Workspace upload'}));
  const source=resolve(c.root,'source.png'),original=await readFile('fixtures/native/ding-dang-assets/cat_0.png');await writeFile(source,original);
- const uploaded=c.value(await c.call('tora_upload_asset',{id,expected:created.expected,filePath:source,asset:{id:'asset.hero',mime:'image/png',rights:'Repository fixture',optimize:'auto'}}));
- assert.equal(uploaded.status,'UPLOADED');assert.equal(uploaded.asset.optimization.originalBytes,original.length);
- const restored=c.value(await c.call('tora_upload_asset',{id,expected:uploaded.expected,asset:{id:'asset.hero',mime:'image/png',sourceHash:uploaded.asset.optimization.originalHash,rights:'Repository fixture',optimize:'lossless'}}));
- assert.equal(restored.status,'UPLOADED');assert.ok(restored.asset.bytes<=700000);
- const rejected=await c.call('tora_upload_asset',{id,expected:restored.expected,filePath:'/etc/passwd',asset:{id:'asset.bad',mime:'image/png',rights:'Invalid'}});
+ const uploaded=c.value(await c.call('tora_upload_assets',{id,expected:created.expected,items:[{filePath:source,asset:{id:'asset.hero',mime:'image/png',rights:'Repository fixture',optimize:'auto'}}]}));
+ assert.equal(uploaded.status,'UPLOADED');assert.equal(uploaded.assets[0].optimization.originalBytes,original.length);
+ const restored=c.value(await c.call('tora_upload_assets',{id,expected:uploaded.expected,items:[{asset:{id:'asset.hero',mime:'image/png',sourceHash:uploaded.assets[0].optimization.originalHash,rights:'Repository fixture',optimize:'lossless'}}]}));
+ assert.equal(restored.status,'UPLOADED');assert.ok(restored.assets[0].bytes<=700000);
+ const rejected=await c.call('tora_upload_assets',{id,expected:restored.expected,items:[{filePath:'/etc/passwd',asset:{id:'asset.bad',mime:'image/png',rights:'Invalid'}}]});
  assert.equal(rejected.result.isError,true);assert.match(JSON.stringify(rejected.result),/E_NATIVE_ASSET_PATH/);
 });
 
-
-test('MCP discovers the creative contract and composes an editable v2 restoration project',async t=>{
- const c=await client(t);
- const contract=c.value(await c.call('tora_capabilities',{names:['creative-concept']}))['creative-concept'];
- assert.ok(contract.properties.format.enum.includes('tora-creative-concept-2'));
- assert.ok(contract.properties.restoration.properties.tiles);
- const input=strategicConcept();
- const composed=c.value(await c.call('tora_compose',{id:'mcp-strategic',name:'Strategic restoration',concept:input}));
- assert.equal(composed.status,'COMPOSED');
- assert.equal(composed.creativeStatus,'REQUIRES_VISUAL_REVIEW');
- assert.equal(composed.conceptAccepted,false);assert.equal(composed.accepted,false);
- assert.equal(composed.requirements.length,8);
- const current=c.value(await c.call('tora_inspect',{id:'mcp-strategic',full:true}));
- assert.deepEqual(current.expected,composed.expected);
- assert.ok(current.project.components.some(component=>component.id==='world.flowerbed'));
- assert.ok(current.project.eventBindings.some(binding=>binding.id==='contact.finish'));
- const output=resolve(c.root,'restoration.tora.json');
- c.value(await c.call('tora_export',{id:'mcp-strategic',format:'project',output}));
- const bundleText=await readFile(output,'utf8'),bundle=JSON.parse(bundleText),after=current.project.assets.find(asset=>asset.id===input.restoration.areas[0].after.id);
- assert.ok(bundle.assets[after.hash]);
- const stale=globalThis.structuredClone(input);stale.product.gameplayTruth='Rescue a kitten.';
- const rejected=await c.call('tora_compose',{id:'mcp-stale-concept',concept:stale});
- assert.equal(rejected.result.isError,true);
- assert.match(JSON.stringify(rejected.result),/E_CONCEPT_REQUIREMENT_STALE/);
-});
-
-function isolateProviderKey(t) {
- const existing=process.env.ORCAROUTER_API_KEY;
- delete process.env.ORCAROUTER_API_KEY;
- t.after(()=>{ if (existing!==undefined) process.env.ORCAROUTER_API_KEY=existing; });
-}
-
-test('local editor and stdio MCP submit several Harvest notes as one scoped revision',async t=>{
- isolateProviderKey(t);
- const clientSession=await client(t);
- const {createHarvestConcept}=await import('../../scripts/lean/native/author-harvest.mjs');
- const {startEditor}=await import('../../scripts/serve-editor.mjs');
- const {randomUUID}=await import('node:crypto');
- const id='mcp-harvest-review';
- const editor=await startEditor({port:0,storeRoot:resolve(clientSession.root,'store')});
- t.after(()=>editor.close());
- const {expected}=clientSession.value(await clientSession.call('tora_compose',{id,concept:await createHarvestConcept()}));
- const endpoint=editor.url+'/api/projects/'+id+'/review';
- const {chromium}=await import('playwright');
- const browser=await chromium.launch();
- t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900}});
- const errors=[];
- page.on('pageerror',error=>errors.push(error.message));
- await page.goto(editor.url+'/?project='+id);
- await page.waitForSelector('#review-note-text:not([disabled])');
- await page.getByRole('button',{name:'Opening',exact:true}).click();
- assert.equal(await page.getByLabel('Revision note').isVisible(),true);
- assert.equal(await page.locator('#review-target').inputValue(),'');
- await page.getByLabel('Revision note').fill('Make the first move easier to notice.');
- await page.locator('#review-plus-btn').click();
- await page.locator('#rev-menu-queue').click();
- assert.equal(await page.locator('#review-queued-notes li').count(),1);
-
- await page.locator('#review-note-toggle').click();
- await page.getByLabel('Feedback target').selectOption('opening');
- await page.locator('#review-fields summary').click();
- await page.getByRole('checkbox',{name:/^Time before opening hint \(s\)/}).uncheck();
- await page.getByLabel('Revision note').fill('Tell the player to match three crops.');
- await page.locator('#review-plus-btn').click();
- await page.locator('#rev-menu-queue').click();
-
- await page.getByRole('button',{name:'End card',exact:true}).click();
- await page.locator('#review-note-toggle').click();
- const canvas=await page.locator('#review-before canvas').boundingBox();
- await page.mouse.click(canvas.x+canvas.width*.5,canvas.y+canvas.height*.8);
- assert.equal(await page.locator('#review-target').inputValue(),'cta');
- const fieldOptions=page.locator('#review-field-options input[type="checkbox"]');
- if(!(await fieldOptions.first().isVisible()))await page.locator('#review-fields summary').click();
- assert.equal(await fieldOptions.count(),2);
- await fieldOptions.nth(1).uncheck();
- await page.getByLabel('Revision note').fill('Change install button to Play now.');
- assert.equal(await page.locator('#review-queued-notes li').count(),2);
- const sent=page.waitForResponse(response=>response.url()===endpoint&&response.request().method()==='POST',{timeout:5000});
- await page.locator('#review-submit').click();
- const response=await sent;
- assert.equal(response.ok(),true,await response.text());
- await page.getByText('Use MCP agent ($0)',{exact:true}).click();
- await page.getByRole('button',{name:'Copy MCP instruction'}).waitFor({timeout:5000});
-
- const initial=await (await globalThis.fetch(endpoint)).json();
- assert.equal(initial.requests.length,1);
- const [{id:requestId,notes}]=initial.requests;
- assert.deepEqual(notes.map(note=>note.target),[null,'opening','cta']);
- const claimed=await clientSession.call('tora_review_claim',{id,requestId});
- const claim=clientSession.value(claimed);
- assert.deepEqual(claim.notes.map(note=>[note.id,note.authorizedFields.map(field=>field.id)]),[['1',[]],['2',['instruction']],['3',['text']]]);
- assert.equal(claimed.result.content.filter(item=>item.type==='image'&&item.mimeType==='image/jpeg').length,3);
- const proposed=clientSession.value(await clientSession.call('tora_review_propose',{id,requestId,proposalId:randomUUID(),changes:{2:{instruction:'Match three crops'},3:{text:'Play now'}},summary:'Updated the opening instruction and install button copy.'}));
- assert.equal(proposed.status,'candidate',JSON.stringify(proposed));
- const candidate=await (await globalThis.fetch(endpoint+'?candidate='+requestId)).json();
- const component=candidate.project.components.find(record=>record.id==='harvest.cta.label');
- assert.equal(component.parameters.text,'Play now');
- assert.equal(candidate.project.variables.find(item=>item.id==='harvest.message').initial,'Match three crops');
- await page.getByRole('button',{name:'Compare Install button',exact:true}).click();
- const current=await (await globalThis.fetch(endpoint)).json();
- assert.deepEqual(current.expected,expected);
- assert.equal(current.passesUsed,1);
- await page.getByRole('button',{name:'Use this version',exact:true}).click();
- await page.getByRole('status').filter({hasText:'Version applied'}).waitFor();
- const promoted=await (await globalThis.fetch(endpoint)).json();
- assert.notEqual(promoted.expected.revisionId,expected.revisionId);
- assert.deepEqual(errors,[]);
-});
-
-test('review UI saves a plain note and retries the same revision after verified BYOK key setup',async t=>{
- isolateProviderKey(t);
- const previousInterpretation=process.env.TORA_REVIEW_INTERPRETATION;process.env.TORA_REVIEW_INTERPRETATION='0';
- t.after(()=>{if(previousInterpretation===undefined)delete process.env.TORA_REVIEW_INTERPRETATION;else process.env.TORA_REVIEW_INTERPRETATION=previousInterpretation;});
- const clientSession=await client(t);
- const {createHarvestConcept}=await import('../../scripts/lean/native/author-harvest.mjs');
- const {startEditor}=await import('../../scripts/serve-editor.mjs');
- const {chromium}=await import('playwright');
- const nativeFetch=globalThis.fetch;
- let authAttempts=0;
- let modelAttempts=0;
- t.mock.method(globalThis,'fetch',async (url,options)=>{
-  if (!String(url).startsWith('https://api.openai.com/')) return nativeFetch(url,options);
-  if (String(url).endsWith('/v1/models/gpt-6.2-sol')) {
-   authAttempts++;
-   return new globalThis.Response('{}',{status:options.headers.Authorization==='Bearer local-valid-test-key'?200:401});
-  }
-  modelAttempts++;
-  const payload=JSON.parse(options.body);
-  const tool=(name,args)=>globalThis.Response.json({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{
-   id:name,type:'function',function:{name,arguments:JSON.stringify(args)},
-  }]}}]});
-  if(modelAttempts===1){
-   const creator=payload.messages[1].content;
-   const input=JSON.parse(Array.isArray(creator)?creator[0].text:creator);
-   assert.equal(input.notes[0].moment,'opening');
-   assert.equal(input.notes[0].pinned,false);
-   return tool('preview',{edits:[{noteId:'1',scope:['harvest.cta.label'],
-    operations:[{kind:'setParameter',id:'harvest.cta.label',key:'text',value:'Play now'}],
-   }]});
-  }
-  const {previewDigest}=JSON.parse(payload.messages.at(-1).content);
-  if(modelAttempts===2)return tool('exercise',{previewDigest});
-  return globalThis.Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({
-   previewDigest,noteResults:[{noteId:'1',records:['harvest.cta.label'],verification:['diff-1','package']}],
-  })}}]});
+test('MCP review tools (inspect includeReview, claim, propose, needs_scope) and tora_variants work end-to-end',async t=>{
+ const c=await client(t,{isolatedWorkspace:true}),id='mcp-review-starter';
+ const created=c.value(await c.call('tora_compose_starter',{id,starter:'tap-targets',name:'MCP Review Starter'}));
+ const store=new ProjectStore(resolve(c.root,'.tora','store'),{workspaceRoot:c.root});
+ const review=new NativeReview(new NativeService(store,new EditorState(store)));
+ const req1=await review.request(id,{
+  requestId:randomUUID(),baseline:created.expected,
+  notes:[{noteId:randomUUID(),text:'Update opening hint copy',scope:['starter.hint.text'],allowCreates:false}],
  });
- const id='mcp-review-connection';
- const editor=await startEditor({port:0,storeRoot:resolve(clientSession.root,'store')});
- t.after(()=>editor.close());
- clientSession.value(await clientSession.call('tora_compose',{id,concept:await createHarvestConcept()}));
- const endpoint=editor.url+'/api/projects/'+id+'/review';
- const browser=await chromium.launch();
- t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900}});
- const errors=[];
- page.on('pageerror',error=>errors.push(error.message));
- await page.goto(editor.url+'/?project='+id);
- await page.waitForSelector('#review-note-text:not([disabled])');
- await page.getByLabel('Revision note').fill('Change the install button label to Play now.');
- await page.locator('#review-submit').click();
- await page.getByRole('button',{name:'Connect verified API'}).click();
- await page.waitForSelector('dialog.tora-modal[open]');
- await page.locator('.tora-provider-card',{hasText:'OpenAI'}).click();
- const key=page.locator('#tora-api-key');
- const saved=await (await nativeFetch(endpoint)).json();
- assert.equal(saved.requests.length,1);
- assert.equal(saved.passesUsed,0);
- await key.fill('local-invalid-test-key');
- await page.locator('#tora-api-save').click();
- await page.locator('#tora-api-error').filter({hasText:'rejected that API key'}).waitFor();
- assert.equal(modelAttempts,0);
- await key.fill('local-valid-test-key');
- await page.locator('#tora-api-save').click();
- await page.getByText('Revision ready to compare',{exact:true}).waitFor();
- await page.locator('#review-after:not([hidden]) canvas').waitFor();
- assert.equal(await page.locator('#review-before').getAttribute('data-playing'),'false');
- assert.equal(await page.locator('#review-after').getAttribute('data-playing'),'false');
- await page.locator('#review-before-toggle').click();
- await page.locator('#review-before[data-playing="true"]').waitFor();
- assert.equal(await page.locator('#review-after').getAttribute('data-playing'),'false');
- await page.locator('#review-before-toggle').click();
- await page.locator('#review-before[data-playing="false"]').waitFor();
- await page.locator('#review-after-toggle').click();
- await page.locator('#review-after[data-playing="true"]').waitFor();
- assert.equal(await page.locator('#review-before').getAttribute('data-playing'),'false');
- await page.getByLabel('Screen orientation').selectOption('landscape');
- await page.locator('#review-after[data-playing="false"]').waitFor();
- assert.equal(await page.locator('#review-previews').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).flexDirection),'column');
- const beforeBox=await page.locator('#review-before').boundingBox(),afterBox=await page.locator('#review-after').boundingBox();
- assert.ok(afterBox.y>=beforeBox.y+beforeBox.height);
- assert.equal(await page.locator('#review-before').getAttribute('data-playing'),'false');
- assert.equal(await page.locator('#review-after').getAttribute('data-playing'),'false');
- const revised=await (await nativeFetch(endpoint)).json();
- assert.equal(revised.requests.length,1);
- assert.equal(revised.requests[0].id,saved.requests[0].id);
- assert.equal(revised.requests[0].status,'candidate');
- assert.equal(revised.passesUsed,1);
- assert.equal(authAttempts,2);
- assert.equal(modelAttempts,3);
- assert.equal(await key.inputValue(),'');
- assert.deepEqual(errors,[]);
-});
+ const inspected=c.value(await c.call('tora_inspect',{id,includeReview:true}));
+ assert.equal(inspected.review.length,1);
+ assert.equal(inspected.review[0].requestId,req1.id);
+ assert.equal(inspected.review[0].status,'waiting');
 
-test('flagged editor sound draft resolves through MCP without a provider',async t=>{
- isolateProviderKey(t);
- const previousFlag=process.env.TORA_DETERMINISTIC_REVIEW;
- process.env.TORA_DETERMINISTIC_REVIEW='1';
- t.after(()=>{if(previousFlag===undefined)delete process.env.TORA_DETERMINISTIC_REVIEW;else process.env.TORA_DETERMINISTIC_REVIEW=previousFlag;});
- const clientSession=await client(t);
- const {legacyHarvestOutcomeConcept}=await import('../helpers/native-concept.mjs');
- const {startEditor}=await import('../../scripts/serve-editor.mjs');
- const id='mcp-deterministic-sound';
- const editor=await startEditor({port:0,storeRoot:resolve(clientSession.root,'store')});
- t.after(()=>editor.close());
- clientSession.value(await clientSession.call('tora_compose',{id,concept:await legacyHarvestOutcomeConcept()}));
- const endpoint=editor.url+'/api/projects/'+id+'/review';
- const {chromium}=await import('playwright');
- const browser=await chromium.launch();
- t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900}});
- const errors=[],submissions=[];
- page.on('pageerror',error=>errors.push(error.message));
- page.on('request',request=>{if(request.url()===endpoint&&request.method()==='POST')submissions.push(JSON.parse(request.postData()));});
- await page.goto(editor.url+'/?project='+id);
- await page.waitForSelector('#review-note-text:not([disabled])');
- await page.locator('#review-note-toggle').click();
- await page.getByRole('button',{name:'End card',exact:true}).click();
- await page.getByLabel('Feedback target').selectOption('ending');
- await page.locator('#review-fields summary').click();
- await page.getByLabel('Explicit replacement win cue').selectOption('kenney-music-jingles/audio/victory.wav');
- await page.getByLabel('Revision note').fill('Move the current win jingle to loss and use a new celebratory cue for winning.');
- delete process.env.TORA_DETERMINISTIC_REVIEW;
- const sent=page.waitForResponse(response=>response.url()===endpoint&&response.request().method()==='POST');
- await page.locator('#review-submit').click();
- const response=await sent;
- const responseText=await response.text();
- assert.equal(response.ok(),true,responseText);
- assert.equal(JSON.parse(responseText).status,'candidate',responseText);
- assert.deepEqual(submissions[0].notes[0].fields,['win-cue']);
- process.env.TORA_DETERMINISTIC_REVIEW='1';
- const candidate=clientSession.value(await clientSession.call('tora_review_resolve',{id,requestId:submissions[0].requestId}));
- assert.equal(candidate.status,'candidate',JSON.stringify(candidate));
- assert.equal(candidate.receipt.route,'deterministic');
- assert.deepEqual(candidate.receipt.providerCalls,[]);
- assert.deepEqual(new Set(candidate.candidate.audioMoments),new Set(['end-card','timeout']));
- await page.locator('#review-after:not([hidden]) canvas').waitFor({timeout:10000});
- for(const label of ['Replay win','Replay loss']){
-  await page.getByRole('button',{name:label,exact:true}).click();
-  assert.equal(await page.locator('#review-after').getAttribute('data-playing'),'true');
- }
- assert.deepEqual(errors,[]);
-});
+ const claimed=c.value(await c.call('tora_review_claim',{id,requestId:req1.id}));
+ assert.equal(claimed.status,'claimed');
+ assert.deepEqual(claimed.authorizedScopes,['starter.hint.text']);
 
-test('MCP scopes brief and capability discovery by domain without breaking full compatibility',async t=>{
- const c=await client(t),compact=c.value(await c.call('tora_brief'));
- assert.ok(Buffer.byteLength(JSON.stringify(compact))<=32768);
- assert.ok(compact.documents.some(document=>document.name==='authoring'&&document.path.endsWith('CORE_AUTHORING.md')));
- assert.ok(!compact.documents.some(document=>document.name==='agentTools'));
- const scoped=c.value(await c.call('tora_brief',{packs:['core','match-board','3d']}));
- assert.deepEqual(scoped.documents.filter(document=>document.name.startsWith('pack:')).map(document=>document.name),['pack:match-board','pack:3d']);
- assert.equal(scoped.documents.filter(document=>document.name==='authoring').length,1);
- const full=c.value(await c.call('tora_brief',{full:true}));
- assert.ok(full.documents.some(document=>document.name==='fullAuthoring'));
- assert.ok(full.documents.some(document=>document.name==='agentTools'));
- const summary=c.value(await c.call('tora_capabilities',{summary:true}));
- assert.ok(Buffer.byteLength(JSON.stringify(summary))<2048);
- assert.ok(summary.packs.some(pack=>pack.id==='path-network'&&pack.members.includes('path-agent')));
- const pack=c.value(await c.call('tora_capabilities',{packs:['match-board']}));
- assert.ok(pack.behaviors['match-board']);assert.ok(pack.behaviors.drag);
- assert.equal(pack.behaviors['path-agent'],undefined);assert.equal(pack.contracts['native.stage3d.v1'],undefined);
- const pack3d=c.value(await c.call('tora_capabilities',{packs:['3d']}));
- assert.ok(pack3d.events.includes('launch')&&pack3d.events.includes('bodyBounce')&&pack3d.events.includes('zoneCapture'));
- const named=c.value(await c.call('tora_capabilities',{packs:['match-board'],names:['native.stage3d.v1']}));
- assert.ok(named.contracts['native.stage3d.v1']);
- const legacy=c.value(await c.call('tora_capabilities',{}));assert.ok(legacy.contracts['native.stage3d.v1']);
- const rejected=await c.call('tora_brief',{packs:['unknown']});assert.equal(rejected.result.isError,true);
+ const proposed=c.value(await c.call('tora_review_propose',{
+  id,requestId:req1.id,proposalId:randomUUID(),
+  operations:[{kind:'setParameter',id:'starter.hint.text',key:'text',value:'TAP FAST!'}],
+  addressedNoteIds:req1.notes.map(n=>n.noteId),
+  summary:'Shortened opening hint.',
+ }));
+ assert.equal(proposed.status,'candidate',JSON.stringify(proposed));
+ assert.equal(proposed.candidate.qa.ok,true);
+ // Baseline remains unchanged until explicit acceptance.
+ assert.notEqual(c.value(await c.call('tora_inspect',{id,ids:['starter.hint.text']})).records.find(r=>r.id==='starter.hint.text').parameters.text,'TAP FAST!');
+
+ const req2=await review.request(id,{
+  requestId:randomUUID(),baseline:created.expected,
+  notes:[{noteId:randomUUID(),text:'Change CTA button too',scope:['starter.hint.text'],allowCreates:false}],
+ });
+ c.value(await c.call('tora_review_claim',{id,requestId:req2.id}));
+ const needs=c.value(await c.call('tora_review_needs_scope',{id,requestId:req2.id,reason:'Need scene.win.cta.label scope'}));
+ assert.equal(needs.status,'needs-scope');
+
+ // Shared variants dispatch through MCP
+ const listed0=c.value(await c.call('tora_variants',{id,action:'list'}));
+ assert.equal(listed0.variants.length,0);
+ const preset=c.value(await c.call('tora_variants',{id,action:'preset',preset:'high-contrast-cta',variantId:'bold-cta',label:'Bold CTA'}));
+ assert.equal(preset.variants.length,1);
+ const diffed=c.value(await c.call('tora_variants',{id,action:'diff',variantId:'bold-cta'}));
+ assert.equal(diffed.variant.id,'bold-cta');
+ const deleted=c.value(await c.call('tora_variants',{id,action:'delete',variantId:'bold-cta'}));
+ assert.equal(deleted.variants.length,0);
 });

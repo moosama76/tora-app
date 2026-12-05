@@ -4,17 +4,14 @@ import {spawnSync} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {chromium} from 'playwright';
-import {createSalvageConcept} from '../../scripts/lean/native/author-salvage.mjs';
-import {composeNativeConcept} from '../../scripts/lean/native/concept.mjs';
-import {applyOperations,emptyProject} from '../../scripts/lean/native/document.mjs';
+import {fixtureProject} from '../helpers/native-fixture.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
 import {runCreativeQa} from '../../scripts/lean/native/creative-qa.mjs';
-import {exerciseSalvageOutcomeAudio} from '../../scripts/lean/native/check-salvage.mjs';
+import {exerciseSalvageOutcomeAudio} from '../../scripts/dev/check-salvage.mjs';
 
 test('packaged Star Salvage passes real outcome audio, four-viewport QA and Unity network inspection',async t=>{
  const root=await mkdtemp(resolve('reports/salvage-browser-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const concept=await createSalvageConcept(),composition=composeNativeConcept(concept),{project}=applyOperations(emptyProject({id:'star-salvage-browser',name:'Star Salvage'}),composition.operations);
- const assets=project.assets.map(asset=>({...asset,data:composition.assets.find(source=>source.id===asset.id).data}));
+ const {project,assets}=await fixtureProject('star-salvage','star-salvage-browser');
  const standalone=await compileNative(project,{assets}),unity=await compileNative(project,{assets,target:'unity-ads-ua-playable'});
  const standaloneFile=resolve(root,'playable.html'),unityFile=resolve(root,'index.html');
  await writeFile(standaloneFile,standalone.html);await writeFile(unityFile,unity.html);

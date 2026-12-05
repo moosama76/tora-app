@@ -1,7 +1,7 @@
 # Tora — Local MCP-First Playable Ad Framework
 [![M8ven Score](https://m8ven.ai/badge/mcp/moosama76-tora-engine-cd3fcm?v=86d74ba3d885cd01144d1e74220cd1d2)](https://m8ven.ai/mcp/moosama76-tora-engine-cd3fcm?s=readme)
 
-**Build editable, responsive 2D & 3D HTML5 playable ads directly from Claude Code, Cursor, OpenAI Codex, or Gemini CLI at $0 extra API cost.**
+**Build editable, responsive 2D & 3D HTML5 playable ads directly from Claude Code, OpenAI Codex, or Gemini CLI.**
 
 - **Fast Local Setup:** Install with `npx` using Node.js `>= 22`. Native binaries and headless Chromium set up automatically.
 - **Works With Your Existing AI Agent:** Connects locally over MCP — no cloud credit burn, no vendor lock-in, and your assets never leave your machine.
@@ -49,8 +49,6 @@ Run **one** setup command for the AI client you use:
 
 | AI Client | Command | What it configures |
 |---|---|---|
-| **Perch** | `npx @tora-editor/tora init --client perch` | `.perch/mcp.json` |
-| **Cursor** | `npx @tora-editor/tora init --client cursor` | `.cursor/mcp.json` |
 | **Claude Code** | `npx @tora-editor/tora init --client claude-code` | `claude mcp add` (or `.mcp.json`) |
 | **OpenAI Codex** | `npx @tora-editor/tora init --client codex` | `codex mcp add` |
 | **Gemini CLI** | `npx @tora-editor/tora init --client gemini` | `~/.gemini/settings.json` |
@@ -59,7 +57,7 @@ Run **one** setup command for the AI client you use:
 
 `tora init` automatically downloads/verifies the native binary, installs Playwright Chromium if missing, and merges `tora` into your MCP config without overwriting other servers (saving a `.bak` backup).
 
-For Perch, setup also checks that the local Tora tools return their brief and capabilities. Once that check passes, reopen Perch in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
+Run `npx @tora-editor/tora doctor` to verify that the local Tora tools return their brief and capabilities. Once that check passes, reopen your AI client in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
 
 Verify your setup, then **restart your AI coding client**:
 
@@ -87,7 +85,7 @@ Launch the local browser Studio UI anytime:
 npx @tora-editor/tora editor
 ```
 
-Open `http://127.0.0.1:8001/?view=new` to create projects, test your builds at phone aspect ratios, upload assets visually, pin review notes for your MCP agent, or try BYOK providers (Gemini, OpenAI, Anthropic, OpenRouter, local Ollama/vLLM). The lean npm installation omits showcase asset packs; use the hosted showcase or a source checkout for demos.
+Open `http://127.0.0.1:8001/?view=new` to open or import projects, create either starter, test your builds at phone aspect ratios, upload assets visually, and pin scoped review notes for your external MCP agent. Tora runs no embedded model provider. The lean npm installation omits showcase asset packs; use the hosted showcase or a source checkout for demos.
 
 ---
 
@@ -157,7 +155,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Documentation
 
-- [`docs/TORA_AGENT_SETUP.md`](docs/TORA_AGENT_SETUP.md) — Detailed MCP client setup & full 23-tool reference
+- [`docs/TORA_AGENT_SETUP.md`](docs/TORA_AGENT_SETUP.md) — Detailed MCP client setup & 20-tool workflow
+- [`docs/MIGRATION_0_3.md`](docs/MIGRATION_0_3.md) — Removed interfaces and 0.3.0 upgrade notes
 - [`docs/PLAYABLE_BRIEF.md`](docs/PLAYABLE_BRIEF.md) — Creative, audio, and game-feel quality brief
 - [`docs/TORA_CREATION_API.md`](docs/TORA_CREATION_API.md) — HTTP and document authoring contract
 - [`docs/NATIVE_AGENT_TOOLS.md`](docs/NATIVE_AGENT_TOOLS.md) — Compact deterministic agent CLI

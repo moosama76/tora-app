@@ -12,6 +12,48 @@ function alphaSuffix(color) {
   return match ? match[1].toLowerCase() : '';
 }
 
+function shiftHexColor(hex, delta) {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(parseInt(hex.slice(1, 3), 16) + delta);
+  const g = clamp(parseInt(hex.slice(3, 5), 16) + delta);
+  const b = clamp(parseInt(hex.slice(5, 7), 16) + delta);
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function applyEditsToVariant(variant, edits) {
+  const next = globalThis.structuredClone(variant);
+  for (const edit of edits) {
+    if (edit.kind === 'text') {
+      next.texts = {...(next.texts ?? {})};
+      const prev = {...(next.texts[edit.componentId] ?? {})};
+      if (edit.text !== undefined) prev.text = edit.text;
+      if (edit.color !== undefined) prev.color = edit.color;
+      if (edit.fontSize !== undefined) prev.fontSize = edit.fontSize;
+      next.texts[edit.componentId] = prev;
+    } else if (edit.kind === 'color') {
+      next.colors = {...(next.colors ?? {})};
+      const prev = {...(next.colors[edit.componentId] ?? {})};
+      prev[edit.key] = edit.value;
+      if (edit.key === 'fill' && edit.syncButtonStates && /^#[0-9a-f]{6}$/i.test(edit.value)) {
+        prev.hoverFill = shiftHexColor(edit.value, 18);
+        prev.pressedFill = shiftHexColor(edit.value, -20);
+      }
+      next.colors[edit.componentId] = prev;
+    } else if (edit.kind === 'timing') {
+      next.behaviors = {...(next.behaviors ?? {})};
+      next.behaviors[edit.behaviorId] = {...(next.behaviors[edit.behaviorId] ?? {}), seconds: edit.seconds};
+    } else if (edit.kind === 'replaceAsset') {
+      next.assets = {...(next.assets ?? {})};
+      const ids = Array.isArray(edit.componentIds) ? edit.componentIds : [edit.componentId];
+      for (const componentId of ids) {
+        next.assets[componentId] = {slotId: edit.slotId ?? 'source', assetId: edit.assetId};
+      }
+    }
+  }
+  return next;
+}
+
 export function createQuickEditPanel({
   container,
   projectId,
@@ -19,6 +61,7 @@ export function createQuickEditPanel({
   getMetadata,
   getAssetDataUrl,
   isCandidateActive,
+  getActiveVariant,
   getActiveVariantLabel,
   onUpdated,
   onSelectMoment,
@@ -53,12 +96,22 @@ export function createQuickEditPanel({
       return false;
     }
     const metadata = getMetadata();
+    const variant = getActiveVariant?.() ?? null;
     onError('');
-    onStatus('Saving change…');
+    onStatus(variant ? `Saving to ${variant.label}…` : 'Saving change…');
     try {
-      await api('/quick-edit', {expected: metadata.expected, edits});
+      if (variant) {
+        const nextVariant = applyEditsToVariant(variant, edits);
+        await api('/variants', {
+          action: 'upsert',
+          variant: nextVariant,
+          expectedVariantRevision: metadata.variants?.revision,
+        });
+      } else {
+        await api('/quick-edit', {expected: metadata.expected, edits});
+      }
       await onUpdated();
-      onStatus(successMessage || 'Change saved.');
+      onStatus(successMessage ? (variant ? `${successMessage.replace(/\.$/, '')} in ${variant.label}.` : successMessage) : 'Change saved.');
       return true;
     } catch (error) {
       onStatus('');
@@ -79,8 +132,9 @@ export function createQuickEditPanel({
   function render(force = false) {
     const metadata = getMetadata();
     const qe = metadata?.quickEdit;
-    const activeVariantLabel = getActiveVariantLabel?.() ?? '';
-    const signature = JSON.stringify([metadata?.expected?.revisionId, qe, isHosted, activeVariantLabel]);
+    const variant = getActiveVariant?.() ?? null;
+    const activeVariantLabel = variant?.label ?? getActiveVariantLabel?.() ?? '';
+    const signature = JSON.stringify([metadata?.expected?.revisionId, metadata?.variants?.hash, qe, isHosted, variant ?? activeVariantLabel]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     stopAudio();
@@ -98,8 +152,8 @@ export function createQuickEditPanel({
     if (activeVariantLabel) {
       const notice = reviewElement('div', '', 'tora-qe-variant-notice');
       notice.append(
-        reviewElement('strong', `Previewing variant: ${activeVariantLabel}`),
-        reviewElement('span', 'Quick Edit saves to your Base playable. Use Edit variant under the preview to change this variant’s text overrides.'),
+        reviewElement('strong', `Editing variant: ${activeVariantLabel}`),
+        reviewElement('span', `Changes below save only to "${activeVariantLabel}" and leave your Base playable untouched.`),
       );
       fragment.append(notice);
     }
@@ -108,6 +162,9 @@ export function createQuickEditPanel({
     if (qe.texts?.length) {
       const section = makeSection('Copy & Buttons', `${qe.texts.length} text ${qe.texts.length === 1 ? 'field' : 'fields'}`);
       for (const item of qe.texts) {
+        const textOverride = variant?.texts?.[item.id];
+        const currentText = typeof textOverride?.text === 'string' ? textOverride.text : item.text;
+        const currentColor = typeof textOverride?.color === 'string' ? textOverride.color : item.color;
         const card = reviewElement('div', '', 'tora-qe-card');
         card.dataset.componentId = item.id;
         if (item.parentId) card.dataset.parentId = item.parentId;
@@ -128,7 +185,7 @@ export function createQuickEditPanel({
         const row = reviewElement('div', '', 'tora-qe-input-row');
         const input = reviewElement('input');
         input.type = 'text';
-        input.value = item.text;
+        input.value = currentText;
         input.maxLength = item.maxLength ?? 120;
         input.setAttribute('aria-label', item.roleLabel);
         input.onfocus = () => onHighlight?.(item.componentIds);
@@ -136,7 +193,7 @@ export function createQuickEditPanel({
         const colorInput = reviewElement('input');
         colorInput.type = 'color';
         colorInput.className = 'tora-qe-color-swatch';
-        colorInput.value = toSixDigitHex(item.color);
+        colorInput.value = toSixDigitHex(currentColor);
         colorInput.title = `${item.roleLabel} text color`;
         colorInput.setAttribute('aria-label', `${item.roleLabel} text color`);
 
@@ -145,8 +202,8 @@ export function createQuickEditPanel({
         applyBtn.disabled = true;
 
         const syncDirty = () => {
-          const textChanged = input.value !== item.text;
-          const colorChanged = colorInput.value.toLowerCase() !== toSixDigitHex(item.color).toLowerCase();
+          const textChanged = input.value !== currentText;
+          const colorChanged = colorInput.value.toLowerCase() !== toSixDigitHex(currentColor).toLowerCase();
           applyBtn.disabled = !textChanged && !colorChanged;
         };
         input.oninput = syncDirty;
@@ -154,9 +211,9 @@ export function createQuickEditPanel({
 
         const submitItem = async () => {
           const edit = {kind: 'text', componentId: item.id, autoFallbackFont: true};
-          if (input.value !== item.text) edit.text = input.value;
-          if (colorInput.value.toLowerCase() !== toSixDigitHex(item.color).toLowerCase()) {
-            edit.color = colorInput.value + alphaSuffix(item.color);
+          if (input.value !== currentText) edit.text = input.value;
+          if (colorInput.value.toLowerCase() !== toSixDigitHex(currentColor).toLowerCase()) {
+            edit.color = colorInput.value + alphaSuffix(currentColor);
           }
           if (edit.text === undefined && edit.color === undefined) return;
           applyBtn.disabled = true;
@@ -185,27 +242,30 @@ export function createQuickEditPanel({
     if (qe.colors?.length) {
       const section = makeSection('Colors & Theme', 'Buttons & background');
       for (const item of qe.colors) {
+        const currentValue = typeof variant?.colors?.[item.componentId]?.[item.key] === 'string'
+          ? variant.colors[item.componentId][item.key]
+          : item.value;
         const card = reviewElement('div', '', 'tora-qe-card tora-qe-color-card');
         card.dataset.componentId = item.componentId;
         const left = reviewElement('div', '', 'tora-qe-color-info');
-        left.append(reviewElement('strong', item.roleLabel), reviewElement('span', item.value.toUpperCase(), 'tora-qe-hex'));
+        left.append(reviewElement('strong', item.roleLabel), reviewElement('span', currentValue.toUpperCase(), 'tora-qe-hex'));
         const right = reviewElement('div', '', 'tora-qe-color-actions');
         const picker = reviewElement('input');
         picker.type = 'color';
         picker.className = 'tora-qe-color-swatch';
-        picker.value = toSixDigitHex(item.value);
+        picker.value = toSixDigitHex(currentValue);
         picker.setAttribute('aria-label', item.roleLabel);
         const applyBtn = reviewElement('button', 'Apply', 'tora-qe-apply');
         applyBtn.type = 'button';
         applyBtn.disabled = true;
         picker.oninput = () => {
           left.lastChild.textContent = picker.value.toUpperCase();
-          applyBtn.disabled = picker.value.toLowerCase() === toSixDigitHex(item.value).toLowerCase();
+          applyBtn.disabled = picker.value.toLowerCase() === toSixDigitHex(currentValue).toLowerCase();
           onHighlight?.([item.componentId]);
         };
         applyBtn.onclick = async () => {
           applyBtn.disabled = true;
-          const nextValue = picker.value + alphaSuffix(item.value);
+          const nextValue = picker.value + alphaSuffix(currentValue);
           const ok = await commitQuickEdit([{
             kind: 'color',
             componentId: item.componentId,
@@ -213,7 +273,7 @@ export function createQuickEditPanel({
             value: nextValue,
             syncButtonStates: Boolean(item.syncButtonStates),
           }], `Updated ${item.roleLabel}.`);
-          if (!ok) applyBtn.disabled = picker.value.toLowerCase() === toSixDigitHex(item.value).toLowerCase();
+          if (!ok) applyBtn.disabled = picker.value.toLowerCase() === toSixDigitHex(currentValue).toLowerCase();
         };
         right.append(picker, applyBtn);
         card.append(left, right);
@@ -226,9 +286,12 @@ export function createQuickEditPanel({
     if (qe.timings?.length) {
       const section = makeSection('Timing & Pacing', 'Round length');
       for (const item of qe.timings) {
+        const currentSeconds = Number.isFinite(variant?.behaviors?.[item.behaviorId]?.seconds)
+          ? Number(variant.behaviors[item.behaviorId].seconds)
+          : Number(item.seconds);
         const card = reviewElement('div', '', 'tora-qe-card');
         const top = reviewElement('div', '', 'tora-qe-card-top');
-        const readout = reviewElement('span', `${item.seconds}s`, 'tora-pill');
+        const readout = reviewElement('span', `${currentSeconds}s`, 'tora-pill');
         top.append(reviewElement('strong', item.roleLabel), readout);
         const row = reviewElement('div', '', 'tora-qe-input-row');
         const range = reviewElement('input');
@@ -236,19 +299,19 @@ export function createQuickEditPanel({
         range.min = String(item.min);
         range.max = String(item.max);
         range.step = String(item.step);
-        range.value = String(item.seconds);
+        range.value = String(currentSeconds);
         range.setAttribute('aria-label', item.roleLabel);
         const applyBtn = reviewElement('button', 'Apply', 'tora-qe-apply');
         applyBtn.type = 'button';
         applyBtn.disabled = true;
         range.oninput = () => {
           readout.textContent = `${range.value}s`;
-          applyBtn.disabled = Number(range.value) === Number(item.seconds);
+          applyBtn.disabled = Number(range.value) === currentSeconds;
         };
         applyBtn.onclick = async () => {
           applyBtn.disabled = true;
           const ok = await commitQuickEdit([{kind: 'timing', behaviorId: item.behaviorId, seconds: Number(range.value)}], `Set ${item.roleLabel} to ${range.value}s.`);
-          if (!ok) applyBtn.disabled = Number(range.value) === Number(item.seconds);
+          if (!ok) applyBtn.disabled = Number(range.value) === currentSeconds;
         };
         row.append(range, applyBtn);
         card.append(top, row);
@@ -262,11 +325,13 @@ export function createQuickEditPanel({
     if (swappableMedia.length) {
       const section = makeSection('Images & Audio', isHosted ? 'Preview assets' : 'Click Replace to swap files');
       for (const item of swappableMedia) {
+        const overrideAssetId = variant ? (item.componentIds?.map(cid => variant.assets?.[cid]?.assetId).find(Boolean) ?? null) : null;
+        const currentAssetId = overrideAssetId ?? item.assetId;
         const card = reviewElement('div', '', 'tora-qe-card tora-qe-media-card');
         if (item.componentIds?.length) card.dataset.componentId = item.componentIds[0];
         const rawUrl = isHosted
-          ? getAssetDataUrl?.(item.assetId)
-          : `/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(item.assetId)}/raw`;
+          ? getAssetDataUrl?.(currentAssetId)
+          : `/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(currentAssetId)}/raw`;
 
         if (item.kind === 'image' && rawUrl) {
           const thumb = reviewElement('img', '', 'tora-qe-thumb');
@@ -280,7 +345,7 @@ export function createQuickEditPanel({
         const info = reviewElement('div', '', 'tora-qe-media-info');
         info.append(
           reviewElement('strong', item.roleLabel),
-          reviewElement('span', `${item.kind === 'audio' ? 'Audio' : 'Image'} · ${formatBytes(item.bytes)}`),
+          reviewElement('span', `${item.kind === 'audio' ? 'Audio' : 'Image'} · ${overrideAssetId ? 'Variant override' : formatBytes(item.bytes)}`),
         );
         card.append(info);
 
@@ -327,6 +392,7 @@ export function createQuickEditPanel({
             onError('');
             let assetUploaded = false;
             try {
+              const activeVar = getActiveVariant?.() ?? null;
               onStatus(`Preparing ${file.name}…`);
               const prepared = item.kind === 'audio'
                 ? await prepareAudioFile(file)
@@ -345,12 +411,23 @@ export function createQuickEditPanel({
               });
               assetUploaded = true;
               onStatus(`Swapping ${item.roleLabel}…`);
-              await api('/quick-edit', {
-                expected: {revisionId: uploaded.revisionId, contentHash: uploaded.contentHash},
-                edits: [{kind: 'replaceAsset', componentIds: item.componentIds, slotId: item.slotId, assetId: newAssetId}],
-              });
+              if (activeVar) {
+                const nextVariant = applyEditsToVariant(activeVar, [{kind: 'replaceAsset', componentIds: item.componentIds, slotId: item.slotId, assetId: newAssetId}]);
+                await api('/variants', {
+                  action: 'upsert',
+                  variant: nextVariant,
+                  expectedVariantRevision: getMetadata().variants?.revision,
+                });
+              } else {
+                await api('/quick-edit', {
+                  expected: {revisionId: uploaded.revisionId, contentHash: uploaded.contentHash},
+                  edits: [{kind: 'replaceAsset', componentIds: item.componentIds, slotId: item.slotId, assetId: newAssetId}],
+                });
+              }
               await onUpdated();
-              onStatus(`Replaced ${item.roleLabel} with "${prepared.name}".`);
+              onStatus(activeVar
+                ? `Replaced ${item.roleLabel} with "${prepared.name}" in ${activeVar.label}.`
+                : `Replaced ${item.roleLabel} with "${prepared.name}".`);
             } catch (error) {
               if (assetUploaded) await onUpdated().catch(() => {});
               onStatus('');
@@ -368,7 +445,7 @@ export function createQuickEditPanel({
     }
 
     if (!qe.texts?.length && !qe.colors?.length && !qe.timings?.length && !swappableMedia.length) {
-      fragment.append(reviewElement('p', 'This project has no editable elements yet. Switch to AI Chat or open a template to add gameplay.', 'tora-qe-empty'));
+      fragment.append(reviewElement('p', 'This project has no editable elements yet. Use your connected AI client or open a starter to add gameplay.', 'tora-qe-empty'));
     }
 
     container.replaceChildren(fragment);

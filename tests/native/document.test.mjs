@@ -6,7 +6,7 @@ import {emptyProject,applyOperations,validateDocument,graph} from '../../scripts
 import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
-import {multiplyMatrix} from '../../scripts/lean/scene-document.mjs';
+import {multiplyMatrix} from '../../scripts/lean/matrix.mjs';
 const fresh=()=>emptyProject({id:'unit-native',name:'Native unit test'}),create=(id,contract='native.group.v1',extra={})=>({kind:'createComponent',component:{id,contract,...extra}});
 async function service(){const store=new ProjectStore(await mkdtemp(resolve('reports/native-unit-')));return new NativeService(store,new EditorState(store));}
 const expected=r=>({revisionId:r.revisionId,contentHash:r.contentHash});
@@ -37,4 +37,14 @@ test('validation and operation errors preserve E_NATIVE_* code and attach struct
   assert.equal(err.detail.reason,'invalid_property_value');
   return true;
  });
+});
+
+test('shared JS/Rust conformance fixtures have matching acceptance',async()=>{
+ const fixtures=JSON.parse(await readFile('fixtures/native/conformance.json','utf8'));
+ assert.ok(fixtures.length>0);
+ for(const fixture of fixtures){
+  let accepted=true;
+  try{validateDocument(globalThis.structuredClone(fixture.document));}catch{accepted=false;}
+  assert.equal(accepted,fixture.valid,fixture.id);
+ }
 });

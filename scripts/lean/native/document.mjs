@@ -1,6 +1,6 @@
 import {nativeStructural as structural} from '../../../packages/creative-project/src/native-structural.mjs';
 import {mesh3dSlots,contracts,behaviors,events,actions,limits,defaults,validateValue} from './contracts.mjs';
-import {identityMatrix,multiplyMatrix,inverseMatrix,validateMatrix} from '../scene-document.mjs';
+import {identityMatrix,multiplyMatrix,inverseMatrix,validateMatrix} from '../matrix.mjs';
 export const check=(v,code='E_NATIVE_DOCUMENT',detail)=>{if(!v){const error=Error(code);if(detail)error.detail=detail;throw error;}};
 export const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
 export const identifier=v=>typeof v==='string'&&/^[a-z][a-z0-9_.-]{0,95}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v);

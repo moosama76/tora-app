@@ -81,7 +81,7 @@ test('optimization none retains exact small files and rejects oversized delivery
   await assert.rejects(registerSource(root, {id: 'large', mime: 'image/png', data: studioPng().toString('base64'), rights: 'Fixture', optimize: 'none'}), /E_NATIVE_ASSET_SIZE/);
 });
 
-test('HTTP project and intake routes accept raw assets beyond 700 KB', async t => {
+test('HTTP project asset routes accept raw assets beyond 700 KB', async t => {
   const root = await mkdtemp(resolve('reports/asset-optimization-http-')), store = new ProjectStore(root), service = new NativeService(store, new EditorState(store));
   await service.create({id: 'http-opt', name: 'HTTP optimization'});
   const route = nativeApi(service), server = createServer((request, response) => route(request, response, new URL(request.url, 'http://localhost'), server.address().port));
@@ -94,11 +94,6 @@ test('HTTP project and intake routes accept raw assets beyond 700 KB', async t =
   const current = await service.read('http-opt'), png = studioPng();
   const uploaded = await post('/api/projects/http-opt/assets', {expected: {revisionId: current.revisionId, contentHash: current.contentHash}, asset: {id: 'hero', mime: 'image/png', data: png.toString('base64'), rights: 'Deterministic test fixture'}});
   assert.equal(uploaded.response.status, 201, JSON.stringify(uploaded.result)); assert.ok(uploaded.result.asset.bytes <= 700_000);
-  const intake = await post('/api/review-intakes', {projectId: 'http-intake', name: 'HTTP intake', brief: 'Optimize a raw upload.', studio: 'Test', rights: 'Deterministic test fixture', mechanic: 'custom'});
-  assert.equal(intake.response.status, 201, JSON.stringify(intake.result));
-  const received = await post(`/api/review-intakes/${intake.result.id}/assets`, {name: 'hero.png', mime: 'image/png', data: png.toString('base64')});
-  assert.equal(received.response.status, 201, JSON.stringify(received.result)); assert.ok(received.result.assets[0].bytes <= 700_000);
-  assert.equal(received.result.assets[0].optimization.originalBytes, png.length);
 });
 
 test('oversized MP3 uploads optimize cleanly without wavparse failure', async t => {

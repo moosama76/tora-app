@@ -503,9 +503,33 @@
   border-radius:10px;padding:10px 12px;box-shadow:3px 3px 0 var(--border);
 }
 .tora-attachment-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px}
-.review-attachment summary{font-size:12.5px;min-height:28px;padding:2px 6px;border:0;box-shadow:none;background:transparent;color:var(--sky);display:list-item;width:max-content}
-#review-field-options{display:grid;gap:8px;margin-top:6px}
-#review-field-options label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;font-weight:700}
+.tora-scope-presets{display:flex;flex-wrap:wrap;gap:6px}
+.tora-review .tora-scope-chip{
+  font-size:11.5px;min-height:28px;padding:3px 9px;border-radius:999px;
+  background:var(--white);box-shadow:2px 2px 0 var(--border);font-weight:700;
+}
+.tora-review .tora-scope-chip[aria-pressed="true"]{background:var(--sun);color:var(--ink)}
+.tora-scope-selected{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tora-scope-pill{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;
+  background:var(--white);border:1.5px solid var(--border);font-size:11.5px;font-weight:700;
+}
+.tora-review .tora-scope-pill-x{
+  min-height:0;padding:0 2px;border:0;box-shadow:none;background:transparent;
+  font-size:13px;line-height:1;color:var(--muted);
+}
+.tora-review .tora-scope-pill-x:hover{color:var(--coral);transform:none;box-shadow:none}
+.tora-review .tora-scope-link{
+  min-height:24px;padding:2px 7px;border-radius:999px;border:1.5px dashed var(--sky);
+  background:transparent;box-shadow:none;color:var(--sky);font-size:11.5px;font-weight:700;
+}
+.tora-review .tora-scope-link:hover{background:rgba(0,104,230,.08);transform:none;box-shadow:none}
+.tora-scope-creates-row{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;color:var(--ink)}
+.tora-scope-filter{width:100%;margin-top:4px;padding:5px 9px;font-size:12px;min-height:30px}
+.review-attachment summary{font-size:12px;min-height:26px;padding:2px 6px;border:0;box-shadow:none;background:transparent;color:var(--sky);display:list-item;width:max-content}
+#review-field-options{display:grid;gap:6px;margin-top:6px;max-height:160px;overflow-y:auto;padding-right:4px}
+#review-field-options label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;font-weight:700}
+.tora-scope-id{font-size:10.5px;color:var(--muted);background:rgba(15,23,42,.06);padding:1px 5px;border-radius:4px}
 #review-direct-text{flex:1 1 130px;padding:6px 9px}
 #review-direct-timing{width:95px;padding:6px 9px}
 .tora-review .review-direct-apply{font-size:11px;min-height:30px;padding:4px 9px;box-shadow:2px 2px 0 var(--border);background:var(--sun)}
@@ -814,10 +838,10 @@
 .tora-details-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;padding:12px;background:var(--cream-card);border:2px solid var(--border);border-radius:10px}
 .tora-details-grid label{display:grid;gap:4px;font-size:12px;font-weight:700}
 
-#intake-existing{display:grid;gap:8px;width:min(300px,75vw)}
-#intake-existing label{display:grid;gap:4px;font-weight:700;font-size:12px}
+#launcher-existing{display:grid;gap:8px;width:min(300px,75vw)}
+#launcher-existing label{display:grid;gap:4px;font-weight:700;font-size:12px}
 
-/* Verified BYOK API Modal */
+/* Dialogs, variants, and export matrices */
 dialog.tora-modal{
   border:0;
   padding:0;
@@ -841,38 +865,6 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
 .tora-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .tora-modal-sub{font-size:13px;color:var(--muted);margin-top:3px}
 .tora-modal-close{width:34px!important;height:34px!important;min-height:34px!important;padding:0!important;font-size:20px!important}
-.tora-api-current{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:9px 12px;background:var(--mint-bg);border:2px solid var(--border);border-radius:10px;font-size:12.5px;
-}
-.tora-provider-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.tora-provider-card{
-  display:grid!important;justify-items:start!important;justify-content:start!important;width:100%;text-align:left;gap:3px;
-  padding:10px 11px!important;border-radius:10px!important;
-}
-.tora-provider-card[data-active=true]{background:var(--sun)!important}
-.tora-provider-tag{font-size:11px;font-weight:700;color:var(--muted)}
-.tora-compat-fields{display:grid;gap:9px;padding:10px 12px;background:var(--cream-card);border:1.5px solid var(--border-soft);border-radius:10px}
-.tora-preset-row{display:flex;flex-wrap:wrap;gap:6px}
-.tora-preset-btn{
-  min-height:28px!important;padding:4px 10px!important;font-size:11.5px!important;
-  border-radius:999px!important;background:var(--cream)!important;box-shadow:2px 2px 0 var(--border)!important;
-}
-.tora-preset-btn[data-active=true]{background:var(--sun)!important}
-.tora-vision-check{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer}
-.tora-vision-check input{margin:0;accent-color:#24735a}
-.tora-api-form{display:grid;gap:9px}
-.tora-api-form label{display:grid;gap:5px;font-size:12.5px;font-weight:700}
-.tora-api-row{display:flex;align-items:flex-end;gap:10px}
-.tora-api-row label{flex:1 1 auto}
-.tora-key-link{white-space:nowrap;padding-bottom:10px;font-size:12.5px}
-.tora-cap-row{display:flex;flex-wrap:wrap;gap:6px}
-.tora-cap-pill{
-  display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;
-  background:var(--mint-bg);border:1.5px solid var(--border);color:#0A5C54;font-size:11.5px;font-weight:800;
-}
-.tora-cap-pill-warn{background:#fff3cd;color:#7a4e00}
-.tora-api-note{font-size:12.5px;color:var(--muted);font-weight:600}
 .tora-modal-actions{display:flex;flex-wrap:wrap;gap:8px}
 .tora-variant-form>label{display:grid;gap:5px;font-size:12.5px;font-weight:700}
 .tora-variant-localization{display:grid;gap:8px;max-height:340px;overflow-y:auto}
@@ -910,7 +902,7 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
   .review-header nav{margin-inline-start:0}
 }
 @media(max-width:640px){
-  .tora-slider-stops,.tora-provider-grid,.tora-demo-grid,.tora-matrix-choices{grid-template-columns:1fr}
+  .tora-slider-stops,.tora-demo-grid,.tora-matrix-choices{grid-template-columns:1fr}
   .tora-api-row{flex-direction:column;align-items:stretch}
   .tora-key-link{padding-bottom:0}
   .review-previews{gap:12px}
@@ -918,38 +910,13 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
   .review-preview[data-orientation=portrait]{width:min(100%,calc(max(290px,100dvh - 275px) * .557))}
 }
 
-/* BYOK creator build lifecycle */
-#intake-connection-hint{font-size:11px;font-weight:750;color:var(--muted);width:100%}
-#intake-connection-hint[data-connected="true"]{color:#24735a}
+/* Project launcher */
 .tora-link-btn{background:none!important;border:0!important;box-shadow:none!important;padding:0!important;min-height:0!important;font:inherit;font-weight:800;color:var(--coral);text-decoration:underline;cursor:pointer;display:inline}
 .tora-link-btn:hover{color:#c93d2e;transform:none!important}
 .tora-export-hint a{color:var(--coral);font-weight:800;text-decoration:underline}
-.tora-build-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-.tora-build-progress{display:grid;gap:14px;margin-top:12px}
-.tora-build-progress-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
-.tora-build-progress-head>span{font-size:12px;font-weight:800;color:var(--muted);white-space:nowrap}
-.tora-build-milestones{list-style:none;padding:0;margin:0;display:grid;gap:8px;counter-reset:build-step}
-.tora-build-milestones li{position:relative;padding-left:28px;font-size:13px;color:var(--muted);line-height:1.4;counter-increment:build-step}
-.tora-build-milestones li::before{content:counter(build-step);position:absolute;left:0;top:0;width:19px;height:19px;border:1.5px solid var(--border-soft);border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:900}
-.tora-build-milestones li[data-state="done"]{color:#24735a}
-.tora-build-milestones li[data-state="done"]::before{content:"✓";background:#e4f6ed;border-color:#68aa8e}
-.tora-build-milestones li[data-state="active"]{color:var(--ink);font-weight:800}
-.tora-build-milestones li[data-state="active"]::before{background:#fff0b8;border-color:#d6a832;box-shadow:0 0 0 3px #fff7d9}
 .tora-cancel-build{justify-self:start;min-height:36px;font-size:12px}
-.tora-completion-card{display:grid;gap:12px}
-.tora-completion-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.tora-completion-kicker{text-transform:uppercase;letter-spacing:.08em;font-size:11px;font-weight:900;color:#24735a}
 .tora-qa-badge{background:#e4f6ed;color:#1f684f;border:1px solid #8cc7ab;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:900;white-space:nowrap}
-.tora-completion-card h2{font-size:24px;line-height:1.1;margin:0;letter-spacing:-.025em}
-.tora-completion-card>p{margin:0;line-height:1.5}
-.tora-completion-provenance{font-size:12px;color:var(--muted)}
-.tora-completion-metrics{display:flex;flex-wrap:wrap;gap:8px}
-.tora-completion-metrics span{background:var(--paper,#fff);border:1px solid var(--border-soft);border-radius:7px;padding:7px 9px;font-size:11px;font-weight:750}
 .tora-open-editor{min-height:46px;font-size:15px}
-.tora-auto-open{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);font-weight:650;cursor:pointer}
-.tora-auto-open input{margin:0;accent-color:#24735a}
-.tora-build-failure{display:grid;gap:10px}
-.tora-build-failure>p{margin:0;line-height:1.5;font-size:13px}
 @media(max-width:560px){.tora-completion-card h2{font-size:21px}.tora-build-progress-head{align-items:flex-start}.tora-completion-top{gap:8px}}
 .review-win-sound-controls {
   display: flex;
@@ -977,14 +944,18 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
 .tora-template-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 
 /* Preview Device Presets & Ad Safe-Area Overlay */
-.review-preview[data-device="small-phone"]{width:min(100%,320px,calc(max(320px,100dvh - 220px) * .563))}
-.review-preview[data-device="small-phone"] .review-screen{aspect-ratio:320 / 568}
-.review-preview[data-device="modern-phone"]{width:min(100%,385px,calc(max(350px,100dvh - 220px) * .462))}
-.review-preview[data-device="modern-phone"] .review-screen{aspect-ratio:390 / 700}
-.review-preview[data-device="tablet"]{width:min(100%,460px,calc(max(350px,100dvh - 220px) * .75))}
-.review-preview[data-device="tablet"] .review-screen{aspect-ratio:768 / 1024}
-.review-preview[data-device="landscape-phone"]{width:min(100%,680px)}
-.review-preview[data-device="landscape-phone"] .review-screen{aspect-ratio:844 / 390}
+.review-preview[data-device="small-phone"][data-orientation="portrait"]{width:min(100%,320px,calc(max(320px,100dvh - 220px) * .563))}
+.review-preview[data-device="small-phone"][data-orientation="portrait"] .review-screen{aspect-ratio:320 / 568}
+.review-preview[data-device="modern-phone"][data-orientation="portrait"]{width:min(100%,385px,calc(max(350px,100dvh - 220px) * .462))}
+.review-preview[data-device="modern-phone"][data-orientation="portrait"] .review-screen{aspect-ratio:390 / 700}
+.review-preview[data-device="tablet"][data-orientation="portrait"]{width:min(100%,460px,calc(max(350px,100dvh - 220px) * .75))}
+.review-preview[data-device="tablet"][data-orientation="portrait"] .review-screen{aspect-ratio:768 / 1024}
+.review-preview[data-device="small-phone"][data-orientation="landscape"]{width:min(100%,568px)}
+.review-preview[data-device="small-phone"][data-orientation="landscape"] .review-screen{aspect-ratio:568 / 320}
+.review-preview[data-device="modern-phone"][data-orientation="landscape"]{width:min(100%,680px)}
+.review-preview[data-device="modern-phone"][data-orientation="landscape"] .review-screen{aspect-ratio:700 / 390}
+.review-preview[data-device="tablet"][data-orientation="landscape"]{width:min(100%,680px)}
+.review-preview[data-device="tablet"][data-orientation="landscape"] .review-screen{aspect-ratio:1024 / 768}
 
 .tora-safe-overlay{position:absolute;inset:0;pointer-events:none;z-index:8}
 .tora-safe-zone{

@@ -6,9 +6,7 @@ import {chromium} from 'playwright';
 import {ProjectStore} from './lean/project-store.mjs';
 import {EditorState} from './lean/editor-state.mjs';
 import {NativeService} from './lean/native/service.mjs';
-import {NativeAgentTools} from './lean/native/agent-tools.mjs';
-import {createHarvestConcept} from './lean/native/author-harvest.mjs';
-import {authorSkyBlasterThroughService} from './lean/native/author-fps.mjs';
+import {materializeDemo} from './lean/native/demos.mjs';
 import {lowerAssets} from './lean/native/assets.mjs';
 import {materializeVariant} from './lean/native/variants.mjs';
 import {reviewRuntimeBundle} from './lean/native/compiler.mjs';
@@ -16,13 +14,12 @@ import {acceptsTargetBytes,getNetworkTarget} from './lean/native/network-targets
 import {closeSharedBrowser} from './lean/native/browser-pool.mjs';
 
 const root=await mkdtemp(resolve('reports/ua-workflow-bench-'));
-const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),tools=new NativeAgentTools(service),report={format:'tora-ua-workflow-bench-1',fixtures:{},boundary:{}};
+const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),report={format:'tora-ua-workflow-bench-1',fixtures:{},boundary:{}};
 const time=async fn=>{const start=performance.now(),value=await fn();return {ms:Number((performance.now()-start).toFixed(2)),value};};
 try{
- const concept=await createHarvestConcept();concept.product.storeUrl='https://play.google.com/store/apps/details?id=com.tora.benchmark';
- await tools.run({command:'compose',id:'bench-harvest',name:'Tiny Harvest',concept});await authorSkyBlasterThroughService(service,'bench-sky-blaster');
+ await materializeDemo(service,'tiny-harvest');await materializeDemo(service,'sky-blaster');
  const runtime=await reviewRuntimeBundle(),browser=await chromium.launch({headless:true});
- for(const [fixture,id]of [['Tiny Harvest (2D)','bench-harvest'],['Sky Blaster 3D (3D)','bench-sky-blaster']]){
+ for(const [fixture,id]of [['Tiny Harvest (2D)','tiny-harvest'],['Sky Blaster 3D (3D)','sky-blaster']]){
   const current=await service.read(id),assets=await lowerAssets(resolve(root,id),current.project.assets),entry={budget:{},preview:{}};
   entry.budget.cold=await time(()=>service.estimateBudget(id,{target:'unity-ads-ua-playable'}));
   await service.build(id,current.project,'unity-ads-ua-playable');entry.budget.warm=await time(()=>service.estimateBudget(id,{target:'unity-ads-ua-playable'}));
@@ -38,9 +35,9 @@ try{
   entry.preview.locale=await measure(localized);entry.preview.gameplayDelta=await measure(gameplay);await page.close();report.fixtures[fixture]=entry;
  }
  await browser.close();
- const targets=['unity-ads-ua-playable','mintegral-appgrowth-zip'],current=await service.read('bench-harvest');
- const parallelService=new NativeService(store,new EditorState(store),{useVerifyCache:false}),parallel=await time(()=>parallelService.exportBatch('bench-harvest',{revisionId:current.revisionId,targets,outputDir:resolve(root,'parallel')}));
- const serialService=new NativeService(store,new EditorState(store),{useVerifyCache:false});let serialMs=0;const serialStart=performance.now();for(const target of targets)await serialService.export('bench-harvest',{revisionId:current.revisionId,target});serialMs=performance.now()-serialStart;
+ const targets=['unity-ads-ua-playable','mintegral-appgrowth-zip'],current=await service.read('tiny-harvest');
+ const parallelService=new NativeService(store,new EditorState(store),{useVerifyCache:false}),parallel=await time(()=>parallelService.exportBatch('tiny-harvest',{revisionId:current.revisionId,targets,outputDir:resolve(root,'parallel')}));
+ const serialService=new NativeService(store,new EditorState(store),{useVerifyCache:false});let serialMs=0;const serialStart=performance.now();for(const target of targets)await serialService.export('tiny-harvest',{revisionId:current.revisionId,target});serialMs=performance.now()-serialStart;
  report.fixtures['Tiny Harvest (2D)'].exports={parallelMs:parallel.ms,serialMs:Number(serialMs.toFixed(2)),speedup:Number((serialMs/parallel.ms).toFixed(2)),outputs:parallel.value.exports.map(row=>row.output)};
  report.boundary={unity4999999:acceptsTargetBytes(getNetworkTarget('unity-ads-ua-playable'),4999999),unity5000000:acceptsTargetBytes(getNetworkTarget('unity-ads-ua-playable'),5000000)};
  await writeFile(resolve(root,'benchmark.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({...report,report:resolve(root,'benchmark.json')},null,2));

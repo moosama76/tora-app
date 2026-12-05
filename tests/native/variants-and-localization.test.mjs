@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createHarvestConcept} from '../../scripts/lean/native/author-harvest.mjs';
+import {fixtureProject,importFixture} from '../helpers/native-fixture.mjs';
 import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
@@ -18,7 +18,6 @@ import {lowerAssets} from '../../scripts/lean/native/assets.mjs';
 import {reviewRuntimeBundle} from '../../scripts/lean/native/compiler.mjs';
 import {hash} from '../../scripts/lean/native/compiler.mjs';
 import {closeSharedBrowser} from '../../scripts/lean/native/browser-pool.mjs';
-import {strategicConcept} from '../helpers/native-concept.mjs';
 
 const run=promisify(execFile);
 const jaCopy=new Map([
@@ -41,13 +40,13 @@ function locale(project,id,language){
 }
 async function harvestFixture(t){
  await mkdir('.tora',{recursive:true});const root=await mkdtemp(resolve('.tora/variant-acceptance-'));t.after(()=>rm(root,{recursive:true,force:true}));
- t.after(()=>closeSharedBrowser());const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),tools=new NativeAgentTools(service),concept=await createHarvestConcept();concept.product.storeUrl='https://play.google.com/store/apps/details?id=com.tora.harvest';
- const composed=await tools.run({command:'compose',id:'harvest-locales',name:'Tiny Harvest',concept}),current=await service.read('harvest-locales',composed.expected.revisionId);
+ t.after(()=>closeSharedBrowser());const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),tools=new NativeAgentTools(service);
+ await importFixture(service,'tiny-harvest');const current=await service.read('tiny-harvest');
  return {root,store,service,tools,current};
 }
 
 test('locale overlays cover component, variable and runtime copy with deterministic pixel fallback',async()=>{
- const concept=await createHarvestConcept(),composition=(await import('../../scripts/lean/native/concept.mjs')).composeNativeConcept(concept),project=(await import('../../scripts/lean/native/document.mjs')).applyOperations((await import('../../scripts/lean/native/document.mjs')).emptyProject({id:'locale-unit',name:'Locale'}),composition.operations).project;
+ const {project}=await fixtureProject('tiny-harvest','locale-unit');
  const variant=locale(project,'ja','ja'),materialized=materializeVariant(project,variant),validation=validateVariantStore({format:'tora-variants-1',revision:0,variants:[variant]},project,{failOnOrphans:true});
  assert.equal(validation.valid,true,JSON.stringify(validation));assert.equal(materialized.creativeBrief.language,'ja');assert.equal(materialized.base.storeUrl,variant.storeUrl);
  for(const component of materialized.components.filter(component=>component.contract==='native.text.v1'))assert.notEqual(component.parameters.fontFamily,'pixel');
@@ -102,8 +101,8 @@ test('orphans fail only their own variant and failed deletes leave the store rev
 
 test('Match Restore localization distinguishes gameplay hints from the final CTA by default',async t=>{
  await mkdir('.tora',{recursive:true});const root=await mkdtemp(resolve('.tora/match-locale-'));t.after(()=>rm(root,{recursive:true,force:true}));t.after(()=>closeSharedBrowser());
- const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),tools=new NativeAgentTools(service),concept=strategicConcept(),id='match-locale';
- await tools.run({command:'compose',id,name:'Match Restore',concept});const current=await service.read(id),variant=locale(current.project,'ja','ja');await service.upsertVariant(id,variant,{expectedVariantRevision:0});
+ const store=new ProjectStore(root),service=new NativeService(store,new EditorState(store)),id='strategic-restoration';
+ await importFixture(service,id);const current=await service.read(id),variant=locale(current.project,'ja','ja');await service.upsertVariant(id,variant,{expectedVariantRevision:0});
  const exported=await service.export(id,{revisionId:current.revisionId,target:'standalone-browser-draft',variantId:'ja'}).catch(error=>{assert.fail(JSON.stringify({blockers:error.creativeQa?.blockers,states:error.creativeQa?.states,error}));});assert.equal(exported.creativeQa.ok,true,JSON.stringify(exported.creativeQa.blockers));
 });
 

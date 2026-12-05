@@ -7,7 +7,7 @@ import {lowerAssets} from './assets.mjs';
 import {loadCatalog} from './catalog-cache.mjs';
 import {check,exact} from './document.mjs';
 import {isAudioMime} from './media-validate.mjs';
-import {stageAudio} from './review-agent-tools.mjs';
+import {stageAudio} from './audio-assets.mjs';
 
 export const winCueCatalog = Object.freeze({
  'arcade-rise': Object.freeze({catalogId:'kenney-music-jingles/audio/victory.wav',label:'Arcade rise'}),

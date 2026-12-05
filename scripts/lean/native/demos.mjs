@@ -5,10 +5,7 @@ import {ProjectStore} from '../project-store.mjs';
 import {EditorState} from '../editor-state.mjs';
 import {NativeService} from './service.mjs';
 import {NativeReview} from './review.mjs';
-import {NativeAgentTools} from './agent-tools.mjs';
-import {createHarvestConcept} from './author-harvest.mjs';
-import {authorProjectThroughService} from './author-primitive-proofs.mjs';
-import {authorSkyBlasterThroughService} from './author-fps.mjs';
+import {importProjectFile} from './local-bundle.mjs';
 import {closeSharedBrowser} from './browser-pool.mjs';
 import {networkTargetIds} from './network-targets.mjs';
 import {PACKAGE_ROOT} from '../runtime-paths.mjs';
@@ -90,9 +87,14 @@ async function removeProjectDir(service,projectId){
  }
 }
 
+async function demoFixtureAvailable(rawId){
+ try{return (await stat(resolve(PACKAGE_ROOT,'source/showcase',resolveDemoId(rawId)+'.tora.json'))).isFile();}
+ catch{return false;}
+}
+
 export async function demoAssetsAvailable(rawId){
- const plans=DEMO_ASSET_PLANS[resolveDemoId(rawId)];
- if(!plans)return false;
+ const id=resolveDemoId(rawId),plans=DEMO_ASSET_PLANS[id];
+ if(!plans||!await demoFixtureAvailable(id))return false;
  try{
   const paths=await Promise.all(plans.map(async relative=>{
    const planPath=resolve(PACKAGE_ROOT,relative);
@@ -120,18 +122,10 @@ export async function materializeDemo(service,rawId,{overwrite=false}={}){
   };
  }
  if(!await demoAssetsAvailable(id))throw Error('E_DEMO_ASSETS_UNAVAILABLE');
- // Clean any empty draft or overwritten directory before authoring cleanly through NativeService
+ // Import the preserved editable native fixture instead of running an authoring script.
  await removeProjectDir(service,id);
- if(id==='tiny-harvest'){
-  const agent=new NativeAgentTools(service);
-  await agent.run({command:'compose',id,concept:await createHarvestConcept()});
- }else if(id==='traffic-tycoon'){
-  await authorProjectThroughService(service,'traffic',id);
- }else if(id==='mini-golf'){
-  await authorProjectThroughService(service,'golf',id);
- }else if(id==='sky-blaster'){
-  await authorSkyBlasterThroughService(service,id);
- }
+ const fixture=await readFile(resolve(PACKAGE_ROOT,'source/showcase',id+'.tora.json'),'utf8');
+ await importProjectFile(service,fixture,{copy:false});
  return {
   id,projectId:id,name:meta.name,genre:meta.genre,tagline:meta.tagline,
   created:true,editorUrl:`/?project=${encodeURIComponent(id)}`,
@@ -178,9 +172,6 @@ export async function buildDemoSeed(rawId,rootDir=resolve(import.meta.dirname,'.
   const cleanMetadata={
    ...metadata,
    requests:[],
-   passesUsed:0,
-   feedbackModel:undefined,
-   paidFeedbackModel:undefined,
   };
   return {
    id:meta.id,

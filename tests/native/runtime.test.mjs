@@ -742,12 +742,9 @@ test('auditSceneLayout blocks incomplete backdrops, overlapping panel content, o
 });
 
 test('star-salvage seekReview motion actively steers to catch and settle every moment cleanly',async()=>{
- const {createSalvageConcept}=await import('../../scripts/lean/native/author-salvage.mjs');
- const {composeNativeConcept}=await import('../../scripts/lean/native/concept.mjs');
- const {applyOperations,emptyProject}=await import('../../scripts/lean/native/document.mjs');
+ const {fixtureProject}=await import('../helpers/native-fixture.mjs');
  const {mountNative}=await import('../../scripts/lean/native/runtime.mjs');
- const concept=await createSalvageConcept(),composition=composeNativeConcept(concept);
- const {project}=applyOperations(emptyProject({id:'salvage-seek',name:'Star Salvage'}),composition.operations);
+ const {project}=await fixtureProject('star-salvage','salvage-seek');
  const ctx=new Proxy({globalAlpha:1,measureText:text=>({width:String(text).length*10})},{get:(o,k)=>k in o?o[k]:()=>{}});
  const canvas={clientWidth:390,clientHeight:700,width:390,height:700,getBoundingClientRect:()=>({left:0,top:0,width:390,height:700}),addEventListener(){},removeEventListener(){},getContext:()=>ctx};
  let queued;

@@ -43,7 +43,7 @@ test('non-technical APIs: starters, .tora.json import, quick-edit with pixel fal
   assert.equal(reviewRes.status, 200);
   const review = await reviewRes.json();
   assert.ok(review.moments.some(m => m.id === 'end-card'), 'starter must expose end-card moment');
-  assert.ok(review.targets.some(item => item.id === 'cta'), 'starter must expose Install button target');
+  assert.ok(review.scopes.some(item => item.id === 'scene.win.cta'), 'starter must expose the Install button record scope');
   assert.ok(review.quickEdit.texts.length >= 3);
   assert.ok(review.quickEdit.colors.length >= 2);
   assert.ok(review.quickEdit.timings.length >= 1);
@@ -159,12 +159,12 @@ test('non-technical Playwright E2E: 1-click template, Quick Edit, device/safe-ar
 
   // 1. Visit Studio Home (/?view=new) — verify Templates strip & Import .tora.json button are visible with zero API key!
   await page.goto(origin + '/?view=new', {waitUntil: 'networkidle'});
-  await page.waitForSelector('.tora-template-card[data-template-id="tap-targets"]');
-  assert.equal(await page.locator('#intake-import-btn').isVisible(), true);
+  await page.waitForSelector('.tora-template-card[data-starter-id="tap-targets"]');
+  assert.equal(await page.locator('#launcher-import').isVisible(), true);
   await page.screenshot({path: resolve(shotDir, '01-studio-home-templates.png'), fullPage: true});
 
   // 2. Click 1-click template "Pit Stop Dash" (tap-targets) — lands directly in live Studio Editor!
-  await page.click('.tora-template-card[data-template-id="tap-targets"]');
+  await page.click('.tora-template-card[data-starter-id="tap-targets"]');
   await page.waitForURL(/\?project=pit-stop-dash/);
   await page.waitForSelector('#review-before canvas');
   await page.waitForSelector('#review-device:not([disabled])');
@@ -205,6 +205,17 @@ test('non-technical Playwright E2E: 1-click template, Quick Edit, device/safe-ar
   await page.screenshot({path: resolve(shotDir, '03-visual-localization-rtl.png')});
   await page.click('#review-variant-create');
   await page.locator('#review-variant-arabic[aria-pressed="true"]').waitFor();
+
+  // Quick Edit while Arabic variant is active updates only the variant, leaving Base ('RACE FREE') untouched!
+  await firstInput.fill('العب مجانا');
+  await page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first().click();
+  await page.waitForFunction(() => document.querySelector('#review-quick-edit-pane .tora-qe-card input[type="text"]')?.value === 'العب مجانا');
+  await page.click('#review-variant-base');
+  await page.locator('#review-variant-base[aria-pressed="true"]').waitFor();
+  assert.equal(await firstInput.inputValue(), 'RACE FREE');
+  await page.click('#review-variant-arabic');
+  await page.locator('#review-variant-arabic[aria-pressed="true"]').waitFor();
+  assert.equal(await firstInput.inputValue(), 'العب مجانا');
 
   // Edit existing Arabic variant, then delete it cleanly with 2-click safety confirmation
   await page.click('#review-variant-delta-summary');

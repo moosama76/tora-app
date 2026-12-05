@@ -4,51 +4,28 @@ import {createQuickEditPanel} from './quick-edit-panel.js';
 
 export const errorLabels = {
   E_NATIVE_STALE: 'This playable changed in another tab. Refresh before saving.',
-  E_REVIEW_STALE: 'This playable changed after your message was written. Send a new message on the latest version.',
-  E_REVIEW_LIMIT: 'This request reached its revision limit. Reuse the note to start a fresh request.',
+  E_REVIEW_STALE: 'This playable changed after your review note was written. Start a new review on the latest version.',
+  E_REVIEW_LIMIT: 'This request reached its note or storage limit. Start a fresh request.',
   E_REVIEW_CONFLICT: 'Two notes ask for conflicting changes. Adjust one and retry.',
   E_REVIEW_SCOPE: 'That change is outside the allowed scope.',
+  E_REVIEW_OUTSIDE_SCOPE: 'The proposed operations touch records outside the authorized review scope.',
+  E_REVIEW_ASSET_INGEST: 'Review proposals cannot ingest new asset bytes. Upload the asset separately and start a fresh review request.',
+  E_REVIEW_ARGUMENT: 'Invalid review request or proposal payload.',
+  E_REVIEW_EXISTS: 'A different review request or proposal already used that ID.',
+  E_REVIEW_STATUS: 'This review request is no longer in a state that accepts that action.',
+  E_REVIEW_NOT_FOUND: 'That review request could not be found.',
+  E_REVIEW_JOURNAL: 'Review journal format error.',
   E_REVIEW_NO_CHANGE: 'No changes were detected compared to the current values.',
   E_REVIEW_TEXT_FIT: 'That wording is too wide for the space or uses unsupported characters.',
   E_REVIEW_VALUE: 'That value is outside the allowed range.',
   E_REVIEW_BUILD: 'Tora could not package this update.',
-  E_REVIEW_MODEL_NOT_CONFIGURED: 'Connect an AI key (or use Quick Edit for free instant edits) to run open-ended chat revisions.',
-  E_REVIEW_MODEL_BUSY: 'A revision is already running.',
-  E_REVIEW_MODEL_RESPONSE: 'The AI returned a response Tora could not apply. Try rephrasing.',
-  E_REVIEW_AGENT_LIMIT: 'This request reached its step limit. Try a smaller, focused edit.',
-  E_MODEL_INPUT_LIMIT: 'This request is too large for the AI context limit. Try a smaller edit.',
-  E_REVIEW_NOTE_COVERAGE: 'The AI could not complete every note in this batch.',
+  E_REVIEW_NOTE_COVERAGE: 'The proposal did not cover every note in this review request.',
   E_REVIEW_OUTCOME_AUDIO_MISSING: 'The packaged preview did not play the requested win/loss sound.',
   E_REVIEW_OUTCOME_AUDIO_MISMATCH: 'The packaged preview played a different sound than requested.',
   E_REVIEW_WIN_AUDIO_MUST_BE_NEW: 'The chosen win sound is already used in this playable.',
-  E_REVIEW_KEY_FORMAT: 'Enter a valid API key (8+ characters, no spaces or line breaks).',
-  E_REVIEW_KEY_SAVE: 'Tora could not save the AI connection on this computer.',
-  E_MODEL_UNSUPPORTED_CAPABILITY: 'This model does not support full playable-ad creation (tool calling + vision). Choose Gemini, OpenAI, or Claude.',
-  E_MODEL_UNAVAILABLE: 'Your API key does not have access to that model. Pick another model or check your provider plan.',
-  E_MODEL_AUTH: 'The provider rejected that API key. Double-check the key and try again.',
-  E_MODEL_FORBIDDEN: 'This API key does not have permission for that model.',
-  E_MODEL_QUOTA: 'That API account reached its billing quota. Check your provider balance and retry.',
-  E_MODEL_FREE_ACCESS: 'This legacy free route requires an eligible GitHub account.',
-  E_MODEL_FREE_PROMPT_LIMIT: 'These notes exceed the legacy free prompt limit.',
-  E_MODEL_FREE_CAPACITY: 'The AI model is temporarily busy. Try again shortly.',
-  E_MODEL_RATE_LIMIT: 'Rate limit reached. Wait a moment and try again.',
-  E_MODEL_UPSTREAM: 'The AI provider is temporarily unavailable. Try again shortly.',
-  E_MODEL_REQUEST: 'The AI provider rejected this request. Check your key and model access.',
-  E_MODEL_HTTP: 'The AI provider rejected this request. Check your API key and account limits.',
-  E_MODEL_TIMEOUT: 'The AI provider took too long to respond.',
-  E_MODEL_TRANSPORT: 'Could not reach the AI provider. Check your internet connection.',
-  E_MODEL_INCOMPLETE: 'The AI returned an incomplete answer. Try again.',
   E_CREATIVE_QA: 'Creative QA found a layout, audio, or interaction issue to fix before exporting.',
-  E_INTAKE_HARVEST_MEDIA: 'Attach at least 5 distinct PNG/JPEG game sprites plus a WAV sound (or switch to Free assets).',
-  E_INTAKE_SALVAGE_MEDIA: 'Attach at least 4 distinct PNG/JPEG game sprites plus a WAV sound (or switch to Free assets).',
   E_NATIVE_ASSET_DECODE: 'One of those files could not be read as a valid PNG, JPEG, or WAV.',
   E_NATIVE_ASSET_SIZE: 'Upload raw files up to 8 MB; optimized delivery assets must fit 700 KB.',
-  E_INTAKE_ASSET_SIZE: 'Upload raw files up to 8 MB; Tora optimizes them automatically for ad delivery.',
-  E_INTAKE_MEDIA_REQUIRED: 'Attach your game art or audio files first, or switch to Free assets only.',
-  E_BYOK_NOT_CONFIGURED: 'Connect an AI key (Gemini, OpenAI, or Claude) to use AI generation or auto-translation.',
-  E_BUILD_CANCELLED: 'Build cancelled.',
-  E_BUILD_INTERRUPTED: 'The build was interrupted by a restart. Click Retry build to continue.',
-  E_CREATOR_TURN_CAP: 'The build reached its 12-step limit. Click Retry to continue from the saved draft.',
   E_ASSET_SOURCE_DISALLOWED: 'That asset source is blocked by your current Asset & sound source setting.',
   E_ASSET_STYLE_FAMILY: 'Keep visual artwork within one consistent art style family.',
   E_NATIVE_UNSUPPORTED_TARGET: 'That ad-network export target is not supported yet.',
@@ -129,6 +106,16 @@ export function variantTextDeltas(variant) {
     rows.push({kind: 'Text', id, text, detail: Object.keys(extras).length ? JSON.stringify(extras) : ''});
   }
   for (const [id, text] of Object.entries(variant?.actionTexts ?? {})) rows.push({kind: 'Action text', id, text, detail: ''});
+  for (const [id, override] of Object.entries(variant?.colors ?? {})) {
+    rows.push({kind: 'Color', id, text: Object.entries(override ?? {}).map(([k, v]) => `${k}: ${v}`).join(', '), detail: ''});
+  }
+  for (const [id, override] of Object.entries(variant?.behaviors ?? {})) {
+    rows.push({kind: 'Timing', id, text: Object.entries(override ?? {}).map(([k, v]) => `${k}: ${v}`).join(', '), detail: ''});
+  }
+  for (const [id, override] of Object.entries(variant?.assets ?? {})) {
+    rows.push({kind: 'Asset', id, text: override?.assetId ?? '', detail: override?.slotId ? `slot: ${override.slotId}` : ''});
+  }
+  if (variant?.storeUrl) rows.push({kind: 'Store URL', id: '$project.base', text: variant.storeUrl, detail: ''});
   return rows;
 }
 
@@ -376,494 +363,6 @@ export async function extractVideoKeyframes(file, {frameCount = 3} = {}) {
   }
 }
 
-const FALLBACK_VERIFIED_PROVIDERS = [
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyPlaceholder: 'AIza...',
-    defaultModel: 'gemini-4-hydrogen',
-    audioSummary: 'Native audio + Tora acoustic QA',
-    videoSummary: 'Native video + keyframes',
-    summary: 'Handles everything natively: vision, audio, video frames, and multi-turn playable tools.',
-    models: [
-      {id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', badge: 'Recommended', contextTokens: 1_000_000},
-      {id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', badge: 'Flagship', contextTokens: 1_000_000},
-      {id: 'gemini-4-neon', label: 'Gemini 4 Neon', badge: 'Frontier', contextTokens: 1_000_000},
-      {id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', badge: 'Fast', contextTokens: 1_000_000},
-    ],
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    keyUrl: 'https://platform.openai.com/api-keys',
-    keyPlaceholder: 'sk-...',
-    defaultModel: 'gpt-6.2-sol',
-    audioSummary: 'Tora acoustic QA + WAV catalog',
-    videoSummary: 'Extracted video keyframes',
-    summary: 'Strong tool calling and vision for scenes and video frames; sounds verified via Tora acoustic analysis.',
-    models: [
-      {id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', badge: 'Recommended', contextTokens: 1_000_000},
-      {id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', badge: 'Flagship', contextTokens: 1_050_000},
-      {id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', badge: 'Fast', contextTokens: 1_000_000},
-    ],
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic Claude',
-    keyUrl: 'https://console.anthropic.com/settings/keys',
-    keyPlaceholder: 'sk-ant-...',
-    defaultModel: 'claude-opus-5-5',
-    audioSummary: 'Tora acoustic QA + WAV catalog',
-    videoSummary: 'Extracted video keyframes',
-    summary: 'Precise multi-turn scene editing and vision for visuals and video frames; sounds verified via Tora acoustic analysis.',
-    models: [
-      {id: 'claude-opus-5-5', label: 'Claude Opus 5.5', badge: 'Recommended', contextTokens: 1_000_000},
-      {id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', badge: 'Fast', contextTokens: 1_000_000},
-      {id: 'claude-fable-5-2', label: 'Claude Fable 5.2', badge: 'Deep reasoning', contextTokens: 1_000_000},
-    ],
-  },
-  {
-    id: 'openai-compatible',
-    label: 'Custom / OpenRouter',
-    keyUrl: 'https://openrouter.ai/keys',
-    keyPlaceholder: 'sk-or-v1-...',
-    defaultModel: 'qwen/qwen3.8-max',
-    audioSummary: 'Tora acoustic QA + WAV catalog',
-    videoSummary: 'Extracted video keyframes (when vision enabled)',
-    summary: 'Connect OpenRouter, DeepSeek, Kimi, Qwen, GLM, or any custom/local OpenAI-compatible API.',
-    customEndpoint: true,
-    presets: [
-      {id: 'openrouter', label: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', keyPlaceholder: 'sk-or-v1-...', defaultModel: 'qwen/qwen3.8-max', vision: true, models: [{id: 'qwen/qwen3.8-max', label: 'Qwen 3.8 Max (OpenRouter)', badge: 'Recommended', contextTokens: 1_000_000, vision: true}, {id: 'moonshotai/kimi-k3.1-pro', label: 'Kimi K3.1 Pro (OpenRouter)', badge: 'Flagship', contextTokens: 1_000_000, vision: true}, {id: 'z-ai/glm-5.3-flash', label: 'GLM-5.3 Flash (OpenRouter)', badge: 'Fast', contextTokens: 1_000_000, vision: true}, {id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro (OpenRouter)', badge: 'Coding', contextTokens: 128_000, vision: false}]},
-      {id: 'deepseek', label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', keyUrl: 'https://platform.deepseek.com/api_keys', keyPlaceholder: 'sk-...', defaultModel: 'deepseek-chat', vision: false, models: [{id: 'deepseek-chat', label: 'DeepSeek Chat', badge: 'Recommended', contextTokens: 128_000, vision: false}, {id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', badge: 'Reasoning', contextTokens: 128_000, vision: false}]},
-      {id: 'kimi', label: 'Kimi (Moonshot)', endpoint: 'https://api.moonshot.ai/v1', keyUrl: 'https://platform.moonshot.ai/console/api-keys', keyPlaceholder: 'sk-...', defaultModel: 'kimi-k3.1-pro', vision: true, models: [{id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', badge: 'Recommended', contextTokens: 1_000_000, vision: true}, {id: 'kimi-k3', label: 'Kimi K3', badge: 'Balanced', contextTokens: 1_000_000, vision: true}, {id: 'kimi-k2.7-code', label: 'Kimi K2.7 Code', badge: 'Coding', contextTokens: 256_000, vision: true}]},
-      {id: 'qwen', label: 'Qwen (Alibaba)', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://modelstudio.console.alibabacloud.com/', keyPlaceholder: 'sk-...', defaultModel: 'qwen3.8-max', vision: true, models: [{id: 'qwen3.8-max', label: 'Qwen 3.8 Max', badge: 'Recommended', contextTokens: 1_000_000, vision: true}, {id: 'qwen3.7-plus', label: 'Qwen 3.7 Plus', badge: 'Balanced', contextTokens: 1_000_000, vision: true}, {id: 'qwen3.8-flash', label: 'Qwen 3.8 Flash', badge: 'Fast', contextTokens: 1_000_000, vision: true}]},
-      {id: 'glm', label: 'GLM (Z.ai)', endpoint: 'https://api.z.ai/api/paas/v4', keyUrl: 'https://z.ai/manage-apikey/apikey-list', keyPlaceholder: 'Paste Z.ai / BigModel key', defaultModel: 'glm-5.3-flash', vision: true, models: [{id: 'glm-5.3-flash', label: 'GLM-5.3 Flash', badge: 'Recommended', contextTokens: 1_000_000, vision: true}, {id: 'glm-5.3', label: 'GLM-5.3', badge: 'Flagship', contextTokens: 1_000_000, vision: false}, {id: 'glm-5v-turbo', label: 'GLM-5V Turbo', badge: 'Vision', contextTokens: 256_000, vision: true}]},
-      {id: 'custom', label: 'Custom / Local', endpoint: '', keyUrl: '', keyPlaceholder: 'API key (or "local" for Ollama/vLLM)', defaultModel: '', vision: true, models: []},
-    ],
-    models: [{id: 'qwen/qwen3.8-max', label: 'Qwen 3.8 Max (OpenRouter)', badge: 'Recommended', contextTokens: 1_000_000, vision: true}],
-  },
-];
-
-export function createApiConnectionController({pillButton, onStatusChange} = {}) {
-  let status = {configured: false, supportedProviders: FALLBACK_VERIFIED_PROVIDERS};
-  let selectedProviderId = 'gemini';
-  let selectedModelId = 'gemini-4-hydrogen';
-  let selectedPresetId = 'openrouter';
-  let customEndpoint = 'https://openrouter.ai/api/v1';
-  let customVision = true;
-  let discoveredModels = {};
-  let busy = false;
-
-  const dialog = document.createElement('dialog');
-  dialog.className = 'tora-modal';
-  dialog.setAttribute('aria-labelledby', 'tora-api-modal-title');
-  dialog.innerHTML = `
-    <div class="tora-modal-card">
-      <div class="tora-modal-head">
-        <div>
-          <h2 id="tora-api-modal-title">Connect AI for custom builds &amp; chat edits</h2>
-          <p class="tora-modal-sub">Templates, Quick Edit, localization variants, and all 7 ad-network exports work free without a key. Add a Gemini, OpenAI, Claude, or compatible key to build custom playables or auto-translate.</p>
-        </div>
-        <button type="button" class="tora-modal-close" id="tora-api-close" aria-label="Close">×</button>
-      </div>
-      <div class="tora-api-current" id="tora-api-current" hidden></div>
-      <div class="tora-provider-grid" id="tora-provider-grid" role="radiogroup" aria-label="Verified AI providers"></div>
-      <form class="tora-api-form" id="tora-api-form">
-        <div class="tora-compat-fields" id="tora-compat-fields" hidden>
-          <div class="tora-preset-row" id="tora-preset-row" role="group" aria-label="OpenAI-compatible presets"></div>
-          <label>API Base URL
-            <input id="tora-api-endpoint" type="text" inputmode="url" maxlength="512" autocomplete="off" spellcheck="false" placeholder="https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1">
-          </label>
-        </div>
-        <div class="tora-api-row">
-          <label id="tora-api-model-wrap">Model
-            <select id="tora-api-model"></select>
-          </label>
-          <a id="tora-api-get-key" class="tora-key-link" target="_blank" rel="noopener noreferrer">Get API key ↗</a>
-        </div>
-        <label id="tora-api-custom-model-wrap" hidden>Model ID (or pick above)
-          <input id="tora-api-custom-model" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="e.g. qwen/qwen3.8-max, deepseek-chat, kimi-k3.1-pro">
-        </label>
-        <label class="tora-vision-check" id="tora-api-vision-wrap" hidden>
-          <input id="tora-api-vision" type="checkbox" checked>
-          <span>Model supports vision (inspects Creative QA screenshots)</span>
-        </label>
-        <div class="tora-cap-row" id="tora-cap-row" aria-label="Verified capabilities"></div>
-        <p class="tora-api-note" id="tora-api-media-note"></p>
-        <label>Your API key
-          <input id="tora-api-key" type="password" required maxlength="4096" autocomplete="off" spellcheck="false" placeholder="Paste your API key">
-        </label>
-        <div class="tora-modal-actions">
-          <button type="submit" class="review-primary" id="tora-api-save">Verify &amp; connect</button>
-          <button type="button" id="tora-api-fetch-models">Load models from key</button>
-          <button type="button" id="tora-api-disconnect" hidden>Disconnect</button>
-        </div>
-        <p class="review-error" id="tora-api-error" role="alert"></p>
-        <p class="tora-api-footnote">Your key is verified directly with the provider, saved privately on this computer, and never included in exported ads. Already use an MCP-compatible AI app (Cursor, Gemini CLI, Codex, Claude, Perch, etc.)? Connect Tora via local MCP at $0 extra API cost.</p>
-      </form>
-    </div>
-  `;
-  document.body.append(dialog);
-
-  const $ = id => dialog.querySelector('#' + id);
-  const providersList = () => status.supportedProviders?.length ? status.supportedProviders : FALLBACK_VERIFIED_PROVIDERS;
-  const activePresetFor = provider => {
-    const presets = provider?.presets ?? [];
-    return presets.find(item => item.id === selectedPresetId) ?? presets[0] ?? null;
-  };
-  const cacheKeyFor = provider => provider.id === 'openai-compatible'
-    ? `openai-compatible:${selectedPresetId}:${customEndpoint}`
-    : provider.id;
-  const modelsForProvider = provider => {
-    const preset = provider.id === 'openai-compatible' ? activePresetFor(provider) : null;
-    const baseModels = preset ? [...(preset.models ?? [])] : [...(provider.models ?? [])];
-    const cached = discoveredModels[cacheKeyFor(provider)];
-    const list = cached?.length ? [...cached] : baseModels;
-    if (status.verified && status.provider === provider.id && status.model && !list.some(item => item.id === status.model)) {
-      if (provider.id !== 'openai-compatible' || status.endpoint === customEndpoint) {
-        list.unshift({
-          id: status.model,
-          label: status.modelLabel || status.model,
-          badge: 'Connected',
-          contextTokens: null,
-          vision: status.capabilities?.vision,
-        });
-      }
-    }
-    return list;
-  };
-
-  function formatContext(tokens) {
-    if (!tokens) return '';
-    return tokens >= 1_000_000 ? (tokens / 1_000_000) + 'M context' : Math.round(tokens / 1000) + 'K context';
-  }
-
-  function updatePill() {
-    if (!pillButton) return;
-    if (status.configured) {
-      pillButton.dataset.connected = 'true';
-      pillButton.textContent = status.verified ? (status.modelLabel || status.model || 'API connected') + ' ✓' : (status.modelLabel || 'Legacy API');
-      pillButton.title = status.verified
-        ? `Connected to ${status.providerLabel} (${status.modelLabel})`
-        : 'Legacy text-only connection. Click to switch to a verified playable-ready API.';
-    } else {
-      pillButton.dataset.connected = 'false';
-      pillButton.textContent = 'Connect AI';
-      pillButton.title = 'Optional: connect Gemini, OpenAI, Claude, or another AI key for custom builds and auto-translation';
-    }
-  }
-
-  function renderCapabilities() {
-    const provider = providersList().find(item => item.id === selectedProviderId) ?? providersList()[0];
-    if (!provider) return;
-    const isCompat = provider.id === 'openai-compatible';
-    const preset = isCompat ? activePresetFor(provider) : null;
-    const list = modelsForProvider(provider);
-    const model = list.find(item => item.id === selectedModelId) ?? list[0] ?? null;
-    selectedProviderId = provider.id;
-
-    const keyUrl = isCompat ? (preset?.keyUrl || '') : provider.keyUrl;
-    const keyLink = $('tora-api-get-key');
-    keyLink.hidden = !keyUrl;
-    if (keyUrl) keyLink.href = keyUrl;
-    $('tora-api-key').placeholder = (isCompat && preset?.keyPlaceholder) || provider.keyPlaceholder || 'Paste your API key';
-    $('tora-api-media-note').textContent = provider.summary;
-
-    const visionEnabled = isCompat ? customVision : true;
-    const caps = [
-      {text: '✓ Scene tools & JSON'},
-      visionEnabled ? {text: '✓ Vision'} : {text: '⚠ Text-only (no screenshot review)', warn: true},
-      {text: '✓ Audio: ' + provider.audioSummary},
-      {text: '✓ Video: ' + (visionEnabled ? 'Extracted video keyframes' : 'Disabled (text-only)')},
-      ...(model?.contextTokens ? [{text: '✓ ' + formatContext(model.contextTokens)}] : []),
-    ];
-    $('tora-cap-row').replaceChildren(...caps.map(item => reviewElement('span', item.text, item.warn ? 'tora-cap-pill tora-cap-pill-warn' : 'tora-cap-pill')));
-  }
-
-  function renderPresets(provider) {
-    const isCompat = provider.id === 'openai-compatible';
-    $('tora-compat-fields').hidden = !isCompat;
-    $('tora-api-custom-model-wrap').hidden = !isCompat;
-    $('tora-api-vision-wrap').hidden = !isCompat;
-    $('tora-api-endpoint').required = isCompat;
-    $('tora-api-custom-model').required = isCompat;
-    if (!isCompat) return;
-
-    const presets = provider.presets ?? [];
-    if (!presets.some(item => item.id === selectedPresetId)) selectedPresetId = presets[0]?.id ?? 'openrouter';
-    $('tora-preset-row').replaceChildren(...presets.map(preset => {
-      const btn = reviewElement('button', preset.label, 'tora-preset-btn');
-      btn.type = 'button';
-      const active = preset.id === selectedPresetId;
-      btn.dataset.active = String(active);
-      btn.setAttribute('aria-pressed', String(active));
-      btn.onclick = () => {
-        selectedPresetId = preset.id;
-        customEndpoint = preset.endpoint;
-        selectedModelId = preset.defaultModel;
-        customVision = preset.vision !== false;
-        $('tora-api-endpoint').value = customEndpoint;
-        $('tora-api-custom-model').value = selectedModelId;
-        $('tora-api-vision').checked = customVision;
-        renderPresets(provider);
-        renderModels();
-      };
-      return btn;
-    }));
-    $('tora-api-endpoint').value = customEndpoint;
-    $('tora-api-vision').checked = customVision;
-  }
-
-  function renderModels() {
-    const provider = providersList().find(item => item.id === selectedProviderId) ?? providersList()[0];
-    if (!provider) return;
-    const isCompat = provider.id === 'openai-compatible';
-    const list = modelsForProvider(provider);
-    const select = $('tora-api-model');
-    const selectWrap = $('tora-api-model-wrap');
-    if (list.length) {
-      selectWrap.hidden = false;
-      select.required = !isCompat;
-      if (!isCompat && !list.some(item => item.id === selectedModelId)) {
-        selectedModelId = list.some(item => item.id === provider.defaultModel) ? provider.defaultModel : (list[0]?.id || '');
-      }
-      select.replaceChildren(...list.map(model => {
-        const option = reviewElement('option', model.label + (model.badge ? ' · ' + model.badge : ''));
-        option.value = model.id;
-        return option;
-      }));
-      if (list.some(item => item.id === selectedModelId)) select.value = selectedModelId;
-    } else {
-      selectWrap.hidden = true;
-      select.required = false;
-      select.replaceChildren();
-    }
-    if (isCompat) {
-      $('tora-api-custom-model').value = selectedModelId || '';
-    }
-    renderCapabilities();
-  }
-
-  function renderModal() {
-    const providers = providersList();
-    if (!providers.some(item => item.id === selectedProviderId)) {
-      selectedProviderId = status.verified && status.provider ? status.provider : (providers[0]?.id ?? 'gemini');
-      selectedModelId = status.verified && status.model ? status.model : '';
-    }
-    const currentBox = $('tora-api-current');
-    if (status.configured) {
-      currentBox.hidden = false;
-      currentBox.replaceChildren(
-        reviewElement('strong', status.verified ? 'Connected: ' + status.providerLabel + ' · ' + status.modelLabel : 'Legacy connection active'),
-        reviewElement('span', status.keyHint ? 'Key ' + status.keyHint : ''),
-      );
-      $('tora-api-disconnect').hidden = false;
-    } else {
-      currentBox.hidden = true;
-      $('tora-api-disconnect').hidden = true;
-    }
-
-    $('tora-provider-grid').replaceChildren(...providers.map(provider => {
-      const card = reviewElement('button', '', 'tora-provider-card');
-      card.type = 'button';
-      card.setAttribute('role', 'radio');
-      const active = provider.id === selectedProviderId;
-      card.setAttribute('aria-checked', String(active));
-      card.dataset.active = String(active);
-      const tag = provider.id === 'gemini'
-        ? 'Native audio & video'
-        : provider.id === 'openai-compatible'
-          ? 'OpenRouter, DeepSeek, Kimi, Qwen, GLM'
-          : 'Vision + Tora audio QA';
-      card.append(
-        reviewElement('strong', provider.label),
-        reviewElement('span', tag, 'tora-provider-tag'),
-      );
-      card.onclick = () => {
-        selectedProviderId = provider.id;
-        if (provider.id === 'openai-compatible') {
-          const preset = activePresetFor(provider);
-          if (preset && !customEndpoint) customEndpoint = preset.endpoint;
-          selectedModelId = preset?.defaultModel ?? provider.defaultModel;
-          customVision = preset?.vision !== false;
-        } else {
-          selectedModelId = provider.defaultModel;
-        }
-        renderModal();
-      };
-      return card;
-    }));
-    const activeProvider = providers.find(item => item.id === selectedProviderId) ?? providers[0];
-    renderPresets(activeProvider);
-    renderModels();
-  }
-
-  async function refresh() {
-    try {
-      status = await reviewRequest('/api/review/connection');
-      if (status.verified && status.provider) {
-        selectedProviderId = status.provider;
-        selectedModelId = status.model;
-        if (status.provider === 'openai-compatible') {
-          if (status.preset) selectedPresetId = status.preset;
-          if (status.endpoint) customEndpoint = status.endpoint;
-          customVision = status.capabilities?.vision !== false;
-        }
-      }
-      updatePill();
-      onStatusChange?.(status);
-    } catch {
-      updatePill();
-    }
-    return status;
-  }
-
-  function open(prefillMessage = '') {
-    $('tora-api-error').textContent = prefillMessage;
-    renderModal();
-    if (!dialog.open) dialog.showModal();
-    $('tora-api-key').focus();
-  }
-
-  function close() {
-    if (dialog.open) dialog.close();
-  }
-
-  $('tora-api-close').onclick = close;
-  dialog.addEventListener('click', event => {
-    if (event.target === dialog) close();
-  });
-  $('tora-api-model').onchange = event => {
-    selectedModelId = event.target.value;
-    if (selectedProviderId === 'openai-compatible') {
-      $('tora-api-custom-model').value = selectedModelId;
-      const provider = providersList().find(item => item.id === 'openai-compatible');
-      const match = modelsForProvider(provider).find(item => item.id === selectedModelId);
-      if (typeof match?.vision === 'boolean') {
-        customVision = match.vision;
-        $('tora-api-vision').checked = customVision;
-      }
-    }
-    renderCapabilities();
-  };
-  $('tora-api-endpoint').oninput = event => {
-    customEndpoint = event.target.value.trim();
-  };
-  $('tora-api-custom-model').oninput = event => {
-    selectedModelId = event.target.value.trim();
-  };
-  $('tora-api-vision').onchange = event => {
-    customVision = event.target.checked;
-    renderCapabilities();
-  };
-
-  $('tora-api-form').onsubmit = async event => {
-    event.preventDefault();
-    if (busy) return;
-    const key = $('tora-api-key').value.trim();
-    if (!key) return;
-    const isCompat = selectedProviderId === 'openai-compatible';
-    const modelToSave = isCompat ? ($('tora-api-custom-model').value.trim() || selectedModelId) : selectedModelId;
-    const endpointToSave = isCompat ? $('tora-api-endpoint').value.trim() : undefined;
-    if (isCompat && (!endpointToSave || !modelToSave)) {
-      $('tora-api-error').textContent = 'Enter both an API Base URL and Model ID.';
-      return;
-    }
-    busy = true;
-    $('tora-api-error').textContent = '';
-    const saveBtn = $('tora-api-save');
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Verifying model access…';
-    try {
-      await reviewRequest('/api/review/connection', {
-        provider: selectedProviderId,
-        model: modelToSave,
-        apiKey: key,
-        ...(isCompat ? {endpoint: endpointToSave, preset: selectedPresetId, vision: customVision} : {}),
-      });
-      $('tora-api-key').value = '';
-      await refresh();
-      close();
-    } catch (error) {
-      $('tora-api-error').textContent = errorLabels[error.message] ?? error.message;
-    } finally {
-      busy = false;
-      saveBtn.disabled = false;
-      saveBtn.textContent = 'Verify & connect';
-    }
-  };
-
-  $('tora-api-fetch-models').onclick = async () => {
-    if (busy) return;
-    const key = $('tora-api-key').value.trim();
-    if (!key) {
-      $('tora-api-error').textContent = 'Paste your API key first to load your live account models.';
-      $('tora-api-key').focus();
-      return;
-    }
-    const isCompat = selectedProviderId === 'openai-compatible';
-    const endpointToQuery = isCompat ? $('tora-api-endpoint').value.trim() : undefined;
-    if (isCompat && !endpointToQuery) {
-      $('tora-api-error').textContent = 'Enter an API Base URL first.';
-      $('tora-api-endpoint').focus();
-      return;
-    }
-    busy = true;
-    $('tora-api-error').textContent = '';
-    const fetchBtn = $('tora-api-fetch-models');
-    fetchBtn.disabled = true;
-    fetchBtn.textContent = 'Loading models…';
-    try {
-      const result = await reviewRequest('/api/review/connection', {
-        action: 'models',
-        provider: selectedProviderId,
-        apiKey: key,
-        ...(isCompat ? {endpoint: endpointToQuery, preset: selectedPresetId} : {}),
-      });
-      if (!result.models?.length) {
-        $('tora-api-error').textContent = 'No playable-ready models were returned for this API key.';
-      } else {
-        const provider = providersList().find(item => item.id === selectedProviderId);
-        discoveredModels[cacheKeyFor(provider)] = result.models;
-        selectedModelId = result.models[0].id;
-        renderModels();
-      }
-    } catch (error) {
-      $('tora-api-error').textContent = errorLabels[error.message] ?? error.message;
-    } finally {
-      busy = false;
-      fetchBtn.disabled = false;
-      fetchBtn.textContent = 'Load models from key';
-    }
-  };
-
-  $('tora-api-disconnect').onclick = async () => {
-    if (busy) return;
-    busy = true;
-    $('tora-api-error').textContent = '';
-    try {
-      await reviewRequest('/api/review/connection', {action: 'disconnect'});
-      await refresh();
-      renderModal();
-    } catch (error) {
-      $('tora-api-error').textContent = errorLabels[error.message] ?? error.message;
-    } finally {
-      busy = false;
-    }
-  };
-
-  if (pillButton) pillButton.onclick = () => open();
-
-  return {
-    refresh,
-    open,
-    close,
-    getStatus: () => status,
-  };
-}
-
-
 function loadRuntime() {
   return new Promise((resolve, reject) => {
     const script = reviewElement('script');
@@ -883,17 +382,14 @@ function download(name, contents, mime) {
 }
 
 const statusLabels = {
-  waiting: 'Saved in chat',
-  claimed: 'Agent reviewing your message',
-  building: 'Building revision',
-  resolving: 'Working on your revision…',
-  'model-error': 'Could not complete automatically',
-  candidate: 'Revision ready to compare',
+  waiting: 'Waiting for external client',
+  claimed: 'Claimed by external client',
+  building: 'Building candidate',
+  candidate: 'Candidate ready to compare',
   promoted: 'Applied ✓',
   discarded: 'Discarded',
-  rejected: 'Revision blocked',
-  'needs-scope': 'Needs more scope',
-  'needs-clarification': 'Quick question for you',
+  rejected: 'Proposal blocked',
+  'needs-scope': 'Needs broader scope',
 };
 
 const playIcon = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5.5 3.6 16.2 10 5.5 16.4Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
@@ -995,7 +491,7 @@ function makePreview(figure, orientation, labelText, sharedImageCache) {
       playing = false;
       syncButton();
     },
-    state: () => runtime.state(),
+    state: () => runtime?.state?.(),
     capture: () => canvas.toDataURL('image/jpeg', .7).split(',')[1],
     pick: event => runtime.pickReview(event.clientX, event.clientY),
     outlines: (ids = []) => {
@@ -1059,7 +555,7 @@ export async function openReview(projectId, initialMetadata) {
   const $ = reviewShell(`
     <div class="tora-sandbox-banner" id="tora-sandbox-banner" hidden role="region" aria-label="Online Sandbox Notice">
       <span><strong>Online Sandbox:</strong> Edit text, colors, and variants live in your browser, or import/download <code>.tora.json</code>.</span>
-      <span class="tora-sandbox-sub">Run <code>npx @tora-editor/tora editor</code> locally for AI builds, asset compression, and verified ad-network packaging.</span>
+      <span class="tora-sandbox-sub">Run <code>npx @tora-editor/tora editor</code> locally for asset compression, Creative QA, and verified ad-network packaging.</span>
     </div>
     <header class="review-header">
       <img class="review-wordmark" src="./brand/tora-wordmark.svg" alt="Tora">
@@ -1072,7 +568,6 @@ export async function openReview(projectId, initialMetadata) {
           <summary>Demos</summary>
           <div class="tora-demo-list" id="review-demo-list"></div>
         </details>
-        <button type="button" class="tora-api-pill" id="review-api-pill" data-connected="false">Connect AI</button>
         <button type="button" id="review-undo" hidden title="Undo last edit (Ctrl/Cmd+Z)">Undo</button>
         <button type="button" id="review-redo" hidden title="Redo edit (Ctrl/Cmd+Shift+Z)">Redo</button>
         <details class="review-menu review-qa-menu" id="review-qa-menu">
@@ -1136,7 +631,6 @@ export async function openReview(projectId, initialMetadata) {
             <option value="modern-phone">Modern Phone (390×700)</option>
             <option value="small-phone">Small Phone (320×568)</option>
             <option value="tablet">Tablet (768×1024)</option>
-            <option value="landscape-phone">Landscape (844×390)</option>
           </select>
           <select id="review-orientation" aria-label="Screen orientation" disabled>
             <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
@@ -1186,7 +680,7 @@ export async function openReview(projectId, initialMetadata) {
       <aside class="review-side tora-chat-side" aria-label="Studio controls">
         <div class="tora-chat-head">
           <div class="tora-side-tabs" role="tablist" aria-label="Editor mode">
-            <button type="button" role="tab" id="review-tab-chat" aria-selected="true" aria-controls="review-chat-pane" class="tora-side-tab">AI Chat</button>
+            <button type="button" role="tab" id="review-tab-chat" aria-selected="true" aria-controls="review-chat-pane" class="tora-side-tab">Review notes</button>
             <button type="button" role="tab" id="review-tab-quick" aria-selected="false" aria-controls="review-quick-edit-pane" class="tora-side-tab">Quick Edit</button>
           </div>
           <button type="button" class="tora-target-btn" id="review-note-toggle" aria-expanded="false" aria-controls="review-attachment" disabled>🎯 Target</button>
@@ -1198,7 +692,7 @@ export async function openReview(projectId, initialMetadata) {
           <div class="tora-chat-scroll" id="review-thread" aria-live="polite">
             <div class="tora-bubble tora-bubble-assistant" id="review-welcome">
               <div class="tora-bubble-meta"><strong>Tora</strong><span>Ready</span></div>
-              <p>Use <strong>Quick Edit</strong> above to change text, colors, timing, or files at $0 with zero AI setup — or describe any edit right here in chat.</p>
+              <p>Write visual review notes and choose the native records your connected AI client may change. Submitting creates a handoff only; it never runs a model.</p>
               <div class="tora-starter-row" id="review-quick-chips"></div>
               <details id="review-win-sound" hidden>
                 <summary>Win sound</summary>
@@ -1217,17 +711,24 @@ export async function openReview(projectId, initialMetadata) {
 
           <div class="tora-chat-dock">
             <div class="tora-candidate-banner" id="review-candidate-banner" hidden>
-              Compare Before &amp; After on the left, then choose <strong>Use this version</strong> or <strong>Discard</strong> above to keep chatting.
+              Compare Before &amp; After on the left, then choose <strong>Use this version</strong> or <strong>Discard</strong> above to continue reviewing.
             </div>
             <form class="tora-composer" id="review-note">
               <div class="review-attachment" id="review-attachment" hidden>
                 <div class="tora-attachment-head">
-                  <strong id="review-pick-help">Click the paused preview or pick a part</strong>
+                  <strong id="review-pick-help">Click the preview or pick what to change</strong>
                   <button type="button" class="tora-attach-remove" id="review-clear-target" aria-label="Clear target">×</button>
                 </div>
+                <div class="tora-scope-presets" id="review-scope-presets" role="group" aria-label="Quick scope presets"></div>
                 <select id="review-target" aria-label="Feedback target"></select>
+                <div class="tora-scope-selected" id="review-scope-selected" hidden></div>
+                <label class="tora-scope-creates-row">
+                  <input type="checkbox" id="review-allow-creates">
+                  <span>Allow agent to add new elements</span>
+                </label>
                 <details id="review-fields" hidden>
-                  <summary>Instant controls &amp; allowed fields</summary>
+                  <summary id="review-fields-summary">Customize exact records</summary>
+                  <input type="search" id="review-scope-filter" class="tora-scope-filter" placeholder="Filter records…" aria-label="Filter records">
                   <div id="review-field-options"></div>
                 </details>
               </div>
@@ -1243,21 +744,18 @@ export async function openReview(projectId, initialMetadata) {
                 <div class="tora-plus-wrap">
                   <button type="button" class="tora-plus-btn" id="review-plus-btn" aria-label="Add target, asset, or photo" aria-expanded="false" aria-controls="review-plus-menu">+</button>
                   <div class="tora-plus-menu" id="review-plus-menu" hidden role="menu">
-                    <button type="button" role="menuitem" id="rev-menu-target"><strong>Target a part on screen</strong><span>Highlight an element &amp; unlock instant $0 controls</span></button>
+                    <button type="button" role="menuitem" id="rev-menu-target"><strong>Choose review scope</strong><span>Select records the external agent may change</span></button>
                     <button type="button" role="menuitem" id="rev-menu-asset"><strong>Upload game asset</strong><span>Add PNG, JPEG, or WAV/MP3 directly to this playable</span></button>
-                    <button type="button" role="menuitem" id="rev-menu-ref"><strong>Attach reference photo or video</strong><span>Share visual context with your verified AI model</span></button>
+                    <button type="button" role="menuitem" id="rev-menu-ref"><strong>Attach a review frame</strong><span>Capture visual context for the external agent</span></button>
                     <button type="button" role="menuitem" id="rev-menu-queue"><strong>Queue multiple notes</strong><span>Bundle current message and write another</span></button>
                   </div>
                 </div>
-                <textarea id="review-note-text" aria-label="Revision note" rows="1" maxlength="2000" placeholder="Tell Tora what to change…" disabled></textarea>
+                <textarea id="review-note-text" aria-label="Revision note" rows="1" maxlength="2000" placeholder="Describe your changes" disabled></textarea>
                 <button type="submit" class="review-primary tora-send-btn" id="review-submit" disabled aria-label="Send">Send ↑</button>
               </div>
 
               <div class="tora-composer-foot">
-                <span id="review-route-hint"></span>
-                <label id="review-model-choice" class="tora-inline-model" hidden>
-                  <select id="review-model" aria-label="Legacy model tier"><option value="free">DeepSeek Flash (free)</option><option value="paid">DeepSeek Pro (paid)</option></select>
-                </label>
+                <span id="review-route-hint">External client required to propose changes</span>
               </div>
               <input type="file" id="review-asset-picker" accept=".png,.jpg,.jpeg,.wav,.mp3,.ogg,.m4a" hidden>
               <input type="file" id="review-ref-picker" accept=".png,.jpg,.jpeg,.webp,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden>
@@ -1323,8 +821,7 @@ export async function openReview(projectId, initialMetadata) {
         </div>
         <div id="review-variant-localization-fields" class="tora-variant-localization" hidden>
           <div class="tora-loc-toolbar">
-            <span id="review-variant-loc-progress" class="tora-export-hint">Translate each line below:</span>
-            <button type="button" id="review-variant-ai-translate">✨ Auto-translate with AI</button>
+            <span id="review-variant-loc-progress" class="tora-export-hint">Translations supplied by you or your connected AI client:</span>
           </div>
           <div id="review-variant-translation-rows" class="tora-loc-table"></div>
           <details class="tora-optional-details" id="review-variant-raw-json">
@@ -1364,6 +861,10 @@ export async function openReview(projectId, initialMetadata) {
   const api = (route, body) => reviewRequest(prefix + route, body);
   let metadata = initialMetadata;
   metadata.variants ??= {format: 'tora-variants-1', revision: 0, variants: []};
+  metadata.moments ??= [{id: 'opening', label: 'Opening'}];
+  metadata.targets ??= [];
+  metadata.scopes ??= [];
+  const isHosted = Boolean(globalThis.toraHostedReview);
   let displayedRevision;
   let displayedVariantId;
   let displayedVariantHash;
@@ -1391,10 +892,10 @@ export async function openReview(projectId, initialMetadata) {
   let queuedExpected;
   let queuedSignature;
   let editingRequestId;
-  let resolvingId;
-  let pendingRetryRequestId;
   let attachedRefFrame = null;
-  let initialized = false;
+  let selectedScopeIds = new Set();
+  let scopeFilterText = '';
+  let showAllScopeRecords = false;
   let busy = false;
   let actions = Promise.resolve();
   let requestSignature;
@@ -1476,7 +977,7 @@ export async function openReview(projectId, initialMetadata) {
     updateExportButton();
   }).catch(() => {});
 
-  document.title = metadata.name + ' | Tora chat';
+  document.title = metadata.name + ' | Tora review';
 
   const scrollThread = () => { threadEl.scrollTop = threadEl.scrollHeight; };
   const popover = wirePopoverMenu($('review-plus-btn'), $('review-plus-menu'));
@@ -1485,34 +986,10 @@ export async function openReview(projectId, initialMetadata) {
     maxHeight: 132,
   });
 
-  const connectionCtrl = createApiConnectionController({
-    pillButton: $('review-api-pill'),
-    onStatusChange: async nextStatus => {
-      updateRouteHint(nextStatus);
-      if (!initialized) return;
-      if (nextStatus?.configured && pendingRetryRequestId) {
-        const retryId = pendingRetryRequestId;
-        pendingRetryRequestId = undefined;
-        await updateMetadata();
-        resolveRequest(retryId);
-      } else if (nextStatus) {
-        await updateMetadata();
-      }
-    },
-  });
   void populateDemosMenu($('review-demos'), $('review-demo-list'), projectId);
 
-  function updateRouteHint(connStatus = connectionCtrl.getStatus()) {
-    const hint = $('review-route-hint');
-    if (connStatus?.configured) {
-      hint.textContent = connStatus.verified
-        ? `${connStatus.modelLabel} · Vision + Tora audio QA`
-        : `${connStatus.modelLabel || 'Legacy API'} · Click API pill to upgrade`;
-    } else if (metadata.feedbackModel) {
-      hint.textContent = `${metadata.connection?.modelLabel ?? metadata.feedbackModel} connected`;
-    } else {
-      hint.textContent = 'Instant $0 edits active · Connect a verified API for open-ended chat';
-    }
+  function updateRouteHint() {
+    $('review-route-hint').textContent = 'Notes are handed to your external AI client; no model runs in Tora.';
   }
 
   function showError(error) {
@@ -1599,7 +1076,7 @@ export async function openReview(projectId, initialMetadata) {
   }
 
   function drawWinSoundControls() {
-    winSoundPanel.hidden = !metadata.winCue;
+    winSoundPanel.hidden = isHosted || !metadata.winCue;
     if (!metadata.winCue) return;
     const {choices} = metadata.winCue;
     const selected = winSoundSelect.value || choices.find(choice => choice.current)?.key || 'current';
@@ -1691,55 +1168,90 @@ export async function openReview(projectId, initialMetadata) {
     drawVariants();
   }
 
+  function friendlyScopeLabel(scope) {
+    if (!scope) return '';
+    if (scope.id === '$project.base') return 'Project settings (store link, stage)';
+    const qe = metadata.quickEdit;
+    const textHit = qe?.texts?.find(item => item.id === scope.id);
+    if (textHit) return textHit.roleLabel;
+    const colorHit = qe?.colors?.find(item => item.componentId === scope.id);
+    if (colorHit) return colorHit.roleLabel.replace(/\s+color$/i, '');
+    const timingHit = qe?.timings?.find(item => item.behaviorId === scope.id);
+    if (timingHit) return timingHit.roleLabel;
+    if (scope.label && scope.label !== scope.id && !/^[a-z0-9_.-]+\.[a-z0-9_.-]+$/i.test(scope.label)) return scope.label;
+    const tail = scope.id.split('.').filter(part => part && !['starter', 'scene', 'harvest', 'salvage', 'sort', 'ui', 'hud', 'group', 'layout'].includes(part.toLowerCase()));
+    const source = (tail.length ? tail.slice(-2) : scope.id.split('.').slice(-2)).join(' ');
+    const spaced = source.replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+    return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : scope.id;
+  }
+
+  function relatedScopesFor(scope) {
+    if (!scope) return [];
+    return metadata.scopes.filter(item =>
+      item.id !== scope.id && (
+        item.componentId === scope.id ||
+        item.parentId === scope.id ||
+        (scope.parentId && item.id === scope.parentId) ||
+        item.references?.includes(scope.id) ||
+        scope.references?.includes(item.id)
+      ),
+    );
+  }
+
+  function scopePresets() {
+    const presets = [];
+    const qe = metadata.quickEdit;
+    const ctaIds = new Set();
+    for (const item of qe?.texts ?? []) if (item.isCta) { ctaIds.add(item.id); if (item.parentId) ctaIds.add(item.parentId); }
+    for (const item of qe?.colors ?? []) if (item.isCta) ctaIds.add(item.componentId);
+    const validCta = [...ctaIds].filter(id => metadata.scopes.some(s => s.id === id));
+    if (validCta.length) presets.push({id: 'cta', label: 'Install button', ids: validCta});
+
+    const activeScene = before.state?.()?.scene;
+    const textIds = metadata.scopes
+      .filter(s => s.collection === 'components' && s.contract === 'native.text.v1' && (!activeScene || s.sceneId === activeScene))
+      .map(s => s.id).slice(0, 32);
+    if (textIds.length) presets.push({id: 'texts', label: 'Visible text', ids: textIds});
+
+    const timingIds = (qe?.timings ?? []).map(item => item.behaviorId).filter(id => metadata.scopes.some(s => s.id === id));
+    if (timingIds.length) presets.push({id: 'timing', label: 'Timing', ids: timingIds});
+
+    const audioIds = metadata.scopes.filter(s => s.collection === 'gameplay' && s.kind === 'audio').map(s => s.id).slice(0, 32);
+    if (audioIds.length) presets.push({id: 'audio', label: 'Audio', ids: audioIds});
+
+    if (metadata.scopes.some(s => s.id === '$project.base')) {
+      presets.push({id: 'base', label: 'Project settings', ids: ['$project.base']});
+    }
+    return presets;
+  }
+
   function paintOutline() {
-    const target = metadata.targets.find(item => item.id === targetMenu.value);
-    before.outlines(attachment.hidden ? [] : target?.componentIds);
+    if (attachment.hidden) {
+      before.outlines([]);
+      return;
+    }
+    const componentIds = [...selectedScopeIds].filter(id => metadata.scopes.some(item => item.id === id && item.collection === 'components'));
+    before.outlines(componentIds);
   }
 
   function drawQuickChips() {
     const row = $('review-quick-chips');
     const chips = [];
-    if (metadata.targets.some(t => t.id === 'cta')) {
+    if (!isHosted && metadata.scopes.length) {
       chips.push({
-        label: 'Edit install button',
+        label: 'Pick what to change',
         run: () => {
-          selectMoment('end-card');
           toggleAttachment(true);
-          targetMenu.value = 'cta';
-          drawFields();
-          $('review-fields').open = true;
-          $('review-direct-text')?.focus();
+          targetMenu.focus();
         },
       });
     }
-    if (metadata.targets.some(t => t.id === 'opening')) {
-      chips.push({
-        label: 'Adjust opening hint',
-        run: () => {
-          selectMoment('opening');
-          toggleAttachment(true);
-          targetMenu.value = 'opening';
-          drawFields();
-          $('review-fields').open = true;
-          draftText.focus();
-        },
-      });
-    }
-    if (metadata.winCue || metadata.targets.some(t => t.id === 'ending')) {
+    if (!isHosted && metadata.winCue) {
       chips.push({
         label: 'Change win sound',
         run: () => {
-          if (metadata.winCue) {
-            winSoundPanel.open = true;
-            winSoundSelect.focus();
-            return;
-          }
-          selectMoment('end-card');
-          toggleAttachment(true);
-          targetMenu.value = 'ending';
-          drawFields();
-          $('review-fields').open = true;
-          ($('review-win-cue-replacement') || draftText).focus();
+          winSoundPanel.open = true;
+          winSoundSelect.focus();
         },
       });
     }
@@ -1755,84 +1267,195 @@ export async function openReview(projectId, initialMetadata) {
     }));
   }
 
+  function drawScopePresets() {
+    const row = $('review-scope-presets');
+    const presets = scopePresets();
+    row.hidden = !presets.length;
+    row.replaceChildren(...presets.map(preset => {
+      const active = preset.ids.length > 0 && preset.ids.every(id => selectedScopeIds.has(id));
+      const btn = reviewElement('button', preset.label, 'tora-scope-chip');
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(active));
+      btn.onclick = () => {
+        if (active) {
+          for (const id of preset.ids) selectedScopeIds.delete(id);
+        } else {
+          selectedScopeIds = new Set(preset.ids);
+          targetMenu.value = preset.ids[0] ?? '';
+        }
+        drawFields();
+      };
+      return btn;
+    }));
+  }
+
+  function drawSelectedPills() {
+    const box = $('review-scope-selected');
+    const ids = [...selectedScopeIds];
+    const selectedTarget = metadata.scopes.find(scope => scope.id === targetMenu.value);
+    const missingRelated = selectedTarget ? relatedScopesFor(selectedTarget).filter(item => !selectedScopeIds.has(item.id)) : [];
+    box.hidden = ids.length === 0 && missingRelated.length === 0;
+    const nodes = [];
+    const visible = ids.slice(0, 4);
+    for (const id of visible) {
+      const scope = metadata.scopes.find(item => item.id === id);
+      const pill = reviewElement('span', '', 'tora-scope-pill');
+      pill.append(reviewElement('span', friendlyScopeLabel(scope) || id));
+      const remove = reviewElement('button', '×', 'tora-scope-pill-x');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove ' + (friendlyScopeLabel(scope) || id));
+      remove.onclick = () => {
+        selectedScopeIds.delete(id);
+        if (targetMenu.value === id) targetMenu.value = '';
+        drawFields();
+      };
+      pill.append(remove);
+      nodes.push(pill);
+    }
+    if (ids.length > visible.length) {
+      const more = reviewElement('button', `+${ids.length - visible.length} more`, 'tora-scope-link');
+      more.type = 'button';
+      more.onclick = () => { $('review-fields').open = true; };
+      nodes.push(more);
+    }
+    if (missingRelated.length) {
+      const addRel = reviewElement('button', `+ Include related (${missingRelated.length})`, 'tora-scope-link');
+      addRel.type = 'button';
+      addRel.title = missingRelated.map(item => friendlyScopeLabel(item)).slice(0, 6).join(', ');
+      addRel.onclick = () => {
+        for (const item of missingRelated) {
+          if (selectedScopeIds.size < 64) selectedScopeIds.add(item.id);
+        }
+        drawFields();
+      };
+      nodes.push(addRel);
+    }
+    if (ids.length > 1) {
+      const clear = reviewElement('button', 'Clear', 'tora-scope-link');
+      clear.type = 'button';
+      clear.onclick = () => {
+        selectedScopeIds.clear();
+        targetMenu.value = '';
+        drawFields();
+      };
+      nodes.push(clear);
+    }
+    box.replaceChildren(...nodes);
+  }
+
   function drawFields() {
-    const target = metadata.targets.find(item => item.id === targetMenu.value);
-    $('review-fields').hidden = !target?.fields.length;
-    $('review-fields').open = Boolean(target?.fields.some(field => field.confirm || field.id === 'text'));
-    $('review-field-options').replaceChildren(...(target?.fields ?? []).map(field => {
-      const label = reviewElement('label', field.label);
-      const input = reviewElement('input');
-      input.type = 'checkbox';
-      input.value = field.id;
-      input.checked = !field.confirm;
-      label.prepend(input);
-      if (metadata.deterministicAuthoring && (field.id === 'text' && target.id === 'cta' ||
-          ['hint-delay','reveal-duration','payoff-hold','feedback-duration'].includes(field.id))) {
-        const direct = reviewElement('input');
-        const timing = field.id !== 'text';
-        if (timing) {
-          direct.dataset.directTimingField = field.id;
-          if (!$('review-direct-timing')) direct.id = 'review-direct-timing';
-        } else {
-          direct.id = 'review-direct-text';
+    const validIds = new Set(metadata.scopes.map(scope => scope.id));
+    for (const id of [...selectedScopeIds]) if (!validIds.has(id)) selectedScopeIds.delete(id);
+
+    const selected = metadata.scopes.find(scope => scope.id === targetMenu.value);
+    const query = scopeFilterText.trim().toLowerCase();
+    let list;
+    if (query) {
+      list = metadata.scopes.filter(scope =>
+        scope.id.toLowerCase().includes(query) ||
+        friendlyScopeLabel(scope).toLowerCase().includes(query) ||
+        scope.collection.toLowerCase().includes(query),
+      );
+    } else if (selected && !showAllScopeRecords) {
+      list = [selected, ...relatedScopesFor(selected)];
+      for (const id of selectedScopeIds) {
+        if (!list.some(item => item.id === id)) {
+          const extra = metadata.scopes.find(item => item.id === id);
+          if (extra) list.push(extra);
         }
-        direct.placeholder = String(field.value ?? '');
-        direct.setAttribute('aria-label', timing ? 'New ' + field.label : 'New install button wording');
-        if (timing) {
-          direct.type = 'number';
-          direct.min = field.min;
-          direct.max = field.max;
-          direct.step = '0.1';
-        } else {
-          direct.type = 'text';
-          direct.maxLength = field.maxLength;
-        }
-        direct.oninput = () => {
-          if (!direct.value) return;
-          for (const fieldInput of $('review-field-options').querySelectorAll('input[type="checkbox"]'))
-            fieldInput.checked = fieldInput === input;
-          drawQueued();
-        };
-        const apply = reviewElement('button', 'Apply instant ($0)', 'review-direct-apply');
-        apply.type = 'button';
-        apply.onclick = handle(() => notePanel.requestSubmit());
-        label.append(direct, apply);
       }
-      if (field.id === 'win-cue' && metadata.deterministicAuthoring?.outcomeCueChoices.length) {
-        const select = reviewElement('select');
-        select.id = 'review-win-cue-replacement';
-        select.setAttribute('aria-label', 'Explicit replacement win cue');
-        const prompt = reviewElement('option', 'Pick a new CC0 win cue (moves old cue to loss)');
-        prompt.value = '';
-        select.append(prompt, ...metadata.deterministicAuthoring.outcomeCueChoices.map(choice => {
-          const option = reviewElement('option', choice.label);
-          option.value = choice.catalogId;
-          return option;
-        }));
-        select.onchange = () => {
-          if (!select.value) return;
-          for (const fieldInput of $('review-field-options').querySelectorAll('input[type="checkbox"]'))
-            fieldInput.checked = fieldInput === input;
-          drawQueued();
-        };
-        label.append(select);
+    } else if (!showAllScopeRecords && metadata.scopes.length > 24) {
+      const keyIds = new Set([
+        '$project.base',
+        ...selectedScopeIds,
+        ...(metadata.quickEdit?.texts ?? []).map(item => item.id),
+        ...(metadata.quickEdit?.colors ?? []).map(item => item.componentId),
+        ...(metadata.quickEdit?.timings ?? []).map(item => item.behaviorId),
+      ]);
+      list = metadata.scopes.filter(scope => keyIds.has(scope.id) || scope.collection === 'scenes');
+    } else {
+      list = metadata.scopes;
+    }
+
+    $('review-fields').hidden = false;
+    $('review-fields-summary').textContent = selectedScopeIds.size
+      ? `Customize exact records (${selectedScopeIds.size} selected)`
+      : 'Customize exact records';
+
+    const items = list.slice(0, 120).map(scope => {
+      const friendly = friendlyScopeLabel(scope);
+      const label = reviewElement('label');
+      const input = reviewElement('input');
+      input.type = 'checkbox'; input.value = scope.id; input.dataset.reviewScope = 'true';
+      input.checked = selectedScopeIds.has(scope.id);
+      input.onchange = () => {
+        if (input.checked) selectedScopeIds.add(scope.id);
+        else selectedScopeIds.delete(scope.id);
+        drawScopePresets();
+        drawSelectedPills();
+        $('review-fields-summary').textContent = selectedScopeIds.size
+          ? `Customize exact records (${selectedScopeIds.size} selected)`
+          : 'Customize exact records';
+        paintOutline();
+      };
+      label.append(input, reviewElement('span', friendly));
+      if (friendly.toLowerCase() !== scope.id.toLowerCase()) {
+        label.append(reviewElement('code', scope.id, 'tora-scope-id'));
       }
       return label;
-    }));
+    });
+    if (!query && !showAllScopeRecords && list.length < metadata.scopes.length) {
+      const showAll = reviewElement('button', `Show all ${metadata.scopes.length} records`, 'tora-scope-link');
+      showAll.type = 'button';
+      showAll.onclick = () => {
+        showAllScopeRecords = true;
+        drawFields();
+      };
+      items.push(showAll);
+    } else if (query && list.length === 0) {
+      items.push(reviewElement('span', 'No matching records.', 'tora-export-hint'));
+    }
+    $('review-field-options').replaceChildren(...items);
+    drawScopePresets();
+    drawSelectedPills();
     paintOutline();
   }
 
   function setTargetOptions() {
     const activeId = targetMenu.value;
-    const targets = metadata.targets.filter(item => item.moment === moment);
-    const entireMoment = reviewElement('option', 'Whole moment');
-    entireMoment.value = '';
-    targetMenu.replaceChildren(entireMoment, ...targets.map(target => {
-      const option = reviewElement('option', target.label);
-      option.value = target.id;
-      return option;
-    }));
-    targetMenu.value = targets.some(target => target.id === activeId) ? activeId : '';
+    const prompt = reviewElement('option', 'Pick an element to change…');
+    prompt.value = '';
+
+    const keyIds = new Set([
+      '$project.base',
+      ...(metadata.quickEdit?.texts ?? []).map(item => item.id),
+      ...(metadata.quickEdit?.colors ?? []).map(item => item.componentId),
+      ...(metadata.quickEdit?.timings ?? []).map(item => item.behaviorId),
+    ]);
+    const keyGroup = [], visualGroup = [], logicGroup = [];
+    for (const scope of metadata.scopes) {
+      const friendly = friendlyScopeLabel(scope);
+      const text = friendly.toLowerCase() === scope.id.toLowerCase() ? scope.id : `${friendly} (${scope.id})`;
+      const option = reviewElement('option', text);
+      option.value = scope.id;
+      if (keyIds.has(scope.id)) keyGroup.push(option);
+      else if (scope.collection === 'components') visualGroup.push(option);
+      else logicGroup.push(option);
+    }
+    const groups = [prompt];
+    const addGroup = (label, options) => {
+      if (!options.length) return;
+      const group = reviewElement('optgroup');
+      group.label = label;
+      group.append(...options);
+      groups.push(group);
+    };
+    addGroup('Key elements', keyGroup);
+    addGroup('Visual objects', visualGroup);
+    addGroup('Scenes, rules & assets', logicGroup);
+
+    targetMenu.replaceChildren(...groups);
+    targetMenu.value = metadata.scopes.some(scope => scope.id === activeId) ? activeId : '';
     drawFields();
   }
 
@@ -1868,9 +1491,19 @@ export async function openReview(projectId, initialMetadata) {
     if (open) {
       before.freeze();
       moment = visibleMoment();
+      showAllScopeRecords = false;
+      scopeFilterText = '';
+      $('review-scope-filter').value = '';
       setTargetOptions();
     } else {
       targetMenu.value = '';
+      selectedScopeIds.clear();
+      showAllScopeRecords = false;
+      scopeFilterText = '';
+      $('review-scope-filter').value = '';
+      $('review-fields').open = false;
+      const allowCreatesBox = $('review-allow-creates');
+      if (allowCreatesBox) allowCreatesBox.checked = false;
       drawFields();
     }
   }
@@ -2006,10 +1639,6 @@ export async function openReview(projectId, initialMetadata) {
     }
     container.replaceChildren(...(rows.length ? rows : [reviewElement('p', 'No localizable text strings in this project.', 'tora-export-hint')]));
     syncTextareas();
-    const canAiTranslate = Boolean(connectionCtrl.getStatus()?.configured && connectionCtrl.getStatus()?.verified && !globalThis.toraHostedReview);
-    const aiBtn = $('review-variant-ai-translate');
-    aiBtn.disabled = !canAiTranslate || !rows.length;
-    aiBtn.title = canAiTranslate ? 'Auto-fill translations using your connected AI model' : 'Connect an AI key in the header to enable 1-click AI translation';
   }
 
   function syncVariantDialogVisibility() {
@@ -2091,12 +1720,12 @@ export async function openReview(projectId, initialMetadata) {
       if (rows.length) {
         list.replaceChildren(...rows.map(row => {
           const item = reviewElement('div', '', 'review-variant-delta-row');
-          item.append(reviewElement('span', row.kind, 'tora-pill'), reviewElement('code', row.id), reviewElement('p', row.text || '(no text override)'));
+          item.append(reviewElement('span', row.kind, 'tora-pill'), reviewElement('code', row.id), reviewElement('p', row.text || '(style override)'));
           if (row.detail) item.append(reviewElement('code', row.detail));
           return item;
         }));
       } else {
-        list.replaceChildren(reviewElement('p', 'No text or action-text overrides. Other preset changes still apply in the preview.'));
+        list.replaceChildren(reviewElement('p', 'No overrides yet. Use Quick Edit or Edit variant to customize this variant without changing Base.'));
       }
       const diagnostics = (metadata.variants?.diagnostics ?? []).filter(item => item.variantId === variant.id);
       $('review-variant-diagnostics').textContent = diagnostics.map(item => `${item.recordId ? item.recordId + ': ' : ''}${item.reason ?? item.code}`).join('\n');
@@ -2158,6 +1787,9 @@ export async function openReview(projectId, initialMetadata) {
     updateExportButton();
     quickEditCtrl.render();
     invalidateQaIfStale();
+    const isDraftStore = url => !url || url === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(url);
+    const activeStoreUrl = activeVariant()?.storeUrl ?? metadata.storeUrl;
+    if (document.activeElement !== $('review-store-url')) $('review-store-url').value = isDraftStore(activeStoreUrl) ? '' : (activeStoreUrl ?? '');
     $('review-variant-status').textContent = 'Loading ' + (activeVariant()?.label ?? 'Base') + '…';
     try {
       const data = await previewData(revision, id);
@@ -2295,32 +1927,6 @@ export async function openReview(projectId, initialMetadata) {
       renderTranslationTable(null);
     }
   };
-  $('review-variant-ai-translate').onclick = async () => {
-    const btn = $('review-variant-ai-translate');
-    const language = $('review-variant-language').value.trim();
-    if (!language) {
-      $('review-variant-error').textContent = 'Pick a language first before translating.';
-      return;
-    }
-    $('review-variant-error').textContent = '';
-    btn.disabled = true;
-    const prevText = btn.textContent;
-    btn.textContent = 'Translating…';
-    try {
-      const translated = await api('/variants/translate', {language, label: $('review-variant-label').value.trim()});
-      renderTranslationTable({
-        texts: translated.texts ?? {},
-        actionTexts: translated.actionTexts ?? {},
-        variables: translated.variables ?? {},
-      });
-      $('review-variant-loc-progress').textContent = `Translated with ${translated.model ?? 'AI'} — review & tweak any line below.`;
-    } catch (error) {
-      $('review-variant-error').textContent = errorLabels[error.message] ?? error.message;
-    } finally {
-      btn.textContent = prevText;
-      btn.disabled = false;
-    }
-  };
   $('review-variant-form').onsubmit = handle(async () => {
     const submit = $('review-variant-create');
     submit.disabled = true;
@@ -2347,7 +1953,7 @@ export async function openReview(projectId, initialMetadata) {
           ...(locale ? {
             preset: 'locale',
             language: lang,
-            texts: Object.fromEntries(Object.entries(localization.texts).map(([k, text]) => [k, {text, ...(rtlDir ? {direction: rtlDir} : {})}])),
+            texts: Object.fromEntries(Object.entries(localization.texts).map(([k, text]) => [k, {...(existing?.texts?.[k] ?? {}), text, ...(rtlDir ? {direction: rtlDir} : {})}])),
             actionTexts: localization.actionTexts,
             variables: localization.variables,
           } : {}),
@@ -2412,12 +2018,12 @@ export async function openReview(projectId, initialMetadata) {
   async function mountComparison(request) {
     clearVariantComparison();
     const [baseline, candidate] = await Promise.all([
-      displayedRevision === request.expected.revisionId && displayedVariantId === 'base' ? undefined : projectData(request.expected.revisionId),
+      displayedRevision === (request.baseline ?? request.expected).revisionId && displayedVariantId === 'base' ? undefined : projectData((request.baseline ?? request.expected).revisionId),
       api('/review?candidate=' + encodeURIComponent(request.id)),
     ]);
     if (baseline) {
       before.mount(baseline);
-      displayedRevision = request.expected.revisionId;
+      displayedRevision = (request.baseline ?? request.expected).revisionId;
       displayedVariantId = 'base';
       displayedVariantHash = metadata.variants?.hash;
     }
@@ -2438,230 +2044,103 @@ export async function openReview(projectId, initialMetadata) {
     drawRequests();
   }
 
-  const unresolved = ['waiting', 'claimed', 'needs-scope', 'needs-clarification', 'model-error', 'rejected', 'resolving', 'building'];
-  const onCurrentVersion = request => request.expected.revisionId === metadata.expected.revisionId;
+  const unresolved = ['waiting', 'claimed', 'needs-scope', 'rejected', 'building'];
+  const onCurrentVersion = request => (request.baseline ?? request.expected).revisionId === metadata.expected.revisionId;
   const notesOf = request => request.notes ?? [request];
 
   function editSavedNotes(request) {
     if (draftText.value.trim() || queuedNotes.length) throw Error('Send or clear your current message before reusing a past one.');
     editingRequestId = request.id;
-    const notes = notesOf(request);
-    const draft = notes.at(-1);
-    const supported = note => metadata.targets.some(target => target.id === note.target && target.moment === note.moment &&
-      note.fields.every(id => target.fields.some(field => field.id === id)));
-    const normalized = ({target, fields, moment, note, intent}) => ({
-      target: target && supported({target, fields, moment}) ? target : null,
-      fields: target && supported({target, fields, moment}) ? fields : [],
-      moment: metadata.moments.some(item => item.id === moment) ? moment : 'live',
-      note,
-      ...(intent && metadata.deterministicAuthoring ? {intent} : {}),
-    });
-    queuedNotes = notes.slice(0, -1).map(normalized);
+    queuedNotes = []; queuedExpected = undefined;
     draftExpected = metadata.expected;
-    queuedExpected = queuedNotes.length ? metadata.expected : undefined;
-    draftText.value = draft.note;
-    resizeDraft();
-    if (metadata.moments.some(item => item.id === draft.moment)) selectMoment(draft.moment);
-    if (draft.target && supported(draft)) {
-      toggleAttachment(true);
-      targetMenu.value = draft.target;
-      drawFields();
-      for (const input of $('review-field-options').querySelectorAll('input')) input.checked = draft.fields.includes(input.value);
-      if (draft.intent?.arguments?.replacementCatalogId && $('review-win-cue-replacement'))
-        $('review-win-cue-replacement').value = draft.intent.arguments.replacementCatalogId;
-    }
-    drawRequests();
-    drawQueued();
-    $('review-queued').open = true;
-    draftText.focus();
-  }
-
-  function needsConnection(request) {
-    if (request?.receipt?.route === 'deterministic' || request?.intent || request?.notes?.some(note => note.intent)) return false;
-    return !metadata.feedbackModel || ['E_MODEL_AUTH', 'E_MODEL_FORBIDDEN'].includes(request?.reason);
+    draftText.value = notesOf(request).map(note => note.text ?? note.note).filter(Boolean).join('\n');
+    resizeDraft(); toggleAttachment(true); targetMenu.value = '';
+    selectedScopeIds = new Set(notesOf(request).flatMap(note => note.scope ?? []));
+    drawFields();
+    if (request.readOnly || !selectedScopeIds.size) $('review-fields').open = true;
+    const allowCreatesBox = $('review-allow-creates');
+    if (allowCreatesBox) allowCreatesBox.checked = notesOf(request).some(note => note.allowCreates === true);
+    $('review-queued').open = false;
+    feedbackStatus.textContent = request.readOnly
+      ? 'Historical request: choose a new scope, then create a review on the current baseline.'
+      : 'Review the scope, then create a fresh request on the current baseline.';
+    draftText.focus(); drawRequests(); drawQueued();
   }
 
   function composeChatTurn(request) {
     const turn = reviewElement('div', '', 'tora-chat-turn');
-    const current = onCurrentVersion(request);
-    const status = resolvingId === request.id ? 'resolving' : request.status;
-
-    // 1. User message bubble
+    const current = onCurrentVersion(request), status = request.status;
+    const notes = notesOf(request);
     const userBubble = reviewElement('div', '', 'tora-bubble tora-bubble-user');
     const userMeta = reviewElement('div', '', 'tora-bubble-meta');
-    userMeta.append(reviewElement('strong', 'You'));
-    const notes = notesOf(request);
-    if (notes.length === 1 && notes[0].target) {
-      userMeta.append(reviewElement('span', '🎯 ' + noteLabel(notes[0]), 'tora-pill'));
-    }
+    userMeta.append(reviewElement('strong', request.readOnly ? 'Historical review' : 'Review notes'));
     userBubble.append(userMeta);
-    if (notes.length === 1) {
-      userBubble.append(reviewElement('p', notes[0].note));
-    } else {
-      const list = reviewElement('ul', '', 'review-note-items');
-      for (const note of notes) {
-        const row = reviewElement('li');
-        row.append(reviewElement('strong', noteLabel(note)), reviewElement('p', note.note));
-        list.append(row);
-      }
-      userBubble.append(list);
+    const list = reviewElement('ul', '', 'review-note-items');
+    for (const note of notes) {
+      const row = reviewElement('li');
+      row.append(reviewElement('strong', noteLabel(note)), reviewElement('p', note.text ?? note.note)); list.append(row);
     }
-    turn.append(userBubble);
-
-    // 2. Assistant response bubble
-    const botBubble = reviewElement('div', '', 'tora-bubble tora-bubble-assistant');
-    botBubble.dataset.status = status;
-    const botMeta = reviewElement('div', '', 'tora-bubble-meta');
-    botMeta.append(reviewElement('strong', 'Tora'));
-    botMeta.append(reviewElement('span', !current && unresolved.includes(status) ? 'Earlier version' : (statusLabels[status] ?? status), 'tora-status-badge'));
-    if (request.receipt?.route === 'deterministic') {
-      botMeta.append(reviewElement('span', 'Instant · $0', 'review-route'));
-    } else if (request.receipt?.route === 'interpretation') {
-      const calls = request.receipt.providerCalls?.filter(call => call.phase === 'interpretation').length ?? 0;
-      botMeta.append(reviewElement('span', `Interpreted · ${calls} call${calls === 1 ? '' : 's'}`, 'review-route'));
-    } else if (['general-agent', 'agent'].includes(request.receipt?.route)) {
-      const modelLabel = metadata.connection?.modelLabel || 'Agent';
-      botMeta.append(reviewElement('span', modelLabel, 'review-route'));
-    }
-    botBubble.append(botMeta);
-
-    if (status === 'resolving' || status === 'building') {
-      botBubble.append(reviewElement('p', 'Applying your edit, packaging the playable, and running Creative QA…', 'tora-working-copy'));
-    }
-    if (request.candidate) {
-      botBubble.append(reviewElement('p', request.candidate.summary));
-    }
-
-    const evidence = request.candidate?.evidence?.filter(item => !request.candidate.summary.includes(item)) ?? [];
-    if (evidence.length) {
+    userBubble.append(list); turn.append(userBubble);
+    const response = reviewElement('div', '', 'tora-bubble tora-bubble-assistant');
+    response.dataset.status = status;
+    const meta = reviewElement('div', '', 'tora-bubble-meta');
+    meta.append(reviewElement('strong', 'External agent'), reviewElement('span', !current ? 'Earlier version' : (statusLabels[status] ?? status), 'tora-status-badge'));
+    response.append(meta);
+    if (request.readOnly) response.append(reviewElement('p', 'Read-only history. Create a new scoped review to reuse these notes.'));
+    if (status === 'building') response.append(reviewElement('p', 'The external client is building and checking a candidate.'));
+    if (request.candidate) response.append(reviewElement('p', request.candidate.summary));
+    if (request.candidate?.changedIds?.length) {
       const details = reviewElement('details', '', 'tora-diff-details');
-      details.append(reviewElement('summary', `Changed records (${evidence.length})`));
-      const list = reviewElement('ul');
-      for (const item of evidence) list.append(reviewElement('li', item));
-      details.append(list);
-      botBubble.append(details);
+      details.append(reviewElement('summary', 'Changed records (' + request.candidate.changedIds.length + ')'));
+      const changed = reviewElement('ul');
+      for (const id of request.candidate.changedIds) changed.append(reviewElement('li', id));
+      details.append(changed); response.append(details);
     }
-
-    if (current && status === 'needs-clarification') {
-      const form = reviewElement('form', '', 'tora-clarify-form');
-      form.append(reviewElement('p', request.question));
-      const row = reviewElement('div', '', 'tora-clarify-row');
-      const input = reviewElement('input');
-      input.type = 'text';
-      input.required = true;
-      input.maxLength = 2000;
-      input.placeholder = 'Reply to Tora…';
-      const submit = reviewElement('button', 'Reply ↑', 'review-primary');
-      row.append(input, submit);
-      form.append(row);
-      form.onsubmit = event => {
-        event.preventDefault();
-        if (input.value.trim()) resolveRequest(request.id, input.value.trim());
-      };
-      botBubble.append(form);
+    if (request.reason) response.append(reviewElement('p', errorLabels[request.reason] ?? request.reason));
+    if (request.creativeQa?.blockers?.length) {
+      const diagnostics = reviewElement('pre', JSON.stringify(request.creativeQa.blockers, null, 2)); response.append(diagnostics);
     }
-
-    if (current && request.reason && status !== 'resolving') {
-      const message = errorLabels[request.reason] ?? request.reason;
-      const retry = request.retryAt > Date.now() ? ' Available after ' + new Date(request.retryAt).toLocaleTimeString() + '.' : '';
-      botBubble.append(reviewElement('p', message + retry));
-    }
-
     const controls = reviewElement('div', '', 'review-actions');
     const action = (label, callback, primary = false, parent = controls) => {
-      const button = reviewElement('button', label, primary ? 'review-primary' : '');
-      button.type = 'button';
-      button.onclick = handle(callback);
-      parent.append(button);
-      return button;
+      const button = reviewElement('button', label, primary ? 'review-primary' : ''); button.type = 'button';
+      button.onclick = handle(callback); parent.append(button); return button;
     };
-
-    if (status === 'candidate' && current) {
-      const seenLabels = new Set();
-      for (const note of notes) {
-        if (!metadata.moments.some(item => item.id === note.moment)) continue;
-        const label = noteLabel(note);
-        if (seenLabels.has(label)) continue;
-        seenLabels.add(label);
-        if (notes.length > 1 || candidateId !== request.id) {
-          action('Compare ' + label, async () => { await compare(request); selectMoment(note.moment); });
-        }
-      }
-      if (!seenLabels.size && candidateId !== request.id) {
-        action('Compare preview', async () => { await compare(request); });
-      }
-      for (const [checkpoint, label] of [['end-card', 'Replay win'], ['timeout', 'Replay loss']]) {
-        if (!request.candidate.audioMoments?.includes(checkpoint) || !metadata.moments.some(item => item.id === checkpoint)) continue;
-        const replay = reviewElement('button', label);
-        replay.type = 'button';
-        replay.onclick = event => {
-          if (candidateId !== request.id || !event.isTrusted) return;
-          try {
-            comparisonVersion = 'after';
-            selectMoment(checkpoint);
-            syncComparisonChoice();
-            after.seek(checkpoint, {motion: true, trustedEvent: event});
-          } catch (error) { showError(error); }
-        };
-        controls.append(replay);
-      }
+    if (status === 'candidate' && current && !request.readOnly) {
+      if (candidateId !== request.id) action('Compare preview', () => compare(request));
       action('Use this version', async () => {
         await api('/review', {action: 'promote', requestId: request.id});
-        metadata = await api('/review');
-        await closeCandidate();
-        await updateMetadata(false);
+        metadata = await api('/review'); await closeCandidate(); await updateMetadata(false);
         feedbackStatus.textContent = 'Version applied.';
       }, true);
       action('Discard', async () => {
         await api('/review', {action: 'discard', requestId: request.id});
-        metadata = await api('/review');
-        if (candidateId === request.id) await closeCandidate();
-        await updateMetadata(false);
+        metadata = await api('/review'); if (candidateId === request.id) await closeCandidate(); await updateMetadata(false);
       });
-    } else if (status === 'resolving' && request.canResume && !resolvingId) {
-      action('Resume', () => resolveRequest(request.id), true);
-    } else if (unresolved.includes(status) && !['resolving', 'building'].includes(status)) {
-      if (current && needsConnection(request)) {
-        const connectBtn = reviewElement('button', 'Connect verified API', 'review-primary');
-        connectBtn.type = 'button';
-        connectBtn.onclick = () => {
-          pendingRetryRequestId = request.id;
-          connectionCtrl.open();
-        };
-        controls.append(connectBtn);
-      } else if (current && status !== 'needs-clarification' && metadata.feedbackModel
-          && (!request.retryAt || request.retryAt <= Date.now()) && request.reason !== 'E_REVIEW_AGENT_LIMIT') {
-        action(status === 'waiting' || status === 'claimed' ? 'Run with AI' : 'Try again', () => resolveRequest(request.id), true);
-      }
-      action(current ? 'Edit in chat' : 'Reuse', () => editSavedNotes(request));
-      if (current && ['waiting', 'claimed', 'rejected'].includes(status)) {
-        const manual = reviewElement('details', '', 'review-manual');
-        manual.append(reviewElement('summary', 'Use MCP agent ($0)'));
-        const instruction = reviewElement('input');
-        instruction.setAttribute('aria-label', 'Agent instruction');
-        instruction.readOnly = true;
-        instruction.value = 'Open Tora review request ' + request.id + ' for project ' + projectId + ' and prepare the requested revision.';
-        action('Copy MCP instruction', () => copyInstruction(instruction, feedbackStatus), false, manual);
-        manual.append(instruction);
-        controls.append(manual);
-      }
-    } else if (status === 'discarded') {
-      action('Reuse', () => editSavedNotes(request));
+    } else if (request.readOnly || status === 'discarded') {
+      action(request.readOnly ? 'Create new review from these notes' : 'Reuse notes', () => editSavedNotes(request));
+    } else if (unresolved.includes(status) && !['building'].includes(status)) {
+      action('Edit notes and scope', () => editSavedNotes(request));
     }
-
-    if (controls.childElementCount) botBubble.append(controls);
-    turn.append(botBubble);
-    return turn;
+    if (current && !request.readOnly && ['waiting', 'claimed', 'needs-scope', 'rejected'].includes(status)) {
+      const manual = reviewElement('details', '', 'review-manual');
+      manual.append(reviewElement('summary', 'Copy external-agent handoff'));
+      const instruction = reviewElement('textarea');
+      instruction.setAttribute('aria-label', 'Agent handoff'); instruction.readOnly = true; instruction.rows = 4;
+      instruction.value = 'Project: ' + projectId + '\nReview request: ' + request.id + '\nBaseline: ' + JSON.stringify(request.baseline ?? request.expected) + '\nUse tora_review_claim, then tora_review_propose with native operations covering every note.';
+      action('Copy handoff', () => copyInstruction(instruction, feedbackStatus), false, manual);
+      manual.append(instruction); controls.append(manual);
+    }
+    if (controls.childElementCount) response.append(controls);
+    turn.append(response); return turn;
   }
 
   function drawRequests() {
     const chronological = metadata.requests.filter(request => request.status !== 'superseded');
     const activeCandidate = [...chronological].reverse().find(request => onCurrentVersion(request) && request.status === 'candidate');
-    const activeResolving = [...chronological].reverse().find(request => onCurrentVersion(request) && (resolvingId === request.id || ['resolving', 'building'].includes(request.status)));
+    const activeResolving = [...chronological].reverse().find(request => onCurrentVersion(request) && request.status === 'building');
     $('review-candidate-banner').hidden = !activeCandidate;
 
-    const signature = JSON.stringify([chronological, metadata.expected.revisionId, metadata.feedbackModel, resolvingId, candidateId,
-      chronological.map(request => !request.retryAt || request.retryAt <= Date.now())]);
+    const signature = JSON.stringify([chronological, metadata.expected.revisionId, candidateId]);
     if (signature === requestSignature) return;
     requestSignature = signature;
 
@@ -2672,7 +2151,6 @@ export async function openReview(projectId, initialMetadata) {
     scrollThread();
   }
 
-  const isHosted = Boolean(globalThis.toraHostedReview);
   let activeSideTab = 'chat';
   let safeAreasVisible = false;
 
@@ -2687,6 +2165,7 @@ export async function openReview(projectId, initialMetadata) {
       return match?.data ? `data:${match.mime};base64,${match.data}` : '';
     },
     isCandidateActive: () => Boolean(candidateId),
+    getActiveVariant: () => activeVariant() ?? null,
     getActiveVariantLabel: () => activeVariant()?.label ?? '',
     onUpdated: async () => {
       await updateMetadata(true, false);
@@ -2711,13 +2190,13 @@ export async function openReview(projectId, initialMetadata) {
   });
 
   function setSideTab(tab) {
-    activeSideTab = tab === 'quick' ? 'quick' : 'chat';
+    activeSideTab = isHosted || tab === 'quick' ? 'quick' : 'chat';
     const isQuick = activeSideTab === 'quick';
     $('review-tab-chat').setAttribute('aria-selected', String(!isQuick));
     $('review-tab-quick').setAttribute('aria-selected', String(isQuick));
-    $('review-chat-pane').hidden = isQuick;
+    $('review-chat-pane').hidden = isHosted || isQuick;
     $('review-quick-edit-pane').hidden = !isQuick;
-    $('review-note-toggle').hidden = isQuick || !metadata.targets.length;
+    $('review-note-toggle').hidden = isHosted || isQuick || !metadata.scopes.length;
     if (isQuick) {
       toggleAttachment(false);
       quickEditCtrl.render();
@@ -2734,6 +2213,9 @@ export async function openReview(projectId, initialMetadata) {
   async function updateMetadata(fetchLatest = true, automaticCompare = false) {
     if (fetchLatest) metadata = await api('/review');
     metadata.variants ??= {format: 'tora-variants-1', revision: 0, variants: []};
+    metadata.moments ??= [{id: 'opening', label: 'Opening'}];
+    metadata.targets ??= [];
+    metadata.scopes ??= [];
     if (activeVariantId !== 'base' && !metadata.variants.variants.some(variant => variant.id === activeVariantId)) {
       activeVariantId = 'base';
       variantSwitchVersion++;
@@ -2742,7 +2224,6 @@ export async function openReview(projectId, initialMetadata) {
     const variantContextChanged = displayedVariantHash !== metadata.variants.hash;
     if (variantCompare && (displayedRevision !== metadata.expected.revisionId || variantContextChanged)) clearVariantComparison();
     $('review-title').textContent = metadata.name;
-    $('review-model-choice').hidden = !metadata.paidFeedbackModel;
     updateRouteHint();
     const staleNote = draftExpected && draftExpected.revisionId !== metadata.expected.revisionId;
     if (staleNote) feedbackStatus.textContent = 'The playable changed. Press play to sync the preview.';
@@ -2762,7 +2243,8 @@ export async function openReview(projectId, initialMetadata) {
     quickEditCtrl.render();
     invalidateQaIfStale();
     const isDraftStore = url => !url || url === 'https://play.google.com/store/apps/details?id=com.playablelab.draft' || /id=com\.(?:example|yourcompany|yourapp|demo|test)\./i.test(url);
-    if (document.activeElement !== $('review-store-url')) $('review-store-url').value = isDraftStore(metadata.storeUrl) ? '' : (metadata.storeUrl ?? '');
+    const activeStoreUrl = activeVariant()?.storeUrl ?? metadata.storeUrl;
+    if (document.activeElement !== $('review-store-url')) $('review-store-url').value = isDraftStore(activeStoreUrl) ? '' : (activeStoreUrl ?? '');
     if (!candidateId && !variantCompare && !staleNote && (displayedRevision !== metadata.expected.revisionId || displayedVariantId !== activeVariantId || variantContextChanged)) await mountCurrent();
     drawRequests();
     const candidate = metadata.requests.findLast(request => request.status === 'candidate' && onCurrentVersion(request));
@@ -2821,10 +2303,8 @@ export async function openReview(projectId, initialMetadata) {
   $('review-after-toggle').onclick = handle(() => toggleVersionPlay('after', false));
   $('review-after-restart').onclick = handle(() => toggleVersionPlay('after', true));
   const deviceSelect = $('review-device');
-  function applyDevicePreset(deviceId) {
-    const isLand = deviceId === 'landscape-phone';
-    orientation.value = isLand ? 'landscape' : 'portrait';
-    deviceSelect.value = deviceId;
+  function applyViewport() {
+    const deviceId = deviceSelect.value;
     $('review-previews').dataset.orientation = orientation.value;
     before.orient();
     after.orient();
@@ -2835,13 +2315,8 @@ export async function openReview(projectId, initialMetadata) {
     if (moment && metadata.moments.some(item => item.id === moment)) selectMoment(moment);
   }
 
-  deviceSelect.onchange = handle(() => applyDevicePreset(deviceSelect.value));
-  orientation.onchange = handle(() => {
-    const nextDevice = orientation.value === 'landscape'
-      ? 'landscape-phone'
-      : (deviceSelect.value === 'landscape-phone' ? 'modern-phone' : deviceSelect.value);
-    applyDevicePreset(nextDevice);
-  });
+  deviceSelect.onchange = handle(applyViewport);
+  orientation.onchange = handle(applyViewport);
   $('review-safe-areas').onclick = () => {
     safeAreasVisible = !safeAreasVisible;
     $('review-safe-areas').setAttribute('aria-pressed', String(safeAreasVisible));
@@ -2851,7 +2326,15 @@ export async function openReview(projectId, initialMetadata) {
 
   $('review-note-toggle').onclick = handle(() => toggleAttachment(attachment.hidden));
   $('review-clear-target').onclick = handle(() => toggleAttachment(false));
-  targetMenu.onchange = drawFields;
+  targetMenu.onchange = () => {
+    showAllScopeRecords = false;
+    selectedScopeIds = targetMenu.value ? new Set([targetMenu.value]) : new Set();
+    drawFields();
+  };
+  $('review-scope-filter').oninput = event => {
+    scopeFilterText = event.target.value;
+    drawFields();
+  };
 
   $('rev-menu-target').onclick = () => {
     popover.close();
@@ -2899,7 +2382,7 @@ export async function openReview(projectId, initialMetadata) {
         id: assetId,
         mime: prepared.mime,
         data: prepared.data,
-        rights: 'Creator uploaded directly in Tora Studio chat and confirmed commercial rights.',
+        rights: 'Creator uploaded directly in Tora Studio and confirmed commercial rights.',
       },
     });
     feedbackStatus.textContent = '';
@@ -2907,7 +2390,7 @@ export async function openReview(projectId, initialMetadata) {
     const meta = reviewElement('div', '', 'tora-bubble-meta'), receipt = uploaded.asset.optimization;
     meta.append(reviewElement('strong', 'Tora'), reviewElement('span', 'Asset added', 'tora-status-badge'));
     const savings = receipt ? ` · ${receipt.mode}-optimized from ${formatBytes(receipt.originalBytes)} (${receipt.savedPercent >= 0 ? '-' : '+'}${Math.abs(receipt.savedPercent)}%)` : '';
-    log.append(meta, reviewElement('p', `Added "${prepared.name}" (${formatBytes(uploaded.asset.bytes)}${savings}) as asset "${assetId}". Tell me in chat where you'd like to use it!`));
+    log.append(meta, reviewElement('p', `Added "${prepared.name}" (${formatBytes(uploaded.asset.bytes)}${savings}) as asset "${assetId}". Use Quick Edit or your connected AI client to assign it.`));
     if (receipt && receipt.originalBytes <= 700000 && receipt.originalHash !== uploaded.asset.hash) {
       const lossless = reviewElement('button', 'Use lossless', 'review-button'); lossless.type = 'button';
       lossless.onclick = handle(async () => {
@@ -2954,42 +2437,39 @@ export async function openReview(projectId, initialMetadata) {
       }
       return;
     }
-    const cell = metadata.module === 'harvest-restore' && moment === 'opening' && hit.map(id => /^harvest\.tile\.(\d+)\.(\d+)$/.exec(id)).find(Boolean);
-    const cropGroup = cell && before.state().match.boards['harvest.board']?.groups[Number(cell[1]) * 5 + Number(cell[2])];
-    const target = metadata.targets.find(item => item.moment === moment && (item.cropGroup
-      ? item.cropGroup === cropGroup
-      : item.componentIds.some(id => hit.includes(id))));
-    targetMenu.value = target?.id ?? '';
-    drawFields();
+    const targetId = hit.find(id => metadata.scopes.some(scope => scope.collection === 'components' && scope.id === id));
+    if (targetId) {
+      targetMenu.value = targetId;
+      selectedScopeIds = new Set([targetId]);
+      showAllScopeRecords = false;
+      drawFields();
+    }
   };
   new ResizeObserver(paintOutline).observe(before.picker);
 
   function noteLabel(note) {
+    if (note.scope?.length) return note.scope.map(id => friendlyScopeLabel(metadata.scopes.find(scope => scope.id === id)) || id).join(', ');
     return metadata.targets.find(item => item.id === note.target)?.label
       ?? metadata.moments.find(item => item.id === note.moment)?.label
-      ?? 'Whole playable';
+      ?? 'Scoped review';
   }
 
   function drawQueued() {
     const stale = [queuedExpected, draftExpected].some(expected => expected && expected.revisionId !== metadata.expected.revisionId);
     const hasText = Boolean(draftText.value.trim());
-    const hasDirect = !attachment.hidden && Boolean(
-      $('review-direct-text')?.value ||
-      [...$('review-field-options').querySelectorAll('input[data-direct-timing-field]')].some(input => input.value) ||
-      $('review-win-cue-replacement')?.value);
     const unavailable = Boolean(candidateId);
-    $('review-note-toggle').hidden = activeSideTab === 'quick' || !metadata.targets.length;
+    $('review-note-toggle').hidden = isHosted || activeSideTab === 'quick' || !metadata.scopes.length;
     $('review-note-toggle').disabled = unavailable;
     draftText.disabled = unavailable;
     $('review-queued').hidden = queuedNotes.length === 0;
     $('review-queued-label').textContent = queuedNotes.length + (queuedNotes.length === 1 ? ' note queued' : ' notes queued');
-    $('review-submit').disabled = stale || unavailable || (!hasText && !hasDirect && !queuedNotes.length);
-    const signature = JSON.stringify([stale, queuedNotes.map(note => [note.target, note.moment, note.note, note.intent])]);
+    $('review-submit').disabled = stale || unavailable || (!hasText && !queuedNotes.length);
+    const signature = JSON.stringify([stale, queuedNotes.map(note => [note.scope, note.moment, note.text])]);
     if (signature === queuedSignature) return;
     queuedSignature = signature;
     const items = queuedNotes.map((note, index) => {
       const item = reviewElement('li');
-      item.append(reviewElement('strong', noteLabel(note)), reviewElement('p', note.note));
+      item.append(reviewElement('strong', noteLabel(note)), reviewElement('p', note.text ?? note.note));
       const remove = reviewElement('button', 'Remove');
       remove.type = 'button';
       remove.setAttribute('aria-label', 'Remove note ' + (index + 1));
@@ -3007,44 +2487,21 @@ export async function openReview(projectId, initialMetadata) {
 
   function readDraft() {
     const text = draftText.value.trim();
-    const target = attachment.hidden ? null : targetMenu.value || null;
-    const fields = target ? [...$('review-field-options').querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value) : [];
-    if (target && !fields.length) throw Error('Choose at least one allowed field for the selected part.');
-    const frame = attachedRefFrame?.data && attachedRefFrame.data.length < 250000
-      ? attachedRefFrame.data
-      : before.capture();
-    const replacementCatalogId = target === 'ending' && fields.includes('win-cue')
-      ? $('review-win-cue-replacement')?.value : '';
-    const directText = target === 'cta' && fields.includes('text') ? $('review-direct-text')?.value : '';
-    const timingField = fields.find(field => ['hint-delay', 'reveal-duration', 'payoff-hold', 'feedback-duration'].includes(field));
-    const timingInput = timingField && $('review-field-options').querySelector(`input[data-direct-timing-field="${timingField}"]`);
-    const directSeconds = timingInput ? timingInput.valueAsNumber : undefined;
-    if ((replacementCatalogId || directText || Number.isFinite(directSeconds)) && fields.length !== 1)
-      throw Error('Send an instant edit with only its selected field checked.');
-    let intent;
-    let note = text;
-    if (replacementCatalogId) {
-      intent = {
-        format: 'tora-authoring-intent-1', noteId: '1', action: 'transferOutcomeCue', targetRole: 'outcomeCues',
-        arguments: {sourceOutcome: 'win', destinationOutcome: 'loss', replacementCatalogId},
-        constraints: {replacementMustBeNew: true, preserveOrdinaryCues: true}, requiredChecks: ['win-audio', 'loss-audio'],
-      };
-      note ||= 'Move the current win cue to loss and use the selected new win cue.';
-    } else if (directText) {
-      if (directText.trim() !== directText) throw Error('Remove leading or trailing spaces in the button wording.');
-      intent = {
-        format: 'tora-authoring-intent-1', noteId: '1', action: 'replaceText', targetRole: 'primaryCta',
-        arguments: {text: directText}, constraints: {literal: true}, requiredChecks: ['package', 'diff-1'],
-      };
-      note ||= `Change the selected CTA to "${directText}"`;
-    } else if (Number.isFinite(directSeconds)) {
-      intent = {
-        format: 'tora-authoring-intent-1', noteId: '1', action: 'setTiming', targetRole: 'reviewTiming',
-        arguments: {field: timingField, seconds: directSeconds}, constraints: {absolute: true}, requiredChecks: ['package', 'diff-1'],
-      };
-      note ||= `Set the selected timing to ${directSeconds} seconds.`;
-    }
-    return {target, fields, moment: moment ?? visibleMoment(), note, ...(frame && frame.length < 250000 ? {frame} : {}), ...(intent ? {intent} : {})};
+    if (!text) throw Error('Write a visual review note first.');
+    const scope = selectedScopeIds.size
+      ? [...selectedScopeIds]
+      : [...$('review-field-options').querySelectorAll('input[data-review-scope]:checked')].map(input => input.value);
+    if (!scope.length) throw Error('Pick a target (click the preview, use a quick preset, or choose from the menu) before sending.');
+    const frame = attachedRefFrame?.data && attachedRefFrame.data.length < 250000 ? attachedRefFrame.data : before.capture();
+    const activeScene = before.state()?.scene;
+    const sceneId = metadata.scopes.some(item => item.collection === 'scenes' && item.id === activeScene) ? activeScene : undefined;
+    return {
+      noteId: crypto.randomUUID(), text, scope,
+      allowCreates: $('review-allow-creates')?.checked === true,
+      moment: moment ?? visibleMoment(),
+      ...(sceneId ? {sceneId} : {}),
+      ...(frame && frame.length < 250000 ? {frame} : {}),
+    };
   }
 
   draftText.oninput = () => {
@@ -3053,63 +2510,28 @@ export async function openReview(projectId, initialMetadata) {
     drawQueued();
   };
 
-  function resolveRequest(requestId, answer) {
-    if (resolvingId) return;
-    resolvingId = requestId;
-    drawRequests();
-    void api('/review', answer ? {action: 'answer', requestId, answer} : {action: 'resolve', requestId}).then(() =>
-      handle(async () => {
-        resolvingId = undefined;
-        await updateMetadata(true, true);
-      }, false)(),
-    error => handle(async () => {
-      resolvingId = undefined;
-      await updateMetadata();
-      throw error;
-    }, false)());
-  }
-
   notePanel.onsubmit = handle(async () => {
-    const hasDirect = !attachment.hidden && Boolean(
-      $('review-direct-text')?.value ||
-      [...$('review-field-options').querySelectorAll('input[data-direct-timing-field]')].some(input => input.value) ||
-      $('review-win-cue-replacement')?.value);
-    if (!queuedNotes.length && !draftText.value.trim() && !hasDirect) return;
-    const expected = queuedExpected ?? draftExpected ?? metadata.expected;
-    if (expected.revisionId !== metadata.expected.revisionId ||
+    if (!queuedNotes.length && !draftText.value.trim()) return;
+    const baseline = queuedExpected ?? draftExpected ?? metadata.expected;
+    if (baseline.revisionId !== metadata.expected.revisionId ||
       (draftExpected && draftExpected.revisionId !== metadata.expected.revisionId)) throw Error(errorLabels.E_REVIEW_STALE);
-    const notes = draftText.value.trim() || hasDirect ? [...queuedNotes, readDraft()] : queuedNotes;
-    if (notes.length !== 1 && notes.some(note => note.intent)) throw Error('Send each instant edit on its own.');
-    const paid = Boolean(metadata.paidFeedbackModel) && $('review-model').value === 'paid';
-    const replaced = metadata.requests.find(request => request.id === editingRequestId && onCurrentVersion(request) && unresolved.includes(request.status));
-    const input = {action: 'request', expected, notes, ...(paid ? {paid} : {}), ...(replaced ? {replacesRequestId: replaced.id} : {})};
-    const fingerprint = JSON.stringify({...input, notes: notes.map(({target, fields, moment, note, intent}) => ({target, fields, moment, note, intent}))});
+    const notes = draftText.value.trim() ? [...queuedNotes, readDraft()] : queuedNotes;
+    const replaced = metadata.requests.find(request => request.id === editingRequestId && !request.readOnly && onCurrentVersion(request) && unresolved.includes(request.status));
+    const input = {action: 'request', baseline, notes, ...(replaced ? {replacesRequestId: replaced.id} : {})};
+    const fingerprint = JSON.stringify({
+      ...input,
+      notes: notes.map(({noteId, ...rest}) => { void noteId; return rest; }),
+    });
     if (new Blob([JSON.stringify(input)]).size > 1048400) throw Error('These notes are too large together. Remove one and retry.');
     if (pendingRequest?.fingerprint !== fingerprint) pendingRequest = {fingerprint, input, id: crypto.randomUUID()};
-    $('review-submit').disabled = true;
-    $('review-submit').textContent = 'Working…';
-    let result;
-    try {
-      result = await api('/review', {...pendingRequest.input, requestId: pendingRequest.id});
-    } finally {
-      $('review-submit').textContent = 'Send ↑';
-      drawQueued();
-    }
-    pendingRequest = undefined;
-    $('review-model').value = 'free';
-    draftText.value = '';
-    resizeDraft();
-    draftExpected = undefined;
-    queuedNotes = [];
-    queuedExpected = undefined;
-    editingRequestId = undefined;
-    attachedRefFrame = null;
-    renderRefStrip();
-    toggleAttachment(false);
-    await updateMetadata(true, true);
-    if (result?.status === 'waiting' && needsConnection(result)) {
-      pendingRetryRequestId = result.id;
-    }
+    $('review-submit').disabled = true; $('review-submit').textContent = 'Saving…';
+    try { await api('/review', {...pendingRequest.input, requestId: pendingRequest.id}); }
+    finally { $('review-submit').textContent = 'Send ↑'; drawQueued(); }
+    pendingRequest = undefined; draftText.value = ''; resizeDraft(); draftExpected = undefined;
+    queuedNotes = []; queuedExpected = undefined; editingRequestId = undefined; attachedRefFrame = null;
+    renderRefStrip(); toggleAttachment(false);
+    await updateMetadata(true);
+    feedbackStatus.textContent = 'Review request saved. Copy its handoff for your connected AI client.';
   });
 
   function updateMatrixStart() {
@@ -3282,8 +2704,25 @@ export async function openReview(projectId, initialMetadata) {
 
   async function syncOptionalStoreUrl() {
     const entered = $('review-store-url').value.trim();
-    if (entered === metadata.storeUrl || (!entered && selectedExportTarget().requiresStoreUrl)) return;
-    await api('/review', {action: 'store', expected: metadata.expected, url: entered});
+    const variant = activeVariant();
+    const currentUrl = variant?.storeUrl ?? metadata.storeUrl ?? '';
+    if (entered === currentUrl || (!entered && selectedExportTarget().requiresStoreUrl)) return;
+    if (variant) {
+      const nextVariant = globalThis.structuredClone(variant);
+      if (entered) nextVariant.storeUrl = entered;
+      else delete nextVariant.storeUrl;
+      await api('/variants', {
+        action: 'upsert',
+        variant: nextVariant,
+        expectedVariantRevision: metadata.variants?.revision,
+      });
+    } else if (isHosted) {
+      await api('/quick-edit', {expected: metadata.expected, edits: [{kind: 'storeUrl', url: entered}]});
+    } else {
+      const envelope = {format: 'tora-transaction-1', expected: metadata.expected, operations: [{kind: 'setStore', url: entered}]};
+      const preview = await api('/transactions/preview', envelope);
+      await api('/transactions', {...envelope, previewDigest: preview.previewDigest});
+    }
     metadata = await api('/review');
     if (candidateId) await closeCandidate();
   }
@@ -3469,15 +2908,19 @@ export async function openReview(projectId, initialMetadata) {
   const refresh = handle(() => updateMetadata(true, true), false);
   try {
     await loadRuntime();
-    await connectionCtrl.refresh();
     await mountCurrent();
-    initialized = true;
     await updateMetadata(false, true);
     for (const name of ['review-before-toggle', 'review-before-restart', 'review-after-toggle', 'review-after-restart', 'review-orientation', 'review-device', 'review-export', 'review-export-draft', 'review-bundle']) $(name).disabled = false;
     for (const button of $('review-moments').children) button.disabled = false;
     if (isHosted) {
       $('tora-sandbox-banner').hidden = false;
       $('review-qa-menu').hidden = true;
+      $('review-tab-chat').hidden = true;
+      $('review-chat-pane').hidden = true;
+      $('review-note-toggle').hidden = true;
+      $('review-note').hidden = true;
+      $('review-export-matrix').hidden = true;
+      winSoundPanel.hidden = true;
       setSideTab('quick');
     } else if (new URLSearchParams(window.location.search).get('tab') === 'quick-edit') {
       setSideTab('quick');

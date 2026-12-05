@@ -6,15 +6,13 @@ import {resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
-import {composeNativeConcept} from '../../scripts/lean/native/concept.mjs';
-import {applyOperations,emptyProject} from '../../scripts/lean/native/document.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
 import {runCreativeQa} from '../../scripts/lean/native/creative-qa.mjs';
-import {nativeConcept,strategicConcept} from '../helpers/native-concept.mjs';
+import {fixtureProject} from '../helpers/native-fixture.mjs';
 
-async function artifact(root,concept=nativeConcept(),filename='index.html'){
- const composition=composeNativeConcept(concept),project=applyOperations(emptyProject({id:'applovin-native',name:'AppLovin native'}),composition.operations).project;
- const result=await compileNative(project,{assets:composition.assets.length?composition.assets:project.assets,target:'applovin-growth-playable'}),file=resolve(root,filename);await writeFile(file,result.html);return {file,result};
+async function artifact(root,fixture='tap-collect',filename='index.html'){
+ const {project,assets}=await fixtureProject(fixture,'applovin-native');
+ const result=await compileNative(project,{assets,target:'applovin-growth-playable'}),file=resolve(root,filename);await writeFile(file,result.html);return {file,result};
 }
 test('native AppLovin export passes static, MRAID 2 lifecycle, CTA, and Creative QA checks',async t=>{
  const root=await mkdtemp(resolve('reports/native-applovin-'));t.after(()=>rm(root,{recursive:true,force:true}));const {file,result}=await artifact(root);
@@ -22,7 +20,7 @@ test('native AppLovin export passes static, MRAID 2 lifecycle, CTA, and Creative
  const profile=JSON.parse(await readFile('network-rules/applovin-growth-playable.json','utf8')),checked=spawnSync('cargo',['run','-q','-p','playable-cli','--','artifact','check',file,'--network','applovin-growth-playable','--confirm-reviewed',profile.reviewedAt,'--json'],{encoding:'utf8'});
  assert.equal(checked.status,0,checked.stderr||checked.stdout);const report=JSON.parse(checked.stdout);assert.equal(report.status,'STATIC_PASS');assert.equal(report.facts.profileId,'applovin-growth-playable');assert.equal(report.facts.orientation,'responsive');
  const unityProfile=JSON.parse(await readFile('network-rules/unity-ads-ua-playable.json','utf8')),cross=spawnSync('cargo',['run','-q','-p','playable-cli','--','artifact','check',file,'--network','unity-ads-ua-playable','--confirm-reviewed',unityProfile.reviewedAt,'--json'],{encoding:'utf8'});assert.equal(cross.status,5,cross.stderr||cross.stdout);
- const qaArtifact=await artifact(root,strategicConcept(),'qa.html'),qa=await runCreativeQa({html:qaArtifact.result.html,outputDir:resolve(root,'qa'),network:'applovin-growth-playable'});assert.equal(qa.ok,true,JSON.stringify(qa.blockers));
+ const qaArtifact=await artifact(root,'strategic-restoration','qa.html'),qa=await runCreativeQa({html:qaArtifact.result.html,outputDir:resolve(root,'qa'),network:'applovin-growth-playable'});assert.equal(qa.ok,true,JSON.stringify(qa.blockers));
  const browser=await chromium.launch();
  try{
   const context=await browser.newContext({viewport:{width:390,height:700},isMobile:true,hasTouch:true}),page=await context.newPage(),errors=[],requests=[];

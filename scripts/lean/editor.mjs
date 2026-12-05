@@ -14,15 +14,15 @@ const assets = new Map([
   ['/entry.js', ['entry.js', 'text/javascript']],
   ['/review-editor.js', ['review-editor.js', 'text/javascript']],
   ['/quick-edit-panel.js', ['quick-edit-panel.js', 'text/javascript']],
-  ['/review-intake.js', ['review-intake.js', 'text/javascript']],
+  ['/project-launcher.js', ['project-launcher.js', 'text/javascript']],
   ['/review-editor.css', ['review-editor.css', 'text/css']],
   ['/brand/manrope.ttf', ['brand/manrope.ttf', 'font/ttf']],
   ['/brand/mark.svg', ['brand/mark.svg', 'image/svg+xml']],
   ['/brand/tora-wordmark.svg', ['brand/tora-wordmark.svg', 'image/svg+xml']],
 ]);
 
-export async function createEditorServer({store = new ProjectStore(), port = 0, connection, agentFactory} = {}) {
-  const native = nativeApi(new NativeService(store, new EditorState(store), {browserProvider: getSharedBrowser}), connection, {agentFactory});
+export async function createEditorServer({store = new ProjectStore(), port = 0} = {}) {
+  const native = nativeApi(new NativeService(store, new EditorState(store), {browserProvider: getSharedBrowser}));
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');

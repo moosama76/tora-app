@@ -4,10 +4,8 @@ import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
-import {composeNativeConcept} from '../../scripts/lean/native/concept.mjs';
-import {emptyProject, applyOperations} from '../../scripts/lean/native/document.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
-import {nativeConcept} from '../helpers/native-concept.mjs';
+import {fixtureProject} from '../helpers/native-fixture.mjs';
 
 const cases = [
   {target: 'ironsource-levelplay-playable', install: 'installIronSourceHost', control: '__ironsourceTest', cta: 'openStoreUrl'},
@@ -19,7 +17,7 @@ const cases = [
 
 test('vendor adapters gate lifecycle and invoke only deliberate trusted CTAs', async t => {
   const root = await mkdtemp(resolve('reports/native-vendor-networks-')); t.after(() => rm(root, {recursive: true, force: true}));
-  const composition = composeNativeConcept(nativeConcept()), project = applyOperations(emptyProject({id: 'vendor-native', name: 'Vendor native'}), composition.operations).project;
+  const {project} = await fixtureProject('tap-collect', 'vendor-native');
   const host = (await build({entryPoints: [resolve('packages/test-harness/src/vendor-hosts.ts')], bundle: true, format: 'iife', globalName: 'VendorHost', write: false, platform: 'browser'})).outputFiles[0].text;
   const browser = await chromium.launch();
   try {

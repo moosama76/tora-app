@@ -8,7 +8,7 @@ import process from 'node:process';
 import {chromium} from 'playwright';
 import {createEditorServer} from '../../scripts/lean/editor.mjs';
 import {ProjectStore} from '../../scripts/lean/project-store.mjs';
-import {authorGame} from '../../scripts/lean/native/author-games.mjs';
+import {authorGame} from '../../scripts/dev/author-games.mjs';
 async function history(client,read,action){await client.request('/api/projects/rescue-proof/history',{expected:client.expected(),action});client.current=await read();}
 async function pixel(page,x,y){return page.evaluate(({x,y})=>{const c=document.querySelector('canvas'),s=Math.min(c.width/390,c.height/700),ox=(c.width-390*s)/2,oy=(c.height-700*s)/2;return [...c.getContext('2d').getImageData(Math.floor(ox+x*s),Math.floor(oy+y*s),1,1).data];},{x,y});}
 test('HTTP-only authoring, manual edits, shared history, offline gameplay and second-mechanic parity',async()=>{

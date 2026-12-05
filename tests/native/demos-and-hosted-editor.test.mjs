@@ -175,7 +175,7 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
   // Verify hosted interactive sandbox: Banner visible, Quick Edit active by default, live Budget works, Quick Edit + Undo/Redo, and visual Variants work 100% client-side!
   assert.equal(await page.locator('#tora-sandbox-banner').isVisible(), true);
   assert.equal(await page.locator('#review-tab-quick').getAttribute('aria-selected'), 'true');
-  assert.match(await page.locator('#review-api-pill').textContent(), /Install Local Studio/);
+  assert.equal(await page.locator('#review-note').isHidden(), true);
   await page.waitForFunction(() => /Estimated ·/.test(document.getElementById('review-budget-summary')?.textContent ?? ''));
 
   const firstTextInput = page.locator('#review-quick-edit-pane .tora-qe-card input[type="text"]').first();
@@ -199,12 +199,24 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
   await page.click('#review-variant-create');
   await page.locator('#review-variant-bold-cta[aria-pressed="true"]').waitFor();
   await page.waitForFunction(() => /Estimated ·/.test(document.getElementById('review-budget-summary')?.textContent ?? ''));
-  assert.match(await page.locator('.tora-qe-variant-notice').textContent(), /Previewing variant: Bold CTA/);
+  assert.match(await page.locator('.tora-qe-variant-notice').textContent(), /Editing variant: Bold CTA/);
+  // Quick Edit changes while a variant is active must save to that variant only and leave Base untouched.
+  await firstTextInput.fill('BOLD ONLY');
+  await page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first().click();
+  await page.waitForFunction(() => document.querySelector('#review-quick-edit-pane .tora-qe-card input[type="text"]')?.value === 'BOLD ONLY');
   await page.click('#review-variant-delta-summary');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({path: resolve('reports/non-tech-visual/05-hosted-sandbox.png')});
   const exportedBundle = await page.evaluate(() => globalThis.toraHostedReview.request('/api/projects/traffic-tycoon/review?bundle=1'));
-  assert.ok(exportedBundle.text && exportedBundle.text.includes('PLAY FREE') && exportedBundle.text.includes('bold-cta'));
+  assert.ok(exportedBundle.text && exportedBundle.text.includes('PLAY FREE') && exportedBundle.text.includes('bold-cta') && exportedBundle.text.includes('BOLD ONLY'));
+
+  // Switching back to Base must show Base's original 'PLAY FREE' untouched by the variant edit.
+  await page.click('#review-variant-base');
+  await page.locator('#review-variant-base[aria-pressed="true"]').waitFor();
+  assert.equal(await firstTextInput.inputValue(), 'PLAY FREE');
+  await page.click('#review-variant-bold-cta');
+  await page.locator('#review-variant-bold-cta[aria-pressed="true"]').waitFor();
+  assert.equal(await firstTextInput.inputValue(), 'BOLD ONLY');
 
   // Edited playables & variants honestly direct users to .tora.json + local Tora Studio instead of returning stale pre-baked HTML
   const editedExportErr = await page.evaluate(async () => {

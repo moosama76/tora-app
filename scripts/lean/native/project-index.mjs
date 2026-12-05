@@ -62,5 +62,3 @@ export class ProjectIndexCache{
   return this.#indexes.get(key);
  }
 }
-
-export {resolveHarvestRoles,resolveProjectRoles} from './modules/index.mjs';

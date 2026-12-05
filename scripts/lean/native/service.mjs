@@ -22,7 +22,8 @@ import {closeSharedBrowser,defaultQaConcurrency,getSharedBrowser} from './browse
 import {exportBudget} from './export-budget.mjs';
 import {playableHTML} from './html.mjs';
 import {createPresetOverlay,extractLocalizableStrings,materializeVariant,readVariants,updateVariants,validateVariantStore,variantStoreHash,visibleStringVariables} from './variants.mjs';
-import {moduleForProject} from './modules/index.mjs';
+import {qaAdapterForProject} from './qa-adapters.mjs';
+import {variantAdapterForProject} from './variant-adapters.mjs';
 import {withProjectFileLock} from '../editor-state.mjs';
 const runTool=promisify(execFile);
 const checkerHashCache=new Map();
@@ -119,7 +120,7 @@ function expectedCopyFor(project,variant){
  const rendered=component=>component?.parameters.text?.replace(/\{\{([a-z0-9_.-]+)\}\}/g,(_,key)=>String(project.variables.find(variable=>variable.id===key)?.initial??''));
  const descendants=id=>{const ids=new Set([id]);for(let changed=true;changed;){changed=false;for(const component of project.components)if(component.parentId&&ids.has(component.parentId)&&!ids.has(component.id)){ids.add(component.id);changed=true;}}return ids;};
  const phaseOutcome=value=>{if(!value||typeof value!=='object')return false;if(/(?:^|\.)phase$/.test(value.variableId??'')&&['cta','payoff'].includes(value.value))return true;return Object.values(value).some(phaseOutcome);};
- const descriptor=moduleForProject(project).descriptor,canCheckEndCard=project.scenes.some(scene=>scene.role==='end-card')||Boolean(descriptor?.qa?.playToEndCard),canCheckTimeout=[...sceneStates.values()].includes('timeout')||Boolean(descriptor?.qa?.deadlineBehaviorId&&descriptor?.qa?.phaseVariable);
+ const descriptor=qaAdapterForProject(project),canCheckEndCard=project.scenes.some(scene=>scene.role==='end-card')||Boolean(descriptor?.qa?.playToEndCard),canCheckTimeout=[...sceneStates.values()].includes('timeout')||Boolean(descriptor?.qa?.deadlineBehaviorId&&descriptor?.qa?.phaseVariable);
  const stateFor=(binding,component)=>{
   const event=project.events.find(item=>item.id===binding.eventId),sceneState=sceneStates.get(component?.sceneId)??'opening',transition=binding.actions.find(action=>action.kind==='changeScene');
   if(transition){const state=sceneStates.get(transition.sceneId)??sceneState;return state==='end-card'&&!canCheckEndCard||state==='timeout'&&!canCheckTimeout?null:state;}
@@ -429,7 +430,7 @@ export class NativeService{
  async diffVariant(id,variantId,{revisionId}={}){const current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId);return {projectId:id,variantId:variantId??'base',variant:selected.variant,project:selected.project,baseRevisionId:current.revisionId,baseContentHash:current.contentHash,variantStoreHash:variantStoreHash(selected.store)};}
  async createPresetVariant(id,input){
   const {action,expectedVariantRevision,...presetInput}=input;void action;
-  const current=await this.read(id),descriptor=moduleForProject(current.project).descriptor,useModulePreset=presetInput.preset!=='locale'&&descriptor?.variantPreset,generated=useModulePreset?descriptor.variantPreset(presetInput.preset):{},base=createPresetOverlay(current.project,presetInput),overlay={...generated};delete overlay.id;delete overlay.label;delete overlay.preset;
+  const current=await this.read(id),descriptor=variantAdapterForProject(current.project),useModulePreset=presetInput.preset!=='locale'&&descriptor?.variantPreset,generated=useModulePreset?descriptor.variantPreset(presetInput.preset):{},base=createPresetOverlay(current.project,presetInput),overlay={...generated};delete overlay.id;delete overlay.label;delete overlay.preset;
   const variant=useModulePreset?{id:base.id,label:base.label,preset:base.preset,...overlay}:{...base,...overlay};
   return this.upsertVariant(id,variant,{expectedVariantRevision});
  }

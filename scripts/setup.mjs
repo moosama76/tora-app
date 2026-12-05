@@ -58,7 +58,7 @@ const mcpConfig={
   },
  },
 };
-globalThis.console.log('Paste into your MCP client config (or run `node bin/tora.mjs init --client cursor|claude-code|gemini|codex`):');
+globalThis.console.log('Paste into your MCP client config (or run `node bin/tora.mjs init --client claude-code|gemini|codex`):');
 globalThis.console.log(JSON.stringify(mcpConfig,null,2));
 globalThis.console.log('\nNext steps:');
 globalThis.console.log('  • Start the local studio editor:  npm run dev:editor');

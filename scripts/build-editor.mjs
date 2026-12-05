@@ -13,7 +13,7 @@ export async function buildEditor(out=defaultOutput){
  if(resolve(out)===defaultOutput)await rm(defaultOutput,{recursive:true,force:true});
  await mkdir(out,{recursive:true});
  await Promise.all([
-  ...['index.html','entry.js','review-editor.js','review-intake.js','review-editor.css','brand']
+  ...['index.html','entry.js','review-editor.js','quick-edit-panel.js','project-launcher.js','review-editor.css','brand']
    .map(name=>cp(resolve(source,name),resolve(out,name),{recursive:true})),
   writeFile(resolve(out,'review-runtime.js'),runtime),
  ]);

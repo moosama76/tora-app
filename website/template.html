@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0068E6">
-  <meta name="description" content="Tora is an open-source local MCP-first framework for building editable, responsive 2D and 3D HTML5 playable ads with automatic asset optimization and seven free ad-network exporters using Claude Code, Cursor, Codex, Gemini CLI, or BYOK APIs.">
+  <meta name="description" content="Tora is an open-source local MCP-first framework for building editable, responsive 2D and 3D HTML5 playable ads with automatic asset optimization and seven free ad-network exporters using Claude, Codex, Gemini CLI, or another external MCP client.">
   <title>Tora — Local MCP-First Playable Ad Framework</title>
   <link rel="icon" href="assets/mark.svg?v=v2" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=v3">
@@ -36,7 +36,7 @@
         <span class="kicker-pill">Open Source · Local MCP-First · $0 Extra API Cost</span>
         <h1 id="hero-title">Build, localize, and ship 2D &amp; 3D <em>playable ads</em> — visually or with AI.</h1>
         <p class="hero-sub">
-          Try the <strong>interactive Live Sandbox</strong> right in your browser with zero install, open the local <strong>Visual Studio</strong> to start from templates, edit copy/colors/audio, and build localized variants without code — or connect your preferred AI (<strong>Gemini, OpenAI, Claude, OpenRouter, local models</strong>, or any MCP client) and ship across <strong>7 free ad networks</strong> using real assets only.
+          Try the <strong>interactive Live Sandbox</strong> right in your browser with zero install, open the local <strong>Visual Studio</strong> to start from templates, edit copy/colors/audio, and build localized variants without code — or connect your preferred external AI client through MCP and ship across <strong>7 free ad networks</strong> using real assets only.
         </p>
         <div class="hero-actions">
           <a class="btn btn-coral btn-lg" href="editor/">Launch Live Editor →</a>
@@ -76,12 +76,10 @@
           </div>
           <div class="tab-row" role="tablist" aria-label="Client setup" data-tab-group="client">
             <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="studio">Visual Studio</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cursor">Cursor</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="gemini">Gemini</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="codex">Codex</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude">Claude Code</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude">Claude</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude-desktop">Claude Desktop</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="perch">Perch</button>
           </div>
           <pre><code id="mcp-snippet">mkdir my-playable
 cd my-playable
@@ -89,7 +87,7 @@ npx @tora-editor/tora editor</code></pre>
         </div>
 
         <p class="card-note">
-          <strong>Visual Studio</strong> opens automatically in your browser — start from 1-click templates, import <code>.tora.json</code> playables, tweak copy/colors/variants visually, and export with zero AI key. For custom AI builds, plug in any provider key inside Studio or attach your MCP client above.
+          <strong>Visual Studio</strong> opens automatically in your browser — start from 1-click templates, import <code>.tora.json</code> playables, tweak copy/colors/variants visually, and export without embedded AI credentials. For custom AI authoring, attach your external MCP client above.
         </p>
       </aside>
     </section>
@@ -194,8 +192,8 @@ npx @tora-editor/tora editor</code></pre>
       <div class="feature-grid">
         <article class="card feature-card">
           <span class="step-badge">01</span>
-          <h3>MCP-First ($0 API Cost) + Universal BYOK</h3>
-          <p>Drive Tora from <strong>Claude Code, Cursor, Codex, or Gemini CLI</strong> using your existing coding subscription — or connect Gemini, OpenAI, Claude, <strong>OpenRouter, DeepSeek, Kimi, Qwen, GLM</strong>, or local Ollama/vLLM inside the visual Studio UI.</p>
+          <h3>MCP-First External AI Authoring</h3>
+          <p>Drive Tora from <strong>Claude, Codex, Gemini CLI, or another MCP-compatible client</strong>. Your client owns reasoning, model selection, credentials, and agent execution; Tora owns deterministic projects, assets, review candidates, QA, and exports.</p>
         </article>
         <article class="card feature-card">
           <span class="step-badge">02</span>

@@ -16,7 +16,6 @@ import {readRevisionLineage} from '../../scripts/lean/native/asset-lineage.mjs';
 import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
-import {IntakeCreatorTools} from '../../scripts/lean/native/intake-creator-tools.mjs';
 import {makeSimpleGlb,makePatternPng,makeRiggedArmGlb,makeObj,zip} from '../helpers/cc0-3d-fixtures.mjs';
 
 const publicDns=async()=>[{address:'93.184.216.34',family:4}],response=(body,init={})=>new globalThis.Response(body,{status:200,...init}),cc0='CC0 1.0 Universal\nhttps://creativecommons.org/publicdomain/zero/1.0/',sha=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
@@ -153,44 +152,4 @@ test('useOriginal re-optimization retains the staged dependency manifest lineage
  assert.deepEqual(prepared.outputs[0].dependencies,receipt.files[0].dependencies);
  const rePrepared=await service.upload('lineage-staging',{expected:{revisionId:reRegistered.revisionId,contentHash:reRegistered.contentHash},asset:{id:'prop',mime:'model/gltf-binary',rights:'test'}},{workspaceRoot:root,filePaths:[prepared.outputs[0].filePath]});
  assert.equal((await readRevisionLineage(projectRoot,rePrepared.revisionId)).prop.dependencyManifestHash,before.prop.dependencyManifestHash);
- const catalog={load:async()=>{},get:()=>[]};
- const tools=new IntakeCreatorTools(service,null,{assetSource:'free-licensed',projectId:'lineage-staging',assets:[]},{catalog,fetcher});
- const byok=await tools.stageAssets({remoteAssetIds:[receipt.files[0].id]});
- const byokHead=await service.read('lineage-staging'),byokLineage=(await readRevisionLineage(projectRoot,byokHead.revisionId))[receipt.files[0].id];
- assert.equal(byok.staged[0].hash,receipt.files[0].sha256);
- assert.equal(byokLineage.originalHash,receipt.files[0].masterSha256);
- assert.equal(byokLineage.dependencyManifestHash,before.prop.dependencyManifestHash);
- assert.deepEqual(await tools.stageAssets({remoteAssetIds:[receipt.files[0].id]}),byok);
- const remoteItems=[{sourceId:receipt.files[0].id,assetId:'tiny-prop',maxTextureSide:32}];
- const tiny=await tools.stageAssets({remoteItems});
- assert.notEqual(tiny.staged[0].hash,byok.staged[0].hash);
- const tinyHead=await service.read('lineage-staging'),tinyLineage=(await readRevisionLineage(projectRoot,tinyHead.revisionId))['tiny-prop'];
- assert.equal(tinyLineage.originalHash,before.prop.originalHash);
- assert.equal(tinyLineage.dependencyManifestHash,before.prop.dependencyManifestHash);
- assert.deepEqual(await tools.stageAssets({remoteItems}),tiny);
- await assert.rejects(tools.stageAssets({remoteItems:[{...remoteItems[0],maxTextureSide:64}]}),/E_ASSET_DUPLICATE_ID/);
-});
-
-test('BYOK list_assets compacts 40 detailed meshes adaptively below 24 KB',async t=>{
- const {root,cacheRoot}=await fixture(t),{service}=await serviceFixture(root,'byok-stress');
- const model=makeRiggedArmGlb({detailedNames:true});
- const archive=zip([['License.txt',cc0],...Array.from({length:40},(_,index)=>[`Models/mesh-${index}.glb`,model])]);
- const catalog={load:async()=>{},list:()=>[],get:()=>[],summary:()=>({assets:0,sprites:0,audio:0,meshes:0,styleFamilies:[]})};
- const fetcher=new RemoteCc0Fetcher({catalog,cacheRoot,lookup:publicDns,fetchImpl:async url=>url.endsWith('.zip')?response(archive):response('<title>Models</title>')});
- const receipt=await fetcher.fetchPack({sourceUrl:'https://kenney.nl/media/models.zip',kind:'mesh',maxFiles:40});
- assert.equal(receipt.files.length,40);
- const tools=new IntakeCreatorTools(service,null,{assetSource:'free-licensed',projectId:'byok-stress',assets:[]},{catalog,fetcher});
- const listed=await tools.listAssets({kind:'mesh',includeRemote:true}),bytes=Buffer.byteLength(JSON.stringify(listed));
- assert.ok(bytes<24_000,`bytes=${bytes}`);
- assert.equal(listed.truncated,true);
- assert.ok(listed.assets.length>0&&listed.assets.length<40);
- assert.ok(listed.assets.every(asset=>asset.id.startsWith('remote-')&&asset.subNodes.length===6&&asset.subNodeCount===20&&asset.animations.length===4&&asset.animationCount===6));
- assert.equal(listed.fallbackLocalMatches,undefined);
- const id=listed.assets[0].id,staged=await tools.stageAssets({remoteAssetIds:[id]});
- assert.equal(staged.staged[0].hash,receipt.files.find(file=>file.id===id).sha256);
-});
-
-test('BYOK fetch_remote_pack bounds oversized remaining paths and native diagnostics',async t=>{
- const {root}=await fixture(t),{service}=await serviceFixture(root,'byok-diagnostics'),receipt={format:'tora-remote-cc0-2',sourceId:'remote-pack',sourceUrl:'https://kenney.nl/assets/models',files:[],remainingModelPaths:Array.from({length:64},(_,index)=>`${index}-`+'x'.repeat(512)),skippedModels:Array.from({length:16},(_,index)=>({path:`model-${index}.glb`,code:'E_MODEL_CORRUPT',reason:'x'.repeat(4000)}))},fetcher={fetchPackWithFallback:async()=>receipt},tools=new IntakeCreatorTools(service,null,{assetSource:'free-licensed',projectId:'byok-diagnostics',assets:[]},{fetcher}),result=await tools.fetchRemotePack({sourceUrl:'https://kenney.nl/assets/models'});
- assert.ok(Buffer.byteLength(JSON.stringify(result))<24_000);assert.equal(result.truncated,true);assert.ok(result.remainingModelPaths.length<64);assert.ok(result.skippedModels.length<16);assert.ok(result.skippedModels.every(item=>item.reason.length<=240));
 });

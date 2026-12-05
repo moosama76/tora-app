@@ -14,7 +14,7 @@ name = "playable"
 path = "src/main.rs"
 
 [dependencies]
-asset-pipeline = { path = "../asset-pipeline", version = "=0.2.0" }
-packer = { path = "../packer", version = "=0.2.0" }
-rule-checker = { path = "../rule-checker", version = "=0.2.0" }
+asset-pipeline = { path = "../asset-pipeline", version = "=0.3.0" }
+packer = { path = "../packer", version = "=0.3.0" }
+rule-checker = { path = "../rule-checker", version = "=0.3.0" }
 serde_json = "=1.0.154"

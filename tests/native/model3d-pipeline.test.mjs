@@ -166,30 +166,30 @@ test('MCP filePath uploads a >8 MiB raw GLB without Base64 inflation and prep_as
  let expected=created.payload.expected;
 
  // 1. >8 MiB GLB via workspace filePath succeeds and optimizes <= 700 KB
- const upHuge=await mcpCall(server,4,'tora_upload_asset',{
-  id:'model-upload-test',expected,filePath:'huge.glb',
-  asset:{id:'huge_tower',mime:'model/gltf-binary',rights:'Test fixture'},
+ const upHuge=await mcpCall(server,4,'tora_upload_assets',{
+  id:'model-upload-test',expected,items:[{filePath:'huge.glb',
+  asset:{id:'huge_tower',mime:'model/gltf-binary',rights:'Test fixture'}}],
  });
  assert.equal(upHuge.isError,false,JSON.stringify(upHuge.payload));
  assert.equal(upHuge.payload.status,'UPLOADED');
- assert.equal(upHuge.payload.asset.mime,'model/gltf-binary');
- assert.ok(upHuge.payload.asset.bytes<=700_000);
- assert.equal(upHuge.payload.asset.optimization.originalBytes,hugeGlb.length);
- assert.deepEqual(upHuge.payload.asset.optimization.subNodes,['tower_hero']);
+ assert.equal(upHuge.payload.assets[0].mime,'model/gltf-binary');
+ assert.ok(upHuge.payload.assets[0].bytes<=700_000);
+ assert.equal(upHuge.payload.assets[0].optimization.originalBytes,hugeGlb.length);
+ assert.deepEqual(upHuge.payload.assets[0].optimization.subNodes,['tower_hero']);
  expected=upHuge.payload.expected;
 
  // Inline Base64 for >8 MiB GLB is still rejected
- const upHugeInline=await mcpCall(server,5,'tora_upload_asset',{
+ const upHugeInline=await mcpCall(server,5,'tora_upload_assets',{
   id:'model-upload-test',expected,
-  asset:{id:'huge_inline',mime:'model/gltf-binary',data:hugeGlb.toString('base64'),rights:'Test fixture'},
+  items:[{asset:{id:'huge_inline',mime:'model/gltf-binary',data:hugeGlb.toString('base64'),rights:'Test fixture'}}],
  });
  assert.equal(upHugeInline.isError,true);
  assert.ok(['E_NATIVE_ASSET','E_NATIVE_ASSET_SIZE'].includes(upHugeInline.payload.code),JSON.stringify(upHugeInline.payload));
 
  // 2. Raw multi-file OBJ uploaded directly rejects E_MODEL_EXTERNAL_DEPS
- const upRawObj=await mcpCall(server,6,'tora_upload_asset',{
-  id:'model-upload-test',expected,filePath:'kit/kit.obj',
-  asset:{id:'raw_obj',mime:'model/obj',rights:'Test fixture'},
+ const upRawObj=await mcpCall(server,6,'tora_upload_assets',{
+  id:'model-upload-test',expected,
+  items:[{filePath:'kit/kit.obj',asset:{id:'raw_obj',mime:'model/obj',rights:'Test fixture'}}],
  });
  assert.equal(upRawObj.isError,true);
  assert.equal(upRawObj.payload.code,'E_MODEL_EXTERNAL_DEPS');
