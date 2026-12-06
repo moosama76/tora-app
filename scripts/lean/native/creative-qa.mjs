@@ -813,6 +813,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='match-tile'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id+'.primary',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='aim-launch'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'aim-launch',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='aim-launch-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'aim-launch-3d',componentId:behavior.componentId})).filter(eligible);
+    if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='cube-maze-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'cube-maze-3d',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='orbit-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'orbit-3d',componentId:behavior.componentId})).filter(eligible);
     const liveInstances=globalThis.toraRuntime?.state?.()?.instances??[];
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters})).filter(eligible);
@@ -842,6 +843,11 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     if(component.contract==='native.mesh3d.v1'){
      const pickable=liveState?.physics3d?.pickable?.[component.id];
      if(pickable)return {componentId:component.id,interaction:'click',x:rect.left+offsetX+pickable.x*scale,y:rect.top+offsetY+pickable.y*scale};
+    }
+    if(candidates[0]?.kind==='cube-maze-3d'){
+     const arrows=liveState?.physics3d?.cubeMaze?.[component.id]?.arrows??[];
+     const clear=arrows.find(arrow=>!arrow.blocked)??arrows[0];
+     if(clear)return {componentId:component.id,interaction:'click',x:rect.left+offsetX+clear.x*scale,y:rect.top+offsetY+clear.y*scale};
     }
     if(candidates[0]?.kind==='orbit-3d'){
      const cx=rect.left+offsetX+stage.width*.5*scale,cy=rect.top+offsetY+stage.height*.5*scale;

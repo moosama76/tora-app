@@ -39,6 +39,7 @@
     "node_modules/three/build/three.module.js",
     "scripts/lean/native/glb-loader.mjs",
     "scripts/lean/native/stage-3d.mjs",
+    "scripts/lean/native/cube-maze.mjs",
     "scripts/lean/native/path-network.mjs",
     "scripts/lean/native/pixel-text.mjs",
     "scripts/lean/native/presentation.mjs",
@@ -52,7 +53,7 @@
     "packages/adapters/src/tiktok.ts",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 903405,
-  "sha256": "sha256:275996541d6b904ca0db0da7c3be955b36fd2153df586458428c3158f4a766fe",
+  "javascriptBytes": 921099,
+  "sha256": "sha256:341ce0996e58612fc924b68bddc70ca310eedcde0a529b47be65b5e40d6926ae",
   "externalImports": []
 }

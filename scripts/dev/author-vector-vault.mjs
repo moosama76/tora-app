@@ -1,548 +1,1112 @@
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
-import process from 'node:process';
-import {emptyProject, applyOperations} from '../lean/native/document.mjs';
-import {registerSourceBytes} from '../lean/native/assets.mjs';
-import {ProjectStore} from '../lean/project-store.mjs';
-import {EditorState} from '../lean/editor-state.mjs';
-import {NativeService} from '../lean/native/service.mjs';
-import {exportProjectFile} from '../lean/native/local-bundle.mjs';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {dirname, resolve} from 'node:path';
+import {component, emptyProject, validateDocument} from '../lean/native/document.mjs';
+import {projectBundle} from '../lean/native/project-bundle.mjs';
+import {analyzeAudio} from '../lean/native/audio-analysis.mjs';
 
-const root = resolve(import.meta.dirname, '../..');
-const VAULT_DIR = resolve(root, 'assets/tora-vault');
-const HALF_PI = Number((Math.PI / 2).toFixed(4));
-const PI = Number(Math.PI.toFixed(4));
+const PROJECT_ID = 'vector-vault';
+const STORE_URL = 'https://apps.apple.com/us/app/cube-arrow-arrow-cube-escape/id6812476616';
+const OUTPUT_FILE = resolve('source/showcase/vector-vault.tora.json');
+const ASSET_PLAN_FILE = resolve('assets/tora-vault/plan.json');
+const AUDIO_PLAN_FILE = resolve('assets/tora-vault/audio-plan.json');
 
-const create = (id, contract, x, y, width, height, extra = {}) => ({
-  kind: 'createComponent',
-  component: {
-    id,
-    contract,
-    transform: [1, 0, 0, 1, x, y],
-    parameters: {width, height, ...(extra.parameters ?? {})},
-    ...(extra.sceneId ? {sceneId: extra.sceneId} : {}),
-    ...(extra.parentId ? {parentId: extra.parentId} : {}),
-    ...(extra.assetSlots ? {assetSlots: extra.assetSlots} : {}),
-    ...(extra.prototype ? {prototype: true} : {}),
-  },
-});
-const group = (id, x, y, w, h, extra = {}) => create(id, 'native.group.v1', x, y, w, h, extra);
-const rectangle = (id, x, y, w, h, fill, extra = {}) => create(id, 'native.rectangle.v1', x, y, w, h, {...extra, parameters: {fill, ...(extra.parameters ?? {})}});
-const image = (id, assetId, x, y, w, h, extra = {}) => create(id, 'native.image.v1', x, y, w, h, {...extra, assetSlots: [{slotId: 'source', assetId}], parameters: {fit: 'contain', ...(extra.parameters ?? {})}});
-const text = (id, value, x, y, w, h, extra = {}) => create(id, 'native.text.v1', x, y, w, h, {...extra, parameters: {text: value, fontSize: 18, fontFamily: 'monospace', fontWeight: '700', align: 'center', color: '#f8fafc', wrap: false, autoFit: true, minFontSize: 12, padding: 2, ...(extra.parameters ?? {})}});
-const button = (id, x, y, w, h, fill, extra = {}) => create(id, 'native.button.v1', x, y, w, h, {...extra, parameters: {fill, ...(extra.parameters ?? {})}});
-const mesh3d = (id, parentId, parameters, extra = {}) => create(id, 'native.mesh3d.v1', 0, 0, 10, 10, {parentId, ...extra, parameters});
-const behavior = (id, componentId, kind, parameters) => ({kind: 'putBehavior', behavior: {id, componentId, kind, parameters}});
-const binding = (id, event, actions, condition) => ({kind: 'putBinding', binding: {id, event, actions, ...(condition ? {condition} : {})}});
-const variable = (id, initial) => ({kind: 'putVariable', variable: {id, label: id, type: typeof initial === 'boolean' ? 'boolean' : 'number', initial}});
-const layout = (componentId, x, y, scaleX = 1, scaleY = 1, extra = {}) => behavior(`${componentId}.layout`, componentId, 'responsive-layout', {x, y, scaleX, scaleY, ...extra});
-const press = componentId => behavior(`${componentId}.press`, componentId, 'press-feedback', {scaleDown: .9, springBackSeconds: .14, liftShadow: true});
+const tx = (x = 0, y = 0, sx = 1, sy = 1) => [sx, 0, 0, sy, x, y];
+const behavior = (id, componentId, kind, parameters) => ({id, componentId, kind, parameters});
 
-async function loadVaultAssets() {
-  const [visualPlan, audioPlan] = await Promise.all([
-    readFile(resolve(VAULT_DIR, 'plan.json'), 'utf8').then(JSON.parse),
-    readFile(resolve(VAULT_DIR, 'audio-plan.json'), 'utf8').then(JSON.parse),
-  ]);
-  const packMap = Object.fromEntries(visualPlan.source.packs.map(p => [p.id, p]));
-  const assets = [];
-  for (const item of visualPlan.files) {
-    const bytes = await readFile(resolve(root, item.file));
-    const pack = packMap[item.sourcePack];
-    assets.push({
-      id: item.id,
-      mime: item.mime,
-      data: bytes,
-      rights: `Kenney; CC0-1.0; ${item.sourceUrl}; attribution required: no`,
-      provenance: {
-        sourceId: item.sourcePack,
-        sourceUrl: item.sourceUrl,
-        license: 'CC0-1.0',
-        licenseFile: pack?.licenseFile ?? 'assets/tora-fps/licenses/ui-pack-sci-fi.txt',
-        archiveSha256: item.archiveSha256,
-        processing: item.processing,
-      },
-    });
-  }
-  for (const cue of audioPlan.files) {
-    const bytes = await readFile(resolve(root, cue.file));
-    assets.push({
-      id: cue.id,
-      mime: cue.mime,
-      data: bytes,
-      rights: cue.rights,
-      provenance: cue.provenance,
-    });
-  }
-  return assets;
+// Exact 36 winding routes across 6 faces from Vector Vault • Cube Maze (game.js)
+const ROUTE_COLORS = ['#c1b7ff', '#8eeaf3', '#ffcb86', '#dccaff', '#f6a8bb', '#a5b7ff'];
+const FACE_SPEC = [
+  {id: 'front', turn: 0},
+  {id: 'right', turn: 1},
+  {id: 'back', turn: 2},
+  {id: 'left', turn: 3},
+  {id: 'top', turn: 2},
+  {id: 'bottom', turn: 3},
+];
+const FRONT_ROUTES = [
+  [[0, 8], [0, 2], [2, 2], [2, 5], [4, 5], [4, 4], [5, 4]],
+  [[2, 0], [8, 0], [8, 2], [7, 2], [7, 5], [9, 5], [9, 3]],
+  [[2, 8], [4, 8], [4, 7], [8, 7], [8, 8], [10, 8], [10, 10], [6, 10], [6, 9], [3, 9]],
+  [[1, 4], [1, 7], [2, 7]],
+  [[1, 0], [1, 1], [4, 1], [4, 2], [6, 2], [6, 3]],
+  [[5, 6], [10, 6], [10, 2], [9, 2], [9, 1], [10, 1]],
+];
+const ALTERNATE_ROUTES = [
+  [[1, 9], [1, 1], [3, 1], [3, 3], [5, 3], [5, 1], [7, 1]],
+  [[2, 8], [2, 5], [4, 5], [4, 7], [7, 7], [7, 5], [9, 5], [9, 0]],
+  [[3, 9], [5, 9], [5, 10], [9, 10], [9, 8], [10, 8], [10, 6]],
+  [[0, 9], [0, 0], [7, 0]],
+  [[3, 8], [6, 8], [6, 9], [8, 9], [8, 8], [8, 6], [9, 6]],
+  [[2, 2], [2, 4], [8, 4], [8, 2], [7, 2]],
+];
+const HALF_TURN_ROUTES = [
+  [[0, 6], [0, 2], [4, 2], [4, 0], [7, 0], [7, 2]],
+  [[2, 8], [2, 4], [5, 4], [5, 6], [8, 6], [8, 4], [10, 4]],
+  [[0, 10], [6, 10], [6, 8], [10, 8], [10, 10]],
+  [[0, 0], [3, 0], [3, 1], [1, 1]],
+  [[8, 0], [10, 0], [10, 2], [8, 2], [8, 3], [10, 3]],
+  [[3, 9], [5, 9], [5, 8], [4, 8], [4, 7], [7, 7]],
+];
+const FACE_LAYOUTS = [FRONT_ROUTES, ALTERNATE_ROUTES, HALF_TURN_ROUTES, ALTERNATE_ROUTES, FRONT_ROUTES, HALF_TURN_ROUTES];
+
+function rotateGridPoint([x, y], turn) {
+  let rx = x, ry = y;
+  for (let i = 0; i < turn; i++) [rx, ry] = [10 - ry, rx];
+  return [rx, ry];
 }
 
-/** 12 deadlock-free directional 3D arrow lock plates across all 6 faces (2 per face). */
-export const VAULT_ARROWS = [
-  // Front (+Z): vertical split, slides +X
-  {id: 'arrow.f.r', varId: 'vault.c.fr', blockerVarId: null, x: 0.41, y: 0, z: 1.03, rx: 0, ry: 0, rz: 0, axis: 'x', dir: 1, color: '#06b6d4', spark: '#2dd4bf'},
-  {id: 'arrow.f.l', varId: 'vault.c.fl', blockerVarId: 'vault.c.fr', x: -0.41, y: 0, z: 1.03, rx: 0, ry: 0, rz: 0, axis: 'x', dir: 1, color: '#f59e0b', spark: '#fbbf24'},
-  // Right (+X): horizontal split, slides +Y
-  {id: 'arrow.r.t', varId: 'vault.c.rt', blockerVarId: null, x: 1.03, y: 0.41, z: 0, rx: 0, ry: HALF_PI, rz: HALF_PI, axis: 'y', dir: 1, color: '#8b5cf6', spark: '#c4b5fd'},
-  {id: 'arrow.r.b', varId: 'vault.c.rb', blockerVarId: 'vault.c.rt', x: 1.03, y: -0.41, z: 0, rx: 0, ry: HALF_PI, rz: HALF_PI, axis: 'y', dir: 1, color: '#38bdf8', spark: '#7dd3fc'},
-  // Top (+Y): depth split, slides -Z
-  {id: 'arrow.t.b', varId: 'vault.c.tb', blockerVarId: null, x: 0, y: 1.03, z: -0.41, rx: -HALF_PI, ry: 0, rz: HALF_PI, axis: 'z', dir: -1, color: '#10b981', spark: '#34d399'},
-  {id: 'arrow.t.f', varId: 'vault.c.tf', blockerVarId: 'vault.c.tb', x: 0, y: 1.03, z: 0.41, rx: -HALF_PI, ry: 0, rz: HALF_PI, axis: 'z', dir: -1, color: '#fbbf24', spark: '#fde68a'},
-  // Left (-X): horizontal split, slides -Y
-  {id: 'arrow.l.b', varId: 'vault.c.lb', blockerVarId: null, x: -1.03, y: -0.41, z: 0, rx: 0, ry: -HALF_PI, rz: -HALF_PI, axis: 'y', dir: -1, color: '#14b8a6', spark: '#5eead4'},
-  {id: 'arrow.l.t', varId: 'vault.c.lt', blockerVarId: 'vault.c.lb', x: -1.03, y: 0.41, z: 0, rx: 0, ry: -HALF_PI, rz: -HALF_PI, axis: 'y', dir: -1, color: '#fb923c', spark: '#fdba74'},
-  // Back (-Z): vertical split, slides -X
-  {id: 'arrow.b.l', varId: 'vault.c.bl', blockerVarId: null, x: -0.41, y: 0, z: -1.03, rx: 0, ry: PI, rz: 0, axis: 'x', dir: -1, color: '#0ea5e9', spark: '#7dd3fc'},
-  {id: 'arrow.b.r', varId: 'vault.c.br', blockerVarId: 'vault.c.bl', x: 0.41, y: 0, z: -1.03, rx: 0, ry: PI, rz: 0, axis: 'x', dir: -1, color: '#a78bfa', spark: '#ddd6fe'},
-  // Bottom (-Y): vertical split, slides +X
-  {id: 'arrow.d.r', varId: 'vault.c.dr', blockerVarId: null, x: 0.41, y: -1.03, z: 0, rx: HALF_PI, ry: 0, rz: 0, axis: 'x', dir: 1, color: '#34d399', spark: '#6ee7b7'},
-  {id: 'arrow.d.l', varId: 'vault.c.dl', blockerVarId: 'vault.c.dr', x: -0.41, y: -1.03, z: 0, rx: HALF_PI, ry: 0, rz: 0, axis: 'x', dir: 1, color: '#f59e0b', spark: '#fde047'},
+const CUBE_PATHS = FACE_SPEC.flatMap((face, faceIndex) =>
+  FACE_LAYOUTS[faceIndex].map((route, routeIndex) => ({
+    id: `${face.id}-${routeIndex}`,
+    face: face.id,
+    color: ROUTE_COLORS[routeIndex],
+    points: route.map(pt => rotateGridPoint(pt, face.turn)),
+  })),
+);
+
+const SPRITE_SPECS = [
+  {id: 'asset.bg.play', file: 'assets/tora-vault/sprites/bg-play.jpg', mime: 'image/jpeg', kind: 'generated-ui'},
+  {id: 'asset.bg.win', file: 'assets/tora-vault/sprites/bg-win.jpg', mime: 'image/jpeg', kind: 'generated-ui'},
+  {id: 'asset.bg.loss', file: 'assets/tora-vault/sprites/bg-loss.jpg', mime: 'image/jpeg', kind: 'generated-ui'},
+  {id: 'asset.halo.win', file: 'assets/tora-vault/sprites/halo-win.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.halo.loss', file: 'assets/tora-vault/sprites/halo-loss.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.dial.win', file: 'assets/tora-vault/sprites/dial-win.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.dial.loss', file: 'assets/tora-vault/sprites/dial-loss.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.core.atlas', file: 'assets/tora-vault/sprites/core-atlas.png', mime: 'image/png', kind: 'original-art'},
+  {id: 'asset.core.sealed', file: 'assets/tora-vault/sprites/core-atlas-sealed.png', mime: 'image/png', kind: 'original-art-derived'},
+  {id: 'asset.divider.play', file: 'assets/tora-vault/sprites/divider-play.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.divider.loss', file: 'assets/tora-vault/sprites/divider-loss.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.meter.track', file: 'assets/tora-vault/sprites/meter-track-36.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.meter.fill', file: 'assets/tora-vault/sprites/meter-fill-36.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.timer.normal', file: 'assets/tora-vault/sprites/timer-bar-normal.png', mime: 'image/png', kind: 'generated-ui'},
+  {id: 'asset.timer.urgent', file: 'assets/tora-vault/sprites/timer-bar-urgent.png', mime: 'image/png', kind: 'generated-ui'},
 ];
 
-function buildVaultCoreMeshes(stageId, prefix, sceneId, {veinColor = '#10b981', bodyColor = '#0f172a', cornerColor = '#334155', scale = 1} = {}) {
-  const s = v => Number((v * scale).toFixed(4));
-  const corners = [];
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const tag = `${sx > 0 ? 'p' : 'n'}${sy > 0 ? 'p' : 'n'}${sz > 0 ? 'p' : 'n'}`;
-        corners.push(mesh3d(`${prefix}.corner.${tag}`, `${prefix}.core`, {
-          primitive: 'box',
-          x: s(sx * 0.85), y: s(sy * 0.85), z: s(sz * 0.85),
-          sx: s(0.24), sy: s(0.24), sz: s(0.24),
-          color: cornerColor, materialMode: 'standard', roughnessScale: 0.45, metalnessScale: 1.8, castShadow: true, receiveShadow: true,
-        }, {sceneId}));
-      }
-    }
+const AUDIO_SPECS = [
+  {id: 'vault.audio.ambient', role: 'ambient', file: 'assets/tora-vault/audio/ambient.mp3', sourceFile: 'vault-loop.mp3'},
+  {id: 'vault.audio.release', role: 'reward', file: 'assets/tora-vault/audio/release.mp3', sourceFile: 'release.wav'},
+  {id: 'vault.audio.blocked', role: 'reject', file: 'assets/tora-vault/audio/blocked.mp3', sourceFile: 'blocked.wav'},
+  {id: 'vault.audio.win', role: 'win', file: 'assets/tora-vault/audio/win.mp3', sourceFile: 'victory.wav'},
+  {id: 'vault.audio.loss', role: 'loss', file: 'assets/tora-vault/audio/loss.mp3', sourceFile: 'timeout.wav'},
+];
+
+const ORIGINAL_RIGHTS = 'Vector Vault Cube Maze original project artwork and audio; licensed for Tora showcase and playable distribution.';
+
+async function writeAssetPlans() {
+  const spriteFiles = [];
+  for (const spec of SPRITE_SPECS) {
+    const bytes = await readFile(resolve(spec.file));
+    const hash = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    spriteFiles.push({
+      id: spec.id,
+      mime: spec.mime,
+      file: spec.file,
+      bytes: bytes.length,
+      sha256: hash,
+      sourcePack: 'vector-vault-original',
+      processing: {kind: spec.kind},
+    });
   }
-  return [
-    mesh3d(`${prefix}.core`, stageId, {primitive: 'group', x: 0, y: 0, z: 0}, {sceneId}),
-    mesh3d(`${prefix}.core.body`, `${prefix}.core`, {
-      primitive: 'box', sx: s(1.84), sy: s(1.84), sz: s(1.84),
-      color: bodyColor, materialMode: 'standard', roughnessScale: 0.65, metalnessScale: 1.4, castShadow: true, receiveShadow: true,
-    }, {sceneId}),
-    mesh3d(`${prefix}.vein.x`, `${prefix}.core`, {primitive: 'box', sx: s(1.87), sy: s(0.075), sz: s(1.87), color: veinColor, unlit: true}, {sceneId}),
-    mesh3d(`${prefix}.vein.y`, `${prefix}.core`, {primitive: 'box', sx: s(0.075), sy: s(1.87), sz: s(1.87), color: veinColor, unlit: true}, {sceneId}),
-    mesh3d(`${prefix}.vein.z`, `${prefix}.core`, {primitive: 'box', sx: s(1.87), sy: s(1.87), sz: s(0.075), color: veinColor, unlit: true}, {sceneId}),
-    ...corners,
-  ];
+  await writeFile(
+    ASSET_PLAN_FILE,
+    JSON.stringify({
+      format: 'tora-native-3d-asset-plan-1',
+      source: {
+        id: 'vector-vault-original',
+        author: 'Vector Vault • Cube Maze',
+        license: 'Project-Original',
+        attributionRequired: false,
+      },
+      visualDirection: 'Original Vector Vault Cube Maze aesthetic: deep midnight-indigo radial glow, precision 72-tick orbital dial rings, dark slate-indigo chamfered 3D cube with 36 pastel-neon winding multi-segment arrow paths, 4x4 octagonal gold/violet vault core sprite sheet, and warm gold PLAY NOW CTA.',
+      files: spriteFiles,
+    }, null, 2) + '\n',
+  );
+
+  const audioFiles = [];
+  for (const spec of AUDIO_SPECS) {
+    const bytes = await readFile(resolve(spec.file));
+    const hash = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    const analysis = await analyzeAudio(new Uint8Array(bytes), 'audio/mpeg');
+    audioFiles.push({
+      id: spec.id,
+      role: spec.role,
+      file: spec.file,
+      mime: 'audio/mpeg',
+      bytes: bytes.length,
+      sha256: hash,
+      durationSec: analysis.durationSec,
+      trimmedDurationSec: analysis.trimmedDurationSec,
+      pitchContour: analysis.pitchContour,
+      peakDbfs: analysis.peakDbfs,
+      rights: ORIGINAL_RIGHTS,
+      provenance: {
+        sourceId: 'vector-vault-original-audio',
+        sourceFiles: [spec.sourceFile],
+        license: 'Project-Original',
+        tool: spec.sourceFile.endsWith('.mp3') ? 'Original MP3' : 'GStreamer lamemp3enc',
+      },
+    });
+  }
+  await writeFile(
+    AUDIO_PLAN_FILE,
+    JSON.stringify({format: 'tora-game-audio-plan-1', files: audioFiles}, null, 2) + '\n',
+  );
+  return {spriteFiles, audioFiles};
 }
 
-function buildArrowTile(arrow, stageId, sceneId) {
-  const baseVal = arrow[arrow.axis];
-  const slideTarget = Number((baseVal + arrow.dir * 3.8).toFixed(3));
-  const nudgeFrom = Number((baseVal + arrow.dir * 0.14).toFixed(3));
-  const freeCondition = arrow.blockerVarId
-    ? {all: [{variableId: arrow.varId, op: 'eq', value: false}, {variableId: arrow.blockerVarId, op: 'eq', value: true}]}
-    : {variableId: arrow.varId, op: 'eq', value: false};
-  const blockedCondition = arrow.blockerVarId
-    ? {all: [{variableId: arrow.varId, op: 'eq', value: false}, {variableId: arrow.blockerVarId, op: 'eq', value: false}]}
-    : null;
+async function authorVectorVault() {
+  const {spriteFiles, audioFiles} = await writeAssetPlans();
+  const project = emptyProject({id: PROJECT_ID, name: 'Vector Vault • Cube Maze', androidUrl: STORE_URL});
+  const assetRecords = [];
+  const assetData = {};
+  for (const item of spriteFiles) {
+    const bytes = await readFile(resolve(item.file));
+    assetData[item.sha256] = bytes.toString('base64');
+    assetRecords.push({
+      id: item.id,
+      hash: item.sha256,
+      mime: item.mime,
+      bytes: item.bytes,
+      rights: ORIGINAL_RIGHTS,
+      provenance: `${item.file} (${item.processing.kind})`,
+    });
+  }
+  for (const item of audioFiles) {
+    const bytes = await readFile(resolve(item.file));
+    assetData[item.sha256] = bytes.toString('base64');
+    assetRecords.push({
+      id: item.id,
+      hash: item.sha256,
+      mime: item.mime,
+      bytes: item.bytes,
+      rights: item.rights,
+      provenance: `${item.file} (${item.provenance.sourceFiles[0]})`,
+    });
+  }
 
-  return [
-    variable(arrow.varId, false),
-    mesh3d(arrow.id, stageId, {
-      primitive: 'group',
-      x: arrow.x, y: arrow.y, z: arrow.z,
-      rx: arrow.rx, ry: arrow.ry, rz: arrow.rz,
-    }, {sceneId}),
-    // Machined titanium outer frame bezel
-    mesh3d(`${arrow.id}.rim`, arrow.id, {
-      primitive: 'box', x: 0, y: 0, z: -0.02, sx: 0.76, sy: 1.50, sz: 0.16,
-      color: '#1e293b', materialMode: 'standard', roughnessScale: 0.5, metalnessScale: 1.6, castShadow: true, receiveShadow: true,
-    }, {sceneId}),
-    // Satin PBR jewel plate
-    mesh3d(`${arrow.id}.plate`, arrow.id, {
-      primitive: 'box', x: 0, y: 0, z: 0.015, sx: 0.68, sy: 1.42, sz: 0.19,
-      color: arrow.color, materialMode: 'standard', roughnessScale: 0.38, metalnessScale: 0.65, castShadow: true, receiveShadow: true,
-    }, {sceneId}),
-    // Crisp glowing white directional 3D arrow shaft (points +X in local space)
-    mesh3d(`${arrow.id}.shaft`, arrow.id, {
-      primitive: 'box', x: -0.10, y: 0, z: 0.135, sx: 0.28, sy: 0.20, sz: 0.065,
-      color: '#f8fafc', unlit: true,
-    }, {sceneId}),
-    // Crisp sculpted 3D arrowhead cone (points strictly +X via rz: -HALF_PI)
-    mesh3d(`${arrow.id}.head`, arrow.id, {
-      primitive: 'cylinder', radiusTop: 0, radiusBottom: 0.25, openEnded: false,
-      x: 0.14, y: 0, z: 0.135, rx: 0, ry: 0, rz: -HALF_PI, sx: 0.96, sy: 0.28, sz: 0.19,
-      color: '#ffffff', unlit: true,
-    }, {sceneId}),
+  project.revisionId = 'rev-vector-vault-cube-maze';
+  project.creativeBrief.goal = 'Vector Vault';
+  project.base.storeUrl = STORE_URL;
+  project.base.startScene = 'scene.play';
+  project.assets = assetRecords;
 
-    // Slide-out & opacity fade animations + 3D contact spark emitter
-    behavior(`${arrow.id}.slide`, arrow.id, 'animation', {property: arrow.axis, from: baseVal, to: slideTarget, seconds: 0.26, loop: false, fromCurrent: true, easing: 'ease-in'}),
-    behavior(`${arrow.id}.fade`, arrow.id, 'animation', {property: 'opacity', from: 1, to: 0, seconds: 0.26, loop: false, easing: 'ease-in'}),
-    behavior(`${arrow.id}.spark`, arrow.id, 'emitter', {
-      origin: 'contact-3d', coverage: 'local', shape: 'circle', count: 14,
-      color: arrow.spark, color2: '#ffffff', color3: '#fde047',
-      speed: 170, lifetime: 0.45, gravity: 240, spread: 360,
+  project.scenes = [
+    {id: 'scene.play', label: 'Vector Vault', role: 'interactive'},
+    {id: 'scene.win', label: 'Vault Open', role: 'end-card'},
+    {id: 'scene.timeout', label: 'Vault Sealed', role: 'end-card'},
+  ];
+
+  project.variables = [
+    {id: 'vault.cleared', label: 'Paths Cleared', type: 'number', initial: 0},
+    {id: 'vault.total', label: 'Total Paths', type: 'number', initial: CUBE_PATHS.length},
+    {id: 'vault.time_left', label: 'Seconds Left', type: 'number', initial: 60},
+    {id: 'vault.warn_ticks', label: 'Blocked Hint Ticks', type: 'number', initial: 0},
+  ];
+
+  const components = [];
+  const gameplay = [];
+  const events = [];
+  const eventBindings = [];
+
+  const addBackdrop = (sceneId, prefix, bgAssetId) => {
+    components.push(
+      component({
+        id: `${prefix}.bg`,
+        label: 'Backdrop Group',
+        contract: 'native.group.v1',
+        sceneId,
+        order: 0,
+        transform: tx(0, 0),
+        parameters: {width: 390, height: 700},
+      }),
+      component({
+        id: `${prefix}.bg.fill`,
+        label: 'Night Base',
+        contract: 'native.rectangle.v1',
+        sceneId,
+        parentId: `${prefix}.bg`,
+        order: 0,
+        transform: tx(0, 0),
+        parameters: {width: 390, height: 700, fill: '#0a0e20', stroke: '#0a0e20', strokeWidth: 0, radius: 0},
+      }),
+      component({
+        id: `${prefix}.bg.glow`,
+        label: 'Radial Glow',
+        contract: 'native.image.v1',
+        sceneId,
+        parentId: `${prefix}.bg`,
+        order: 1,
+        transform: tx(0, 0),
+        parameters: {width: 390, height: 700, fit: 'cover'},
+        assetSlots: [{slotId: 'source', assetId: bgAssetId}],
+      }),
+    );
+    gameplay.push(
+      behavior(`${prefix}.bg.resp`, `${prefix}.bg`, 'responsive-layout', {
+        x: 0,
+        y: 0,
+        scaleX: 700 / 390,
+        scaleY: 390 / 700,
+        respectSafeArea: false,
+      }),
+    );
+  };
+
+  // =========================================================================
+  // SCENE 1: PLAY — 36-path chamfered 3D cube maze + clean Vector Vault HUD
+  // =========================================================================
+  addBackdrop('scene.play', 'play', 'asset.bg.play');
+
+  // Cube Arena (portrait centered between title & HUD; landscape left column)
+  components.push(
+    component({
+      id: 'vault.arena',
+      label: 'Cube Arena',
+      contract: 'native.group.v1',
+      sceneId: 'scene.play',
+      order: 2,
+      transform: tx(0, 114),
+      parameters: {width: 390, height: 426},
     }),
-    ...(blockedCondition ? [
-      behavior(`${arrow.id}.nudge`, arrow.id, 'animation', {property: arrow.axis, from: nudgeFrom, to: baseVal, seconds: 0.18, loop: false, easing: 'back-out'}),
-    ] : []),
-
-    // Release binding (clear arrow)
-    binding(`${arrow.id}.release`, {kind: 'click', componentId: arrow.id}, [
-      {kind: 'set', variableId: arrow.varId, value: true},
-      {kind: 'add', variableId: 'vault.cleared', value: 1},
-      {kind: 'animate', behaviorId: `${arrow.id}.slide`},
-      {kind: 'animate', behaviorId: `${arrow.id}.fade`},
-      {kind: 'emit', behaviorId: `${arrow.id}.spark`},
-      {kind: 'playAudio', behaviorId: 'vault.sfx.release'},
-      {kind: 'floatingText', componentId: arrow.id, text: 'UNLOCKED', color: '#6ee7b7', fontSize: 18, risePx: 42, seconds: 0.55},
-    ], freeCondition),
-
-    // Blocked binding (unlimited tries — NEVER causes a loss!)
-    ...(blockedCondition ? [
-      binding(`${arrow.id}.blocked`, {kind: 'click', componentId: arrow.id}, [
-        {kind: 'animate', behaviorId: `${arrow.id}.nudge`},
-        {kind: 'cameraShake', intensity: 4, seconds: 0.14},
-        {kind: 'screenFlash', color: '#f43f5e', opacity: 0.14, seconds: 0.14},
-        {kind: 'playAudio', behaviorId: 'vault.sfx.blocked'},
-        {kind: 'floatingText', componentId: arrow.id, text: 'BLOCKED', color: '#fda4af', fontSize: 16, risePx: 34, seconds: 0.55},
-      ], blockedCondition),
-    ] : []),
-  ];
-}
-
-function buildEndScene({sceneId, prefix, header, subtitle, cta, win, panelAsset, emblemAsset, accentColor, ctaFill, ctaHover, ctaPressed}) {
-  const stageId = `${prefix}.stage`;
-  const wrapId = `${prefix}.stage.wrap`;
-  const diorama = win ? [
-    // Radiant unlocked emerald Vault Core levitating and spinning inside holographic gyro rings
-    mesh3d(`${prefix}.hero`, stageId, {primitive: 'group', x: 0, y: 0.12, z: 0}, {sceneId}),
-    mesh3d(`${prefix}.gem.outer`, `${prefix}.hero`, {
-      primitive: 'box', sx: 0.96, sy: 0.96, sz: 0.96, rx: 0.62, ry: 0.78, rz: 0.45,
-      color: '#10b981', materialMode: 'standard', roughnessScale: 0.22, metalnessScale: 1.5, castShadow: true,
-    }, {sceneId}),
-    mesh3d(`${prefix}.gem.core`, `${prefix}.hero`, {
-      primitive: 'box', sx: 0.92, sy: 0.92, sz: 0.92, rx: -0.52, ry: 0.18, rz: -0.68,
-      color: '#34d399', materialMode: 'standard', roughnessScale: 0.15, metalnessScale: 1.2, castShadow: true,
-    }, {sceneId}),
-    mesh3d(`${prefix}.gyro.a`, `${prefix}.hero`, {
-      primitive: 'ring', innerRadius: 0.98, radiusTop: 1.12, rx: 0.45, ry: 0.25, color: '#2dd4bf', doubleSide: true, unlit: true,
-    }, {sceneId}),
-    mesh3d(`${prefix}.gyro.b`, `${prefix}.hero`, {
-      primitive: 'ring', innerRadius: 1.18, radiusTop: 1.28, rx: -0.78, ry: 0.9, color: '#fbbf24', doubleSide: true, unlit: true,
-    }, {sceneId}),
-    mesh3d(`${prefix}.pedestal`, stageId, {
-      primitive: 'ring', innerRadius: 1.05, radiusTop: 1.4, y: -1.35, rx: -HALF_PI, color: '#34d399', opacity: 0.42, doubleSide: true, unlit: true,
-    }, {sceneId}),
-    behavior(`${prefix}.hero.spin`, `${prefix}.hero`, 'animation', {property: 'ry', from: 0, to: 6.2832, seconds: 4.4, loop: true, easing: 'linear'}),
-    behavior(`${prefix}.hero.bob`, `${prefix}.hero`, 'oscillate-3d', {axis: 'y', amplitude: 0.14, angularSpeed: 2.1, phase: 0}),
-  ] : [
-    // Moody crimson sealed vault cube slowly turning in lockdown lighting
-    ...buildVaultCoreMeshes(stageId, prefix, sceneId, {veinColor: '#f43f5e', bodyColor: '#1a1020', cornerColor: '#4c1d32', scale: 0.82}),
-    mesh3d(`${prefix}.lock.front`, `${prefix}.core`, {
-      primitive: 'box', x: 0, y: 0, z: 0.84, sx: 1.25, sy: 0.42, sz: 0.16,
-      color: '#e11d48', materialMode: 'standard', roughnessScale: 0.35, metalnessScale: 0.9,
-    }, {sceneId}),
-    mesh3d(`${prefix}.lock.right`, `${prefix}.core`, {
-      primitive: 'box', x: 0.84, y: 0, z: 0, sx: 0.16, sy: 0.42, sz: 1.25,
-      color: '#fb7185', materialMode: 'standard', roughnessScale: 0.35, metalnessScale: 0.9,
-    }, {sceneId}),
-    mesh3d(`${prefix}.alert.ring`, stageId, {
-      primitive: 'ring', innerRadius: 1.28, radiusTop: 1.54, y: -1.35, rx: -HALF_PI, color: '#f43f5e', opacity: 0.46, doubleSide: true, unlit: true,
-    }, {sceneId}),
-    behavior(`${prefix}.cube.spin`, `${prefix}.core`, 'animation', {property: 'ry', from: 0.45, to: 6.7332, seconds: 7.5, loop: true, easing: 'linear'}),
-    behavior(`${prefix}.cube.bob`, `${prefix}.core`, 'oscillate-3d', {axis: 'y', amplitude: 0.1, angularSpeed: 1.6, phase: 0}),
-  ];
-
-  return [
-    {kind: 'createScene', scene: {id: sceneId, label: header, role: 'end-card'}},
-    group(wrapId, 0, 0, 390, 700, {sceneId}),
-    layout(wrapId, 0, 0, 700 / 390, 390 / 700),
-    create(stageId, 'native.stage3d.v1', 0, 0, 390, 700, {
-      sceneId,
-      parentId: wrapId,
+    component({
+      id: 'vault.stage',
+      label: '3D Cube Maze',
+      contract: 'native.stage3d.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.arena',
+      order: 0,
+      transform: tx(0, 0),
       parameters: {
-        skyColor: win ? '#071b20' : '#190b16',
-        hemiSkyColor: win ? '#ccfbf1' : '#fecdd3',
-        hemiGroundColor: win ? '#0f172a' : '#2a0d1c',
-        hemiIntensity: 1.75,
-        sunColor: win ? '#fef3c7' : '#fda4af',
-        sunIntensity: 2.35,
-        sunX: 6, sunY: 11, sunZ: 9,
-        toneMapping: 'aces',
-        shadowsEnabled: true,
-        shadowMapSize: '512',
-        renderMaxDim: 640,
-        envIntensity: 1.0,
-        cameraX: 0, cameraY: 1.6, cameraZ: 5.8, cameraFov: 42,
-        landscapeCameraX: 0.8, landscapeCameraY: 1.35, landscapeCameraZ: 7.0, landscapeCameraFov: 36,
-        lookAtX: 0, lookAtY: 0.05, lookAtZ: 0,
-        introLift: 0,
+        width: 390,
+        height: 426,
+        skyColor: '#0a0e20',
+        hemiSkyColor: '#d0d4ff',
+        hemiGroundColor: '#11162c',
+        hemiIntensity: 1.0,
+        sunColor: '#ffffff',
+        sunIntensity: 1.0,
+        sunX: -4,
+        sunY: 8,
+        sunZ: 8,
+        cameraX: 0,
+        cameraY: 0,
+        cameraZ: 6.8,
+        cameraFov: 36,
+        landscapeCameraX: 0,
+        landscapeCameraY: 0,
+        landscapeCameraZ: 6.8,
+        landscapeCameraFov: 36,
+        lookAtX: 0,
+        lookAtY: 0,
+        lookAtZ: 0,
       },
     }),
-    ...diorama,
-
-    // Top Sci-Fi Debrief Header Panel (clear of ad-SDK corners in both portrait & landscape)
-    group(`${prefix}.header`, 36, 48, 318, 108, {sceneId}),
-    layout(`${prefix}.header`, 4, 24, 0.80, 0.80),
-    image(`${prefix}.header.panel`, panelAsset, 0, 0, 318, 108, {sceneId, parentId: `${prefix}.header`, parameters: {fit: 'stretch'}}),
-    text(`${prefix}.header.tag`, header, 16, 7, 196, 22, {sceneId, parentId: `${prefix}.header`, parameters: {align: 'left', fontSize: 13, color: '#ffffff'}}),
-    rectangle(`${prefix}.header.screen`, 18, 42, 282, 48, '#0b1220ea', {sceneId, parentId: `${prefix}.header`, parameters: {stroke: accentColor, strokeWidth: 2, radius: 6}}),
-    text(`${prefix}.header.sub`, subtitle, 24, 46, 270, 40, {sceneId, parentId: `${prefix}.header`, parameters: {fontSize: 15, color: accentColor}}),
-
-    // Bottom Emblem + Shiny Pulsing Store CTA (Store CTA ONLY, zero replay buttons)
-    group(`${prefix}.action`, 42, 470, 306, 174, {sceneId}),
-    layout(`${prefix}.action`, 8, 160, 0.80, 0.80),
-    image(`${prefix}.badge.frame`, 'vault.ui.badge', 113, 0, 80, 80, {sceneId, parentId: `${prefix}.action`, parameters: {fit: 'contain'}}),
-    rectangle(`${prefix}.badge.core`, 125, 12, 56, 56, win ? '#064e3be6' : '#7f1d1de6', {sceneId, parentId: `${prefix}.action`, parameters: {stroke: accentColor, strokeWidth: 2, radius: 10}}),
-    image(`${prefix}.badge.icon`, emblemAsset, 134, 21, 38, 38, {sceneId, parentId: `${prefix}.action`}),
-    behavior(`${prefix}.badge.bob`, `${prefix}.badge.icon`, 'animation', {property: 'y', from: 24, to: 18, seconds: 0.9, loop: true, easing: 'ease-in-out'}),
-
-    rectangle(`${prefix}.cta.bezel`, 14, 96, 278, 72, '#0b1220ea', {sceneId, parentId: `${prefix}.action`, parameters: {stroke: accentColor, strokeWidth: 2.5, radius: 12}}),
-    button(`${prefix}.cta`, 22, 104, 262, 56, ctaFill, {sceneId, parentId: `${prefix}.action`, parameters: {presentation: 'shiny-cta', hoverFill: ctaHover, pressedFill: ctaPressed, stroke: '#f8fafc', strokeWidth: 2.5, radius: 8}}),
-    text(`${prefix}.cta.label`, cta, 0, 0, 262, 56, {sceneId, parentId: `${prefix}.cta`, parameters: {fontSize: 22, color: '#081020'}}),
-    press(`${prefix}.cta`),
-    behavior(`${prefix}.cta.pulse`, `${prefix}.cta`, 'animation', {property: 'scale', from: 1, to: 1.035, seconds: 0.85, loop: true, easing: 'ease-in-out'}),
-
-    ...(win ? [
-      group(`${prefix}.burst.l`, 72, 230, 12, 12, {sceneId}),
-      layout(`${prefix}.burst.l`, 460, 120, 1, 1),
-      group(`${prefix}.burst.r`, 318, 230, 12, 12, {sceneId}),
-      layout(`${prefix}.burst.r`, 620, 140, 1, 1),
-      group(`${prefix}.burst.c`, 195, 180, 12, 12, {sceneId}),
-      layout(`${prefix}.burst.c`, 540, 90, 1, 1),
-      behavior(`${prefix}.sparks.l`, `${prefix}.burst.l`, 'emitter', {shape: 'circle', coverage: 'local', count: 22, color: '#2dd4bf', speed: 210, lifetime: 1.05, gravity: 110, spread: 360}),
-      behavior(`${prefix}.sparks.r`, `${prefix}.burst.r`, 'emitter', {shape: 'circle', coverage: 'local', count: 22, color: '#fde047', speed: 210, lifetime: 1.05, gravity: 110, spread: 360}),
-      behavior(`${prefix}.sparks.c`, `${prefix}.burst.c`, 'emitter', {shape: 'circle', coverage: 'local', count: 18, color: '#34d399', speed: 175, lifetime: 0.95, gravity: 95, spread: 360}),
-      behavior(`${prefix}.sparks.screen`, `${prefix}.burst.c`, 'emitter', {shape: 'confetti', coverage: 'screen', count: 32, color: '#2dd4bf', color2: '#fde047', color3: '#34d399', speed: 185, lifetime: 2.2, gravity: 145, spread: 360}),
-    ] : []),
-
-    binding(`${prefix}.enter`, {kind: 'sceneEnter', sceneId}, [
-      {kind: 'animate', behaviorId: win ? `${prefix}.hero.spin` : `${prefix}.cube.spin`},
-      {kind: 'animate', behaviorId: `${prefix}.badge.bob`},
-      {kind: 'animate', behaviorId: `${prefix}.cta.pulse`},
-      ...(win ? [
-        {kind: 'emit', behaviorId: `${prefix}.sparks.l`},
-        {kind: 'emit', behaviorId: `${prefix}.sparks.r`},
-        {kind: 'emit', behaviorId: `${prefix}.sparks.c`},
-        {kind: 'emit', behaviorId: `${prefix}.sparks.screen`},
-      ] : []),
-      {kind: 'playAudio', behaviorId: win ? 'vault.sfx.win' : 'vault.sfx.loss'},
-    ]),
-    binding(`${prefix}.store`, {kind: 'click', componentId: `${prefix}.cta`}, [{kind: 'store'}]),
-  ];
-}
-
-export async function createVectorVaultProject(projectId = 'vector-vault') {
-  const assets = await loadVaultAssets();
-  const assetOps = assets.map(a => ({
-    kind: 'registerAsset',
-    asset: {
-      id: a.id,
-      hash: `sha256:${'0'.repeat(64)}`,
-      mime: a.mime,
-      bytes: a.data.length,
-      rights: a.rights,
-    },
-  }));
-
-  const ops = [
-    ...assetOps,
-    variable('vault.cleared', 0),
-    variable('vault.time_left', 45),
-
-    // Hidden audio hosts (one unique asset per role)
-    group('vault.sfx.ambient.host', 0, 0, 4, 4, {assetSlots: [{slotId: 'source', assetId: 'vault.audio.ambient'}], parameters: {visible: false}}),
-    behavior('vault.sfx.ambient', 'vault.sfx.ambient.host', 'audio', {bus: 'music', loop: true, volume: 0.14, frequency: 440, seconds: 0.2, role: 'ambient'}),
-    group('vault.sfx.release.host', 0, 0, 4, 4, {assetSlots: [{slotId: 'source', assetId: 'vault.audio.release'}], parameters: {visible: false}}),
-    behavior('vault.sfx.release', 'vault.sfx.release.host', 'audio', {bus: 'sfx', loop: false, volume: 0.32, frequency: 660, seconds: 0.2, cooldownMs: 40, pitchVariableId: 'vault.cleared', pitchStep: 0.8, role: 'reward'}),
-    group('vault.sfx.blocked.host', 0, 0, 4, 4, {assetSlots: [{slotId: 'source', assetId: 'vault.audio.blocked'}], parameters: {visible: false}}),
-    behavior('vault.sfx.blocked', 'vault.sfx.blocked.host', 'audio', {bus: 'sfx', loop: false, volume: 0.28, frequency: 220, seconds: 0.15, cooldownMs: 80, role: 'reject'}),
-    group('vault.sfx.win.host', 0, 0, 4, 4, {assetSlots: [{slotId: 'source', assetId: 'vault.audio.win'}], parameters: {visible: false}}),
-    behavior('vault.sfx.win', 'vault.sfx.win.host', 'audio', {bus: 'stinger', loop: false, volume: 0.36, frequency: 880, seconds: 0.5, role: 'win'}),
-    group('vault.sfx.loss.host', 0, 0, 4, 4, {assetSlots: [{slotId: 'source', assetId: 'vault.audio.loss'}], parameters: {visible: false}}),
-    behavior('vault.sfx.loss', 'vault.sfx.loss.host', 'audio', {bus: 'stinger', loop: false, volume: 0.34, frequency: 260, seconds: 0.5, role: 'loss'}),
-
-    // Full-bleed 3D WebGL2 Orbit Stage
-    group('vault.stage.wrap', 0, 0, 390, 700),
-    layout('vault.stage.wrap', 0, 0, 700 / 390, 390 / 700),
-    create('vault.stage', 'native.stage3d.v1', 0, 0, 390, 700, {
-      parentId: 'vault.stage.wrap',
-      parameters: {
-        skyColor: '#0c1424',
-        hemiSkyColor: '#dbeafe',
-        hemiGroundColor: '#1e293b',
-        hemiIntensity: 1.65,
-        sunColor: '#fff6e0',
-        sunIntensity: 2.35,
-        sunX: 7, sunY: 11, sunZ: 9,
-        toneMapping: 'aces',
-        shadowsEnabled: false,
-        shadowMapSize: '512',
-        renderMaxDim: 512,
-        envIntensity: 1.0,
-        cameraX: 4.0, cameraY: 3.1, cameraZ: 5.5, cameraFov: 40,
-        landscapeCameraX: 3.6, landscapeCameraY: 2.8, landscapeCameraZ: 4.9, landscapeCameraFov: 38,
-        lookAtX: 0, lookAtY: 0, lookAtZ: 0,
-        introLift: 0,
-      },
+  );
+  gameplay.push(
+    behavior('vault.arena.resp', 'vault.arena', 'responsive-layout', {
+      x: 16,
+      y: 2,
+      scaleX: 0.9,
+      scaleY: 0.9,
+      respectSafeArea: false,
     }),
     behavior('vault.orbit', 'vault.stage', 'orbit-3d', {
-      targetX: 0, targetY: 0, targetZ: 0,
-      yaw: 0.62, pitch: 0.42,
-      distance: 7.8, landscapeDistance: 8.2,
-      minPitch: -1.32, maxPitch: 1.32,
-      minDistance: 4.5, maxDistance: 12.0,
-      dragSensitivity: 0.0095, zoomSensitivity: 0.008, damping: 14, dragThresholdPx: 7,
-      autoRotateSpeed: 0, keyboardStep: 0.30,
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
+      yaw: 0.57,
+      pitch: 0.40,
+      distance: 6.8,
+      landscapeDistance: 6.8,
+      minPitch: -1.45,
+      maxPitch: 1.45,
+      minDistance: 5.76,
+      maxDistance: 8.72,
+      dragSensitivity: 0.011,
+      zoomSensitivity: 0.008,
+      damping: 18,
+      dragThresholdPx: 6,
+      autoRotateSpeed: 0,
+      keyboardStep: 0.32,
     }),
-
-    // Holographic pedestal rings beneath the floating cube
-    mesh3d('vault.ring.inner', 'vault.stage', {
-      primitive: 'ring', innerRadius: 1.68, radiusTop: 1.94, y: -1.92, rx: -HALF_PI,
-      color: '#10b981', opacity: 0.42, doubleSide: true, unlit: true,
+    behavior('vault.maze', 'vault.stage', 'cube-maze-3d', {
+      gridSize: 10,
+      chamfer: 0.915,
+      domain: 0.778,
+      paths: CUBE_PATHS,
+      highlightPathId: 'front-2',
+      clearedVariableId: 'vault.cleared',
+      totalVariableId: 'vault.total',
+      travelSeconds: 0.54,
+      flashSeconds: 0.43,
+      haloColor: '#6462ab69',
+      ringColor: '#a49ee744',
+      outlineColor: '#0e142e',
+      blockedColor: '#ff9a9d',
+      dotColor: '#adb7e225',
+      showDialRings: true,
     }),
-    mesh3d('vault.ring.outer', 'vault.stage', {
-      primitive: 'ring', innerRadius: 2.12, radiusTop: 2.20, y: -1.92, rx: -HALF_PI,
-      color: '#38bdf8', opacity: 0.28, doubleSide: true, unlit: true,
+  );
+
+  // Header: thin lavender rule + VECTOR VAULT (no heavy box!)
+  components.push(
+    component({
+      id: 'vault.header',
+      label: 'Header',
+      contract: 'native.group.v1',
+      sceneId: 'scene.play',
+      order: 10,
+      transform: tx(25, 58),
+      parameters: {width: 340, height: 54},
     }),
-
-    // Central Obsidian & Emerald Vault Core + 12 Directional Arrow Lock Plates
-    ...buildVaultCoreMeshes('vault.stage', 'vault', 'scene.play'),
-    ...VAULT_ARROWS.flatMap(arrow => buildArrowTile(arrow, 'vault.stage', 'scene.play')),
-
-    // Opening tap hint on the immediately clear front-right arrow
-    behavior('vault.tutorial', 'vault.stage', 'tutorial-hand', {
-      targetId: 'arrow.f.r', mode: 'tap', idleDelaySeconds: 0.75, hideOnFirstInput: true,
+    component({
+      id: 'vault.rule',
+      label: 'Header Rule',
+      contract: 'native.image.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.header',
+      order: 0,
+      transform: tx(134, 0),
+      parameters: {width: 72, height: 2, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.divider.play'}],
     }),
+    component({
+      id: 'vault.title',
+      label: 'Title',
+      contract: 'native.text.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.header',
+      order: 1,
+      transform: tx(0, 12),
+      parameters: {
+        width: 340,
+        height: 42,
+        text: 'VECTOR VAULT',
+        fontSize: 38,
+        fontFamily: 'sans-serif',
+        fontWeight: '900',
+        align: 'center',
+        color: '#f5f0ff',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 24,
+        padding: 2,
+      },
+    }),
+  );
+  gameplay.push(
+    behavior('vault.header.resp', 'vault.header', 'responsive-layout', {
+      x: 386,
+      y: 104,
+      scaleX: 0.88,
+      scaleY: 0.88,
+      respectSafeArea: false,
+    }),
+  );
 
-    // Countdown tick (every 1s) & Timeout-only deadline timer (45s -> scene.timeout)
-    behavior('vault.tick', 'vault.stage', 'timer', {seconds: 1, repeat: true}),
-    behavior('vault.deadline', 'vault.stage', 'timer', {seconds: 45, repeat: false}),
+  // Bottom Status HUD: Hint + 36-segment progress bar + 60s countdown bar
+  components.push(
+    component({
+      id: 'vault.hud',
+      label: 'Puzzle Status',
+      contract: 'native.group.v1',
+      sceneId: 'scene.play',
+      order: 11,
+      transform: tx(25, 548),
+      parameters: {width: 340, height: 86},
+    }),
+    component({
+      id: 'vault.hint',
+      label: 'Hint Copy',
+      contract: 'native.text.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {
+        width: 340,
+        height: 24,
+        text: 'DRAG TO ROTATE',
+        fontSize: 15,
+        fontFamily: 'sans-serif',
+        fontWeight: '700',
+        align: 'center',
+        color: '#cfd1ec',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 12,
+        padding: 2,
+      },
+    }),
+    component({
+      id: 'vault.meter.track',
+      label: 'Progress Track (36)',
+      contract: 'native.image.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 1,
+      transform: tx(12, 32),
+      parameters: {width: 250, height: 13, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.meter.track'}],
+    }),
+    component({
+      id: 'vault.meter.clip',
+      label: 'Progress Fill Mask',
+      contract: 'native.group.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 2,
+      transform: tx(12, 32),
+      parameters: {width: 250, height: 13, clip: true},
+    }),
+    component({
+      id: 'vault.meter.fill',
+      label: 'Progress Fill (36)',
+      contract: 'native.image.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.meter.clip',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {width: 250, height: 13, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.meter.fill'}],
+    }),
+    component({
+      id: 'vault.count',
+      label: 'Progress Readout',
+      contract: 'native.text.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 3,
+      transform: tx(268, 28),
+      parameters: {
+        width: 60,
+        height: 20,
+        text: '{{vault.cleared}} / 36',
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        fontWeight: '700',
+        align: 'right',
+        color: '#a6a9ce',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 12,
+        padding: 1,
+      },
+    }),
+    component({
+      id: 'vault.timer.track',
+      label: 'Countdown Track',
+      contract: 'native.rectangle.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 4,
+      transform: tx(34, 62),
+      parameters: {width: 226, height: 4, fill: '#1c2341', stroke: '#1c2341', strokeWidth: 0, radius: 2},
+    }),
+    component({
+      id: 'vault.timer.clip',
+      label: 'Countdown Fill Mask',
+      contract: 'native.group.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 5,
+      transform: tx(34, 62),
+      parameters: {width: 226, height: 4, clip: true},
+    }),
+    component({
+      id: 'vault.timer.fill',
+      label: 'Countdown Fill',
+      contract: 'native.image.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.timer.clip',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {width: 226, height: 4, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.timer.normal'}],
+    }),
+    component({
+      id: 'vault.timer.text',
+      label: 'Countdown Text',
+      contract: 'native.text.v1',
+      sceneId: 'scene.play',
+      parentId: 'vault.hud',
+      order: 6,
+      transform: tx(268, 54),
+      parameters: {
+        width: 44,
+        height: 20,
+        text: '{{vault.time_left}}s',
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        fontWeight: '700',
+        align: 'right',
+        color: '#b8bde0',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 12,
+        padding: 1,
+      },
+    }),
+  );
+  gameplay.push(
+    behavior('vault.hud.resp', 'vault.hud', 'responsive-layout', {
+      x: 386,
+      y: 184,
+      scaleX: 0.88,
+      scaleY: 0.88,
+      respectSafeArea: false,
+    }),
+    behavior('vault.meter.beh', 'vault.meter.clip', 'value-meter', {
+      variableId: 'vault.cleared',
+      min: 0,
+      max: CUBE_PATHS.length,
+      axis: 'x',
+      direction: 'positive',
+      smoothingSeconds: 0.06,
+      mode: 'clip',
+    }),
+    behavior('vault.timer.beh', 'vault.timer.clip', 'value-meter', {
+      variableId: 'vault.time_left',
+      min: 0,
+      max: 60,
+      axis: 'x',
+      direction: 'positive',
+      smoothingSeconds: 0.14,
+      mode: 'clip',
+    }),
+    behavior('vault.clock', 'vault.hud', 'timer', {seconds: 1, repeat: true}),
+    behavior('vault.deadline', 'vault.hud', 'timer', {seconds: 60, repeat: false}),
+    behavior('vault.warn.clock', 'vault.hud', 'timer', {seconds: 0.45, repeat: true}),
+  );
 
-    // Top Sci-Fi HUD (centered clear of ad-SDK corners in both portrait & landscape)
-    group('vault.hud', 61, 12, 268, 86),
-    layout('vault.hud', 221, 8, 0.96, 0.96),
-    image('vault.hud.panel', 'vault.ui.hud', 0, 0, 268, 86, {parentId: 'vault.hud', parameters: {fit: 'stretch'}}),
-    text('vault.hud.title', 'VECTOR VAULT', 12, 5, 152, 22, {parentId: 'vault.hud', parameters: {align: 'left', fontSize: 12, color: '#ffffff'}}),
-    text('vault.hud.timer', '{{vault.time_left}}s', 180, 5, 64, 22, {parentId: 'vault.hud', parameters: {align: 'right', fontSize: 13, color: '#0f172a'}}),
-    image('vault.hud.bar.track', 'vault.ui.bar.track', 14, 32, 240, 20, {parentId: 'vault.hud', parameters: {fit: 'stretch'}}),
-    image('vault.hud.bar.fill', 'vault.ui.bar.fill', 18, 35, 232, 14, {parentId: 'vault.hud', parameters: {fit: 'stretch'}}),
-    behavior('vault.hud.meter', 'vault.hud.bar.fill', 'value-meter', {variableId: 'vault.cleared', min: 0, max: 12, axis: 'x', direction: 'positive', smoothingSeconds: 0.12}),
-    text('vault.hud.progress', 'LOCKS {{vault.cleared}} / 12', 14, 57, 240, 22, {parentId: 'vault.hud', parameters: {align: 'center', fontSize: 12, color: '#0f172a'}}),
+  // Audio hosts on scene.play
+  components.push(
+    component({id: 'vault.audio.ambient.host', label: 'Ambient Music', contract: 'native.group.v1', sceneId: 'scene.play', order: 20, transform: tx(0, 0), parameters: {width: 0, height: 0, visible: false}, assetSlots: [{slotId: 'source', assetId: 'vault.audio.ambient'}]}),
+    component({id: 'vault.audio.release.host', label: 'Release SFX', contract: 'native.group.v1', sceneId: 'scene.play', order: 21, transform: tx(0, 0), parameters: {width: 0, height: 0, visible: false}, assetSlots: [{slotId: 'source', assetId: 'vault.audio.release'}]}),
+    component({id: 'vault.audio.blocked.host', label: 'Blocked SFX', contract: 'native.group.v1', sceneId: 'scene.play', order: 22, transform: tx(0, 0), parameters: {width: 0, height: 0, visible: false}, assetSlots: [{slotId: 'source', assetId: 'vault.audio.blocked'}]}),
+  );
+  gameplay.push(
+    behavior('vault.sfx.ambient', 'vault.audio.ambient.host', 'audio', {bus: 'music', loop: true, volume: 0.18, frequency: 440, seconds: 0.2, cooldownMs: 0, role: 'ambient'}),
+    behavior('vault.sfx.release', 'vault.audio.release.host', 'audio', {bus: 'sfx', loop: false, volume: 0.34, frequency: 660, seconds: 0.2, cooldownMs: 35, pitchJitter: 0.03, role: 'reward'}),
+    behavior('vault.sfx.blocked', 'vault.audio.blocked.host', 'audio', {bus: 'sfx', loop: false, volume: 0.34, frequency: 220, seconds: 0.2, cooldownMs: 80, role: 'reject'}),
+  );
 
-    // Sleek Bottom Instruction Pill (clear of bottom corners)
-    group('vault.hint', 45, 636, 300, 34),
-    layout('vault.hint', 200, 344, 1, 1),
-    rectangle('vault.hint.bg', 0, 0, 300, 34, '#0f172ae0', {parentId: 'vault.hint', parameters: {stroke: '#2dd4bf', strokeWidth: 2, radius: 10}}),
-    text('vault.hint.text', 'DRAG TO ORBIT • TAP CLEAR ARROWS', 6, 0, 288, 34, {parentId: 'vault.hint', parameters: {fontSize: 12, color: '#e2e8f0'}}),
+  // Events & Bindings for scene.play
+  events.push(
+    {id: 'ev.play.enter', kind: 'sceneEnter', sceneId: 'scene.play'},
+    {id: 'ev.play.orbit', kind: 'orbitStart', componentId: 'vault.stage'},
+    {id: 'ev.play.release', kind: 'cubePathRelease', componentId: 'vault.stage'},
+    {id: 'ev.play.blocked', kind: 'cubePathBlocked', componentId: 'vault.stage'},
+    {id: 'ev.play.complete', kind: 'cubeMazeComplete', componentId: 'vault.stage'},
+    {id: 'ev.play.clock', kind: 'timer', behaviorId: 'vault.clock'},
+    {id: 'ev.play.deadline', kind: 'timer', behaviorId: 'vault.deadline'},
+    {id: 'ev.play.warn.clock', kind: 'timer', behaviorId: 'vault.warn.clock'},
+    {id: 'ev.play.time.change', kind: 'variableChange', variableId: 'vault.time_left'},
+    {id: 'ev.play.warn.change', kind: 'variableChange', variableId: 'vault.warn_ticks'},
+  );
+  eventBindings.push(
+    {
+      id: 'bind.play.music',
+      eventId: 'ev.play.enter',
+      actions: [{kind: 'playAudio', behaviorId: 'vault.sfx.ambient'}],
+    },
+    {
+      id: 'bind.play.orbit.hint',
+      eventId: 'ev.play.orbit',
+      condition: {all: [{variableId: 'vault.cleared', op: 'eq', value: 0}, {variableId: 'vault.warn_ticks', op: 'eq', value: 0}]},
+      actions: [
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'text', value: 'TAP CLEAR ARROWS'},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'color', value: '#cfd1ec'},
+      ],
+    },
+    {
+      id: 'bind.play.release',
+      eventId: 'ev.play.release',
+      actions: [
+        {kind: 'set', variableId: 'vault.warn_ticks', value: 0},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'text', value: ''},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'color', value: '#cfd1ec'},
+        {kind: 'playAudio', behaviorId: 'vault.sfx.release'},
+      ],
+    },
+    {
+      id: 'bind.play.blocked',
+      eventId: 'ev.play.blocked',
+      actions: [
+        {kind: 'set', variableId: 'vault.warn_ticks', value: 2},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'text', value: 'EXIT BLOCKED'},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'color', value: '#ff9d9c'},
+        {kind: 'playAudio', behaviorId: 'vault.sfx.blocked'},
+      ],
+    },
+    {
+      id: 'bind.play.warn.tick',
+      eventId: 'ev.play.warn.clock',
+      condition: {variableId: 'vault.warn_ticks', op: 'gt', value: 0},
+      actions: [{kind: 'add', variableId: 'vault.warn_ticks', value: -1}],
+    },
+    {
+      id: 'bind.play.warn.clear',
+      eventId: 'ev.play.warn.change',
+      condition: {all: [{variableId: 'vault.warn_ticks', op: 'eq', value: 0}, {variableId: 'vault.cleared', op: 'lt', value: CUBE_PATHS.length}]},
+      actions: [
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'text', value: ''},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'color', value: '#cfd1ec'},
+      ],
+    },
+    {
+      id: 'bind.play.complete',
+      eventId: 'ev.play.complete',
+      actions: [
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'text', value: 'CUBE CLEAR'},
+        {kind: 'setComponent', componentId: 'vault.hint', key: 'color', value: '#cfd1ec'},
+        {kind: 'changeScene', sceneId: 'scene.win', delaySeconds: 0.71},
+      ],
+    },
+    {
+      id: 'bind.play.clock.tick',
+      eventId: 'ev.play.clock',
+      condition: {all: [{variableId: 'vault.time_left', op: 'gt', value: 0}, {variableId: 'vault.cleared', op: 'lt', value: CUBE_PATHS.length}]},
+      actions: [{kind: 'add', variableId: 'vault.time_left', value: -1}],
+    },
+    {
+      id: 'bind.play.timer.urgent',
+      eventId: 'ev.play.time.change',
+      condition: {variableId: 'vault.time_left', op: 'eq', value: 10},
+      actions: [
+        {kind: 'setAsset', componentId: 'vault.timer.fill', assetId: 'asset.timer.urgent'},
+        {kind: 'setComponent', componentId: 'vault.timer.text', key: 'color', value: '#ff9d9c'},
+      ],
+    },
+    {
+      id: 'bind.play.timeout',
+      eventId: 'ev.play.time.change',
+      condition: {all: [{variableId: 'vault.time_left', op: 'lte', value: 0}, {variableId: 'vault.cleared', op: 'lt', value: CUBE_PATHS.length}]},
+      actions: [{kind: 'changeScene', sceneId: 'scene.timeout'}],
+    },
+    {
+      id: 'bind.play.deadline',
+      eventId: 'ev.play.deadline',
+      condition: {variableId: 'vault.cleared', op: 'lt', value: CUBE_PATHS.length},
+      actions: [{kind: 'changeScene', sceneId: 'scene.timeout'}],
+    },
+  );
 
-    // Scene lifecycle & outcome bindings
-    binding('vault.play.enter', {kind: 'sceneEnter', sceneId: 'scene.play'}, [
-      {kind: 'playAudio', behaviorId: 'vault.sfx.ambient'},
-    ]),
-    binding('vault.countdown.step', {kind: 'timer', behaviorId: 'vault.tick'}, [
-      {kind: 'compute', variableId: 'vault.time_left', op: 'sub', value: 1},
-      {kind: 'compute', variableId: 'vault.time_left', op: 'clamp', min: 0, max: 45},
-    ], {variableId: 'vault.time_left', op: 'gt', value: 0}),
-    binding('vault.timeout.enter', {kind: 'timer', behaviorId: 'vault.deadline'}, [
-      {kind: 'changeScene', sceneId: 'scene.timeout'},
-    ], {variableId: 'vault.cleared', op: 'lt', value: 12}),
-    binding('vault.win.trigger', {kind: 'variableChange', variableId: 'vault.cleared'}, [
-      {kind: 'changeScene', sceneId: 'scene.win', delaySeconds: 0.45},
-    ], {variableId: 'vault.cleared', op: 'gte', value: 12}),
+  // =========================================================================
+  // SCENE 2: WIN — VAULT OPEN + animated 4x4 vault core + confetti + PLAY NOW
+  // =========================================================================
+  addBackdrop('scene.win', 'win', 'asset.bg.win');
 
-    // Win End Card ("VAULT OPEN")
-    ...buildEndScene({
+  components.push(
+    component({
+      id: 'win.hero',
+      label: 'Vault Core Hero',
+      contract: 'native.group.v1',
       sceneId: 'scene.win',
-      prefix: 'win',
-      header: 'VAULT OPEN',
-      subtitle: 'ALL 12 LOCKS CLEARED',
-      cta: 'PLAY NOW',
-      win: true,
-      panelAsset: 'vault.ui.win',
-      emblemAsset: 'vault.icon.medal',
-      accentColor: '#34d399',
-      ctaFill: '#34d399',
-      ctaHover: '#6ee7b7',
-      ctaPressed: '#10b981',
+      order: 2,
+      transform: tx(15, 148),
+      parameters: {width: 360, height: 360},
     }),
+    component({
+      id: 'win.halo',
+      label: 'Core Halo',
+      contract: 'native.image.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.hero',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {width: 360, height: 360, fit: 'contain'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.halo.win'}],
+    }),
+    component({
+      id: 'win.dial',
+      label: 'Orbital Dial Rings',
+      contract: 'native.image.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.hero',
+      order: 1,
+      transform: tx(0, 0),
+      parameters: {width: 360, height: 360, fit: 'contain'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.dial.win'}],
+    }),
+    component({
+      id: 'win.core',
+      label: 'Vault Core Sprite',
+      contract: 'native.sprite.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.hero',
+      order: 2,
+      transform: tx(24, 24),
+      parameters: {width: 312, height: 312, fit: 'contain', frameCount: 16, frameColumns: 4, frameRate: 7.4},
+      assetSlots: [{slotId: 'source', assetId: 'asset.core.atlas'}],
+    }),
+    component({
+      id: 'win.header',
+      label: 'Win Header',
+      contract: 'native.group.v1',
+      sceneId: 'scene.win',
+      order: 10,
+      transform: tx(25, 58),
+      parameters: {width: 340, height: 54},
+    }),
+    component({
+      id: 'win.rule',
+      label: 'Win Rule',
+      contract: 'native.image.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.header',
+      order: 0,
+      transform: tx(134, 0),
+      parameters: {width: 72, height: 2, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.divider.play'}],
+    }),
+    component({
+      id: 'win.title',
+      label: 'Win Title',
+      contract: 'native.text.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.header',
+      order: 1,
+      transform: tx(0, 12),
+      parameters: {
+        width: 340,
+        height: 42,
+        text: 'VAULT OPEN',
+        fontSize: 38,
+        fontFamily: 'sans-serif',
+        fontWeight: '900',
+        align: 'center',
+        color: '#f5f0ff',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 24,
+        padding: 2,
+      },
+    }),
+    component({
+      id: 'win.cta.group',
+      label: 'Win CTA Group',
+      contract: 'native.group.v1',
+      sceneId: 'scene.win',
+      order: 11,
+      transform: tx(55, 554),
+      parameters: {width: 280, height: 62},
+    }),
+    component({
+      id: 'win.cta',
+      label: 'Play Now CTA',
+      contract: 'native.button.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.cta.group',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {
+        width: 280,
+        height: 62,
+        enabled: true,
+        fill: '#ffd18c',
+        hoverFill: '#ffe3b3',
+        pressedFill: '#eeb46d',
+        disabledFill: '#7a758c',
+        stroke: '#ffe5b5',
+        strokeWidth: 1.5,
+        radius: 19,
+        presentation: 'shiny-cta',
+      },
+    }),
+    component({
+      id: 'win.cta.label',
+      label: 'CTA Label',
+      contract: 'native.text.v1',
+      sceneId: 'scene.win',
+      parentId: 'win.cta',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {
+        width: 280,
+        height: 58,
+        text: 'PLAY NOW',
+        fontSize: 22,
+        fontFamily: 'sans-serif',
+        fontWeight: '900',
+        align: 'center',
+        color: '#23182e',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 16,
+        padding: 4,
+      },
+    }),
+    component({id: 'win.audio.host', label: 'Win Fanfare', contract: 'native.group.v1', sceneId: 'scene.win', order: 20, transform: tx(0, 0), parameters: {width: 0, height: 0, visible: false}, assetSlots: [{slotId: 'source', assetId: 'vault.audio.win'}]}),
+  );
 
-    // Timeout-Only Lose End Card ("VAULT SEALED")
-    ...buildEndScene({
+  gameplay.push(
+    behavior('win.hero.resp', 'win.hero', 'responsive-layout', {x: 16, y: 15, scaleX: 1, scaleY: 1, respectSafeArea: false}),
+    behavior('win.header.resp', 'win.header', 'responsive-layout', {x: 386, y: 112, scaleX: 0.88, scaleY: 0.88, respectSafeArea: false}),
+    behavior('win.cta.resp', 'win.cta.group', 'responsive-layout', {x: 410, y: 196, scaleX: 0.9, scaleY: 0.9, respectSafeArea: false}),
+    behavior('win.core.bob', 'win.core', 'oscillate', {axis: 'y', amplitude: 6, periodSeconds: 3.14, phase: 0}),
+    behavior('win.halo.glow', 'win.halo', 'animation', {property: 'opacity', from: 0.72, to: 1, seconds: 1.8, loop: true, easing: 'ease-in-out'}),
+    behavior('win.cta.pulse', 'win.cta', 'animation', {property: 'scale', from: 1, to: 1.03, seconds: 1.15, loop: true, easing: 'ease-in-out'}),
+    behavior('win.confetti', 'win.hero', 'emitter', {
+      count: 56,
+      color: '#c1b7ff',
+      color2: '#8eeaf3',
+      color3: '#ffcb86',
+      speed: 120,
+      lifetime: 2.4,
+      gravity: 90,
+      spread: 360,
+      shape: 'confetti',
+      coverage: 'screen',
+      direction: -90,
+    }),
+    behavior('win.confetti.timer', 'win.hero', 'timer', {seconds: 2.2, repeat: true}),
+    behavior('win.cta.press', 'win.cta', 'press-feedback', {scaleDown: 0.96, springBackSeconds: 0.16, liftShadow: true}),
+    behavior('win.sfx', 'win.audio.host', 'audio', {bus: 'stinger', loop: false, volume: 0.55, frequency: 880, seconds: 0.3, cooldownMs: 0, role: 'win'}),
+  );
+
+  events.push(
+    {id: 'ev.win.enter', kind: 'sceneEnter', sceneId: 'scene.win'},
+    {id: 'ev.win.confetti.loop', kind: 'timer', behaviorId: 'win.confetti.timer'},
+    {id: 'ev.win.cta', kind: 'click', componentId: 'win.cta'},
+  );
+  eventBindings.push(
+    {
+      id: 'bind.win.enter',
+      eventId: 'ev.win.enter',
+      actions: [
+        {kind: 'animate', behaviorId: 'win.halo.glow'},
+        {kind: 'animate', behaviorId: 'win.cta.pulse'},
+        {kind: 'emit', behaviorId: 'win.confetti'},
+        {kind: 'playAudio', behaviorId: 'win.sfx'},
+      ],
+    },
+    {
+      id: 'bind.win.confetti.loop',
+      eventId: 'ev.win.confetti.loop',
+      actions: [{kind: 'emit', behaviorId: 'win.confetti'}],
+    },
+    {
+      id: 'bind.win.store',
+      eventId: 'ev.win.cta',
+      actions: [{kind: 'store'}],
+    },
+  );
+
+  // =========================================================================
+  // SCENE 3: TIMEOUT — VAULT SEALED + dimmed core + TIME'S UP + PLAY NOW
+  // =========================================================================
+  addBackdrop('scene.timeout', 'loss', 'asset.bg.loss');
+
+  components.push(
+    component({
+      id: 'loss.hero',
+      label: 'Sealed Core Hero',
+      contract: 'native.group.v1',
       sceneId: 'scene.timeout',
-      prefix: 'timeout',
-      header: 'VAULT SEALED',
-      subtitle: "TIME'S UP • {{vault.cleared}} / 12 CLEARED",
-      cta: 'PLAY NOW',
-      win: false,
-      panelAsset: 'vault.ui.timeout',
-      emblemAsset: 'vault.icon.warning',
-      accentColor: '#fb7185',
-      ctaFill: '#fde047',
-      ctaHover: '#fef08a',
-      ctaPressed: '#eab308',
+      order: 2,
+      transform: tx(15, 142),
+      parameters: {width: 360, height: 360},
     }),
-  ];
+    component({
+      id: 'loss.halo',
+      label: 'Rose Halo',
+      contract: 'native.image.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.hero',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {width: 360, height: 360, fit: 'contain'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.halo.loss'}],
+    }),
+    component({
+      id: 'loss.dial',
+      label: 'Rose Dial Rings',
+      contract: 'native.image.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.hero',
+      order: 1,
+      transform: tx(0, 0),
+      parameters: {width: 360, height: 360, fit: 'contain'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.dial.loss'}],
+    }),
+    component({
+      id: 'loss.core',
+      label: 'Sealed Vault Core',
+      contract: 'native.sprite.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.hero',
+      order: 2,
+      transform: tx(34, 34),
+      parameters: {width: 292, height: 292, fit: 'contain', frameCount: 16, frameColumns: 4, frameRate: 4.2},
+      assetSlots: [{slotId: 'source', assetId: 'asset.core.sealed'}],
+    }),
+    component({
+      id: 'loss.header',
+      label: 'Timeout Header',
+      contract: 'native.group.v1',
+      sceneId: 'scene.timeout',
+      order: 10,
+      transform: tx(25, 58),
+      parameters: {width: 340, height: 54},
+    }),
+    component({
+      id: 'loss.rule',
+      label: 'Rose Rule',
+      contract: 'native.image.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.header',
+      order: 0,
+      transform: tx(134, 0),
+      parameters: {width: 72, height: 2, fit: 'stretch'},
+      assetSlots: [{slotId: 'source', assetId: 'asset.divider.loss'}],
+    }),
+    component({
+      id: 'loss.title',
+      label: 'Timeout Title',
+      contract: 'native.text.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.header',
+      order: 1,
+      transform: tx(0, 12),
+      parameters: {
+        width: 340,
+        height: 42,
+        text: 'VAULT SEALED',
+        fontSize: 38,
+        fontFamily: 'sans-serif',
+        fontWeight: '900',
+        align: 'center',
+        color: '#f5f0ff',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 24,
+        padding: 2,
+      },
+    }),
+    component({
+      id: 'loss.cta.group',
+      label: 'Timeout Status & CTA',
+      contract: 'native.group.v1',
+      sceneId: 'scene.timeout',
+      order: 11,
+      transform: tx(24, 522),
+      parameters: {width: 342, height: 96},
+    }),
+    component({
+      id: 'loss.copy',
+      label: 'Timeout Copy',
+      contract: 'native.text.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.cta.group',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {
+        width: 342,
+        height: 24,
+        text: "TIME'S UP — TRY THE FULL GAME",
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        fontWeight: '700',
+        align: 'center',
+        color: '#ffb3b6',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 12,
+        padding: 2,
+      },
+    }),
+    component({
+      id: 'loss.cta',
+      label: 'Play Now CTA (Timeout)',
+      contract: 'native.button.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.cta.group',
+      order: 1,
+      transform: tx(31, 34),
+      parameters: {
+        width: 280,
+        height: 62,
+        enabled: true,
+        fill: '#ffd18c',
+        hoverFill: '#ffe3b3',
+        pressedFill: '#eeb46d',
+        disabledFill: '#7a758c',
+        stroke: '#ffe5b5',
+        strokeWidth: 1.5,
+        radius: 19,
+        presentation: 'shiny-cta',
+      },
+    }),
+    component({
+      id: 'loss.cta.label',
+      label: 'CTA Label (Timeout)',
+      contract: 'native.text.v1',
+      sceneId: 'scene.timeout',
+      parentId: 'loss.cta',
+      order: 0,
+      transform: tx(0, 0),
+      parameters: {
+        width: 280,
+        height: 58,
+        text: 'PLAY NOW',
+        fontSize: 22,
+        fontFamily: 'sans-serif',
+        fontWeight: '900',
+        align: 'center',
+        color: '#23182e',
+        wrap: false,
+        autoFit: true,
+        minFontSize: 16,
+        padding: 4,
+      },
+    }),
+    component({id: 'loss.audio.host', label: 'Timeout Audio', contract: 'native.group.v1', sceneId: 'scene.timeout', order: 20, transform: tx(0, 0), parameters: {width: 0, height: 0, visible: false}, assetSlots: [{slotId: 'source', assetId: 'vault.audio.loss'}]}),
+  );
 
-  ops.forEach((op, idx) => { if (op.kind === 'createComponent') op.component.order = idx; });
-  const base = emptyProject({id: projectId, name: 'Vector Vault 3D', androidUrl: 'https://play.google.com/store/apps/details?id=com.tora.vectorvault'});
-  base.base.storeUrl = 'https://play.google.com/store/apps/details?id=com.tora.vectorvault';
-  let project = base;
-  for (let start = 0; start < ops.length; start += 240) {
-    project = applyOperations(project, ops.slice(start, start + 240)).project;
-  }
-  project.creativeBrief.goal = 'Vector Vault 3D — Interactive 3D WebGL2 6-face cube arrow puzzle built natively on tora-native with orbit-3d drag/zoom camera, depth-aware 3D tap picking, unlimited tries with timeout-only vault seal loss, celebratory emerald core win scene, and CC0 sci-fi UI & audio.';
-  return {project, assets};
+  gameplay.push(
+    behavior('loss.hero.resp', 'loss.hero', 'responsive-layout', {x: 16, y: 15, scaleX: 1, scaleY: 1, respectSafeArea: false}),
+    behavior('loss.header.resp', 'loss.header', 'responsive-layout', {x: 386, y: 92, scaleX: 0.88, scaleY: 0.88, respectSafeArea: false}),
+    behavior('loss.cta.resp', 'loss.cta.group', 'responsive-layout', {x: 386, y: 170, scaleX: 0.88, scaleY: 0.88, respectSafeArea: false}),
+    behavior('loss.core.bob', 'loss.core', 'oscillate', {axis: 'y', amplitude: 3.5, periodSeconds: 4.49, phase: 0}),
+    behavior('loss.halo.glow', 'loss.halo', 'animation', {property: 'opacity', from: 0.76, to: 1, seconds: 2.2, loop: true, easing: 'ease-in-out'}),
+    behavior('loss.cta.pulse', 'loss.cta', 'animation', {property: 'scale', from: 1, to: 1.03, seconds: 1.15, loop: true, easing: 'ease-in-out'}),
+    behavior('loss.cta.press', 'loss.cta', 'press-feedback', {scaleDown: 0.96, springBackSeconds: 0.16, liftShadow: true}),
+    behavior('loss.sfx', 'loss.audio.host', 'audio', {bus: 'stinger', loop: false, volume: 0.45, frequency: 240, seconds: 0.4, cooldownMs: 0, role: 'loss'}),
+  );
+
+  events.push(
+    {id: 'ev.loss.enter', kind: 'sceneEnter', sceneId: 'scene.timeout'},
+    {id: 'ev.loss.cta', kind: 'click', componentId: 'loss.cta'},
+  );
+  eventBindings.push(
+    {
+      id: 'bind.loss.enter',
+      eventId: 'ev.loss.enter',
+      actions: [
+        {kind: 'animate', behaviorId: 'loss.halo.glow'},
+        {kind: 'animate', behaviorId: 'loss.cta.pulse'},
+        {kind: 'playAudio', behaviorId: 'loss.sfx'},
+      ],
+    },
+    {
+      id: 'bind.loss.store',
+      eventId: 'ev.loss.cta',
+      actions: [{kind: 'store'}],
+    },
+  );
+
+  project.components = components;
+  project.gameplay = gameplay;
+  project.events = events;
+  project.eventBindings = eventBindings;
+
+  validateDocument(project);
+  await mkdir(dirname(OUTPUT_FILE), {recursive: true});
+  const bundle = projectBundle(project, assetData);
+  await writeFile(OUTPUT_FILE, bundle + '\n');
+  globalThis.console.log(`Authored ${OUTPUT_FILE} (${project.components.length} components, ${project.gameplay.length} behaviors, ${project.events.length} events, ${project.eventBindings.length} bindings, ${project.assets.length} assets, ${CUBE_PATHS.length} cube paths).`);
 }
 
-export async function authorVectorVaultThroughService(service, projectId = 'vector-vault') {
-  const {project: original, assets} = await createVectorVaultProject(projectId);
-  const created = await service.create({id: projectId, name: 'Vector Vault 3D', androidUrl: original.base.storeUrl});
-  const operations = [];
-  for (const asset of assets) {
-    const metadata = await registerSourceBytes(resolve(service.store.root, projectId), {
-      id: asset.id,
-      mime: asset.mime,
-      rights: asset.rights,
-      optimize: 'none',
-    }, asset.data, {provenance: JSON.stringify(asset.provenance)});
-    const record = {...metadata};
-    delete record.optimization;
-    operations.push({kind: 'registerAsset', asset: {...record, rights: asset.rights}});
-  }
-  const seen = new Set();
-  for (const key of ['scenes', 'components', 'variables', 'gameplay', 'events', 'eventBindings']) {
-    for (const record of original[key]) {
-      if (key === 'scenes' && record.id === 'scene.play') continue;
-      if (seen.has(record.id)) continue;
-      seen.add(record.id);
-      if (key === 'scenes') operations.push({kind: 'createScene', scene: record});
-      else if (key === 'components') operations.push({kind: 'createComponent', component: record});
-      else if (key === 'variables') operations.push({kind: 'putVariable', variable: record});
-      else if (key === 'gameplay') operations.push({kind: 'putBehavior', behavior: record});
-      else if (key === 'events') operations.push({kind: 'putEvent', event: record});
-      else {
-        const {eventId, ...bindingRecord} = record;
-        operations.push({kind: 'putBinding', binding: {...bindingRecord, event: original.events.find(ev => ev.id === eventId)}});
-      }
-    }
-  }
-  let expected = {revisionId: created.revisionId, contentHash: created.contentHash};
-  for (let start = 0; start < operations.length; start += 240) {
-    const slice = operations.slice(start, start + 240);
-    const envelope = {format: 'tora-transaction-1', expected, operations: slice};
-    const preview = await service.preview(projectId, envelope);
-    const committed = await service.transact(projectId, {...envelope, previewDigest: preview.previewDigest});
-    expected = {revisionId: committed.revisionId, contentHash: committed.contentHash};
-  }
-  return service.read(projectId);
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
-  const tmpDir = await mkdtemp(resolve(root, 'reports/author-vault-'));
-  try {
-    const store = new ProjectStore(tmpDir);
-    const service = new NativeService(store, new EditorState(store));
-    await authorVectorVaultThroughService(service, 'vector-vault');
-    const bundle = await exportProjectFile(service, 'vector-vault');
-    const serialized = typeof bundle === 'string' ? bundle : JSON.stringify(bundle);
-    const outPath = resolve(root, 'source/showcase/vector-vault.tora.json');
-    await writeFile(outPath, serialized, 'utf8');
-    globalThis.console.log(`Wrote ${outPath} (${serialized.length} bytes)`);
-  } finally {
-    await rm(tmpDir, {recursive: true, force: true});
-  }
-}
+await authorVectorVault();

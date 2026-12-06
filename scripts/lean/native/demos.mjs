@@ -60,11 +60,11 @@ export const DEMO_PROJECTS=Object.freeze([
  }),
  Object.freeze({
   id:'vector-vault',
-  name:'Vector Vault 3D',
-  genre:'3D WebGL2 cube puzzle',
-  tagline:'Orbit the 3D cube in 360°, clear all 12 directional locks before time runs out, and unlock the core.',
+  name:'Vector Vault',
+  genre:'3D cube maze',
+  tagline:'Orbit the 3D cube in 360°, release all 36 winding neon arrows before the 60s timer expires, and open the vault.',
   defaultOrientation:'portrait',
-  previewBackground:'#0c1424',
+  previewBackground:'#0a0e20',
  }),
 ]);
 

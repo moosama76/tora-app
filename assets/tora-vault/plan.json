@@ -1,148 +1,176 @@
 {
   "format": "tora-native-3d-asset-plan-1",
   "source": {
-    "id": "kenney-ui-pack-sci-fi",
-    "author": "Kenney",
-    "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-    "license": "CC0-1.0",
-    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "styleFamily": "kenney-ui-pack-sci-fi",
-    "attributionRequired": false,
-    "packs": [
-      {
-        "id": "ui-pack-sci-fi",
-        "url": "https://kenney.nl/assets/ui-pack-sci-fi",
-        "sha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
-        "licenseFile": "assets/tora-fps/licenses/ui-pack-sci-fi.txt"
-      },
-      {
-        "id": "game-icons",
-        "url": "https://kenney.nl/assets/game-icons",
-        "sha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
-        "licenseFile": "assets/tora-fps/licenses/game-icons.txt"
-      }
-    ]
+    "id": "vector-vault-original",
+    "author": "Vector Vault • Cube Maze",
+    "license": "Project-Original",
+    "attributionRequired": false
   },
-  "visualDirection": "Dark obsidian & emerald 3D WebGL2 orbitable cube-arrow vault puzzle built with native PBR geometry, orbit-3d camera control, depth-aware 3D tap picking, and Kenney CC0 UI Pack Sci-Fi HUD and debrief chrome.",
+  "visualDirection": "Original Vector Vault Cube Maze aesthetic: deep midnight-indigo radial glow, precision 72-tick orbital dial rings, dark slate-indigo chamfered 3D cube with 36 pastel-neon winding multi-segment arrow paths, 4x4 octagonal gold/violet vault core sprite sheet, and warm gold PLAY NOW CTA.",
   "files": [
     {
-      "id": "vault.ui.hud",
-      "mime": "image/png",
-      "file": "assets/tora-fps/2d/hud-panel.png",
-      "bytes": 2044,
-      "sha256": "sha256:d298a1c58cceef14d40174a3c1d76ad946ab98d72c92820b3c28c91922935f6c",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "id": "asset.bg.play",
+      "mime": "image/jpeg",
+      "file": "assets/tora-vault/sprites/bg-play.jpg",
+      "bytes": 2049,
+      "sha256": "sha256:71f25c2d3f67c20b88651f2ccf174dd2f3a80f1fd0f32110b0c8941f54512108",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/button_square_header_blade_rectangle_screws.png",
-        "sourceSha256": "sha256:fa00e10a71c95e37889d46d791a29f61811c79531ab81a146bf08d254d9eb5a2"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.ui.win",
-      "mime": "image/png",
-      "file": "assets/tora-fps/2d/win-panel.png",
-      "bytes": 2053,
-      "sha256": "sha256:29cbf3bf2caebb80e9fc34a2a678c4e620ef83494f6472d4db778d0b260dc96a",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "id": "asset.bg.win",
+      "mime": "image/jpeg",
+      "file": "assets/tora-vault/sprites/bg-win.jpg",
+      "bytes": 2161,
+      "sha256": "sha256:885af19dc683361668f0b0b8d0a9e2999297fef053eb93962c96693defff6848",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Green/Double/button_square_header_blade_rectangle_screws.png",
-        "sourceSha256": "sha256:5490f738d7bf4bf474be3891b0e4fa3e65dfa1ed504adde5966e57607129b4b0"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.ui.timeout",
-      "mime": "image/png",
-      "file": "assets/tora-fps/2d/timeout-panel.png",
-      "bytes": 2058,
-      "sha256": "sha256:93da91e7993e4c749b3e9faa30b731586fd05cefdbbee3724f3e1a40c60bb893",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "id": "asset.bg.loss",
+      "mime": "image/jpeg",
+      "file": "assets/tora-vault/sprites/bg-loss.jpg",
+      "bytes": 2077,
+      "sha256": "sha256:fb3996562638df44a3910b679431ed88f51d519ca4530c1e2ed13b92476101f6",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Red/Double/button_square_header_blade_rectangle_screws.png",
-        "sourceSha256": "sha256:dc29695dbbf7d976825847d5327df4fdff6aa5c29e72769a4370adc3523f994c"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.ui.bar.track",
+      "id": "asset.halo.win",
       "mime": "image/png",
-      "file": "assets/tora-fps/2d/bar-track.png",
-      "bytes": 1243,
-      "sha256": "sha256:ce521e4e999c0e5b2d89268ef1be6c1ca2c82aee0a0f1b3da85dc73e19d8142d",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "file": "assets/tora-vault/sprites/halo-win.png",
+      "bytes": 23354,
+      "sha256": "sha256:c6d7536650fbe57800417407d862d6d9fc9d986881dd4591c4b370dadfff3204",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/bar_shadow_round_outline_large.png",
-        "sourceSha256": "sha256:478f2ac0aed05dc58644910cc1d7a495580a3a41f7cd98f7d816fbe3edda7e3f"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.ui.bar.fill",
+      "id": "asset.halo.loss",
       "mime": "image/png",
-      "file": "assets/tora-fps/2d/bar-cyan.png",
-      "bytes": 1798,
-      "sha256": "sha256:1f3a2df1d60f3049a485a22cc7e5b95cbd7ff5fe1807af3ac4a4168091c751f2",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "file": "assets/tora-vault/sprites/halo-loss.png",
+      "bytes": 23662,
+      "sha256": "sha256:11c850573032abfabf2fcfe3ff49b6fac45a3914ef7793a050a7c80beae625c6",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/bar_round_gloss_large.png",
-        "sourceSha256": "sha256:af13ccda23a736cdf18049cbe05586178e7cde8fddb5617bcf19cd5b10fcc3b9"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.ui.badge",
+      "id": "asset.dial.win",
       "mime": "image/png",
-      "file": "assets/tora-fps/2d/badge-frame.png",
-      "bytes": 1602,
-      "sha256": "sha256:3c41da46d2fffc0af8e13ce412b7d903825d2c334f1ceb0efe8356e345a64e3f",
-      "sourcePack": "ui-pack-sci-fi",
-      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
-      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "file": "assets/tora-vault/sprites/dial-win.png",
+      "bytes": 18308,
+      "sha256": "sha256:dc22c9fa911508484077527470acc71c3cacf8c2b8573f599b1f1abd33f82bf9",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/panel_glass_notches.png",
-        "sourceSha256": "sha256:3e8dd90c8e44f1c1729ce8d304656c64c8b467985584f9a9394f5631a204f51a"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.icon.medal",
+      "id": "asset.dial.loss",
       "mime": "image/png",
-      "file": "assets/tora-fps/2d/icon-medal.png",
-      "bytes": 911,
-      "sha256": "sha256:8cc4f212481b2cf5da328b925b7172e020e4065a2ed6aae41defa523e36dc781",
-      "sourcePack": "game-icons",
-      "sourceUrl": "https://kenney.nl/assets/game-icons",
-      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "file": "assets/tora-vault/sprites/dial-loss.png",
+      "bytes": 17801,
+      "sha256": "sha256:2afb2a98bb6c15b5df2e97db861cf69b69dbc1659b3d91536ddc68d4a74d103b",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "game-icons/PNG/White/2x/medal1.png",
-        "sourceSha256": "sha256:1fc2223c740227f97094a3ed8512b00f26ef58b60830ee1f6cb415dca2a90bf2"
+        "kind": "generated-ui"
       }
     },
     {
-      "id": "vault.icon.warning",
+      "id": "asset.core.atlas",
       "mime": "image/png",
-      "file": "assets/tora-fps/2d/icon-warning.png",
-      "bytes": 931,
-      "sha256": "sha256:dece546e3f3ebdf1aa4e5612399ff06bd4e8818b1959a69b49f1d5b27a9cd3e4",
-      "sourcePack": "game-icons",
-      "sourceUrl": "https://kenney.nl/assets/game-icons",
-      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "file": "assets/tora-vault/sprites/core-atlas.png",
+      "bytes": 239831,
+      "sha256": "sha256:a5c3c60138a756eac8bca0e7bece934b5862b6e1599997b45889f33ad509b9b3",
+      "sourcePack": "vector-vault-original",
       "processing": {
-        "kind": "png-strip-metadata",
-        "sourceFile": "game-icons/PNG/White/2x/warning.png",
-        "sourceSha256": "sha256:dcd64b5bbf8073c222581e7da1ce74ad29d64762345ff5825300b823b3fba8f5"
+        "kind": "original-art"
+      }
+    },
+    {
+      "id": "asset.core.sealed",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/core-atlas-sealed.png",
+      "bytes": 142158,
+      "sha256": "sha256:7e9df3531883ae3e59c58f8cc12b41b7f68db2dca4d78b5680061562756634fa",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "original-art-derived"
+      }
+    },
+    {
+      "id": "asset.divider.play",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/divider-play.png",
+      "bytes": 970,
+      "sha256": "sha256:f190bc8db8f8fcae9941a960da4bfe3f74cfbee80ad683ad7b1a5f556c4889c0",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
+      }
+    },
+    {
+      "id": "asset.divider.loss",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/divider-loss.png",
+      "bytes": 957,
+      "sha256": "sha256:06c35aeca7153b46a3ad23290e4e055e8397a9719ed9de3847dc602daa6a8fca",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
+      }
+    },
+    {
+      "id": "asset.meter.track",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/meter-track-36.png",
+      "bytes": 461,
+      "sha256": "sha256:bbd0b4860b3bd14819073a8afcc53ade91466387deba67ca3782af51d95395d8",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
+      }
+    },
+    {
+      "id": "asset.meter.fill",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/meter-fill-36.png",
+      "bytes": 1593,
+      "sha256": "sha256:3cf4572b984f75457e04b8ecf60da94c8e61b73ade34b030dd2931f8537fe594",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
+      }
+    },
+    {
+      "id": "asset.timer.normal",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/timer-bar-normal.png",
+      "bytes": 1570,
+      "sha256": "sha256:4d8613e5ea7d7f853c7af46a99c4a1a06dcd7b11ccbfe57fc5fb42f1439015f5",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
+      }
+    },
+    {
+      "id": "asset.timer.urgent",
+      "mime": "image/png",
+      "file": "assets/tora-vault/sprites/timer-bar-urgent.png",
+      "bytes": 1613,
+      "sha256": "sha256:cd0f9d3ea13c7602b165ce747c88cd634df64544e870a634aa755e5cd648d681",
+      "sourcePack": "vector-vault-original",
+      "processing": {
+        "kind": "generated-ui"
       }
     }
   ]

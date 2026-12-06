@@ -4170,6 +4170,12 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 2
+                  },
+                  "mode": {
+                    "enum": [
+                      "scale",
+                      "clip"
+                    ]
                   }
                 },
                 "required": [
@@ -4923,6 +4929,149 @@
                 "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
               },
               "kind": {
+                "const": "cube-maze-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "gridSize": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 16
+                  },
+                  "chamfer": {
+                    "type": "number",
+                    "minimum": 0.72,
+                    "maximum": 0.98
+                  },
+                  "domain": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 0.92
+                  },
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                        },
+                        "face": {
+                          "enum": [
+                            "front",
+                            "right",
+                            "back",
+                            "left",
+                            "top",
+                            "bottom"
+                          ]
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 16
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "maxItems": 24,
+                          "minItems": 2
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "face",
+                        "color",
+                        "points"
+                      ]
+                    },
+                    "maxItems": 48,
+                    "minItems": 1
+                  },
+                  "highlightPathId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "clearedVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "totalVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "travelSeconds": {
+                    "type": "number",
+                    "minimum": 0.15,
+                    "maximum": 2
+                  },
+                  "flashSeconds": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 2
+                  },
+                  "haloColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "ringColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "outlineColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "blockedColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "dotColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "showDialRings": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "gridSize",
+                  "paths"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
                 "const": "steer-3d"
               },
               "parameters": {
@@ -5551,6 +5700,94 @@
               },
               "kind": {
                 "const": "raycastMiss3d"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "orbitStart"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "cubePathRelease"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "cubePathBlocked"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "cubeMazeComplete"
               },
               "componentId": {
                 "type": "string",

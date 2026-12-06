@@ -254,3 +254,239 @@ test('orbit-3d drag, zoom, keyboard orbit, occlusion-safe 3D tap picking, and 3D
     await browser.close();
   }
 });
+
+function makeCubeMazeProject() {
+  const base = emptyProject({id: 'cube-maze-test', name: 'Cube Maze Test'});
+  const {project} = applyOperations(base, [
+    {kind: 'putVariable', variable: {id: 'maze.cleared', label: 'Cleared', type: 'number', initial: 0}},
+    {kind: 'putVariable', variable: {id: 'maze.blocked', label: 'Blocked', type: 'number', initial: 0}},
+    {kind: 'putVariable', variable: {id: 'maze.orbited', label: 'Orbited', type: 'boolean', initial: false}},
+    {kind: 'putVariable', variable: {id: 'maze.won', label: 'Won', type: 'boolean', initial: false}},
+    {
+      kind: 'createComponent',
+      component: {
+        id: 'maze.stage',
+        contract: 'native.stage3d.v1',
+        sceneId: 'scene.play',
+        transform: [1, 0, 0, 1, 0, 100],
+        parameters: {
+          width: 390, height: 420,
+          skyColor: '#0a0e20', hemiSkyColor: '#d0d4ff', hemiGroundColor: '#11162c', hemiIntensity: 1,
+          sunColor: '#ffffff', sunIntensity: 1, sunX: -4, sunY: 8, sunZ: 8,
+          cameraX: 0, cameraY: 0, cameraZ: 6.8, cameraFov: 36,
+          landscapeCameraX: 0, landscapeCameraY: 0, landscapeCameraZ: 6.8, landscapeCameraFov: 36,
+          lookAtX: 0, lookAtY: 0, lookAtZ: 0,
+        },
+      },
+    },
+    {
+      kind: 'createComponent',
+      component: {
+        id: 'maze.bar.clip',
+        contract: 'native.group.v1',
+        sceneId: 'scene.play',
+        transform: [1, 0, 0, 1, 45, 560],
+        parameters: {width: 300, height: 10, clip: true},
+      },
+    },
+    {
+      kind: 'createComponent',
+      component: {
+        id: 'maze.bar.fill',
+        contract: 'native.rectangle.v1',
+        parentId: 'maze.bar.clip',
+        sceneId: 'scene.play',
+        transform: [1, 0, 0, 1, 0, 0],
+        parameters: {width: 300, height: 10, fill: '#ffd18c'},
+      },
+    },
+    {
+      kind: 'putBehavior',
+      behavior: {
+        id: 'maze.orbit',
+        componentId: 'maze.stage',
+        kind: 'orbit-3d',
+        parameters: {
+          targetX: 0, targetY: 0, targetZ: 0,
+          yaw: 0, pitch: 0.1, distance: 6.8, landscapeDistance: 6.8,
+          minPitch: -1.45, maxPitch: 1.45, minDistance: 5.5, maxDistance: 9,
+          dragSensitivity: 0.011, zoomSensitivity: 0.008, damping: 0, dragThresholdPx: 6,
+          autoRotateSpeed: 0, keyboardStep: 0.3,
+        },
+      },
+    },
+    {
+      kind: 'putBehavior',
+      behavior: {
+        id: 'maze.puzzle',
+        componentId: 'maze.stage',
+        kind: 'cube-maze-3d',
+        parameters: {
+          gridSize: 10,
+          clearedVariableId: 'maze.cleared',
+          highlightPathId: 'front-clear',
+          paths: [
+            // Points right toward x=10, blocked by front-clear occupying column x=7
+            {id: 'front-blocked', face: 'front', color: '#c1b7ff', points: [[1, 5], [4, 5]]},
+            // Points down toward y=10, clear exit
+            {id: 'front-clear', face: 'front', color: '#8eeaf3', points: [[7, 2], [7, 8]]},
+          ],
+        },
+      },
+    },
+    {
+      kind: 'putBehavior',
+      behavior: {
+        id: 'maze.bar.meter',
+        componentId: 'maze.bar.clip',
+        kind: 'value-meter',
+        parameters: {variableId: 'maze.cleared', min: 0, max: 2, axis: 'x', direction: 'positive', smoothingSeconds: 0, mode: 'clip'},
+      },
+    },
+    {
+      kind: 'putBinding',
+      binding: {
+        id: 'bind.orbit',
+        event: {kind: 'orbitStart', componentId: 'maze.stage'},
+        actions: [{kind: 'set', variableId: 'maze.orbited', value: true}],
+      },
+    },
+    {
+      kind: 'putBinding',
+      binding: {
+        id: 'bind.blocked',
+        event: {kind: 'cubePathBlocked', componentId: 'maze.stage'},
+        actions: [{kind: 'add', variableId: 'maze.blocked', value: 1}],
+      },
+    },
+    {
+      kind: 'putBinding',
+      binding: {
+        id: 'bind.complete',
+        event: {kind: 'cubeMazeComplete', componentId: 'maze.stage'},
+        actions: [{kind: 'set', variableId: 'maze.won', value: true}],
+      },
+    },
+  ]);
+  return project;
+}
+
+test('cube-maze-3d rejects crossing, diagonal, and deadlocked paths', () => {
+  const project = makeCubeMazeProject();
+  // Crossing paths on same face
+  assert.throws(() => applyOperations(project, [{
+    kind: 'putBehavior',
+    behavior: {
+      id: 'maze.puzzle',
+      componentId: 'maze.stage',
+      kind: 'cube-maze-3d',
+      parameters: {
+        gridSize: 10,
+        paths: [
+          {id: 'p1', face: 'front', color: '#c1b7ff', points: [[2, 5], [8, 5]]},
+          {id: 'p2', face: 'front', color: '#8eeaf3', points: [[5, 2], [5, 8]]},
+        ],
+      },
+    },
+  }]), /E_NATIVE_PROPERTY/);
+
+  // Diagonal segment
+  assert.throws(() => applyOperations(project, [{
+    kind: 'putBehavior',
+    behavior: {
+      id: 'maze.puzzle',
+      componentId: 'maze.stage',
+      kind: 'cube-maze-3d',
+      parameters: {
+        gridSize: 10,
+        paths: [{id: 'diag', face: 'front', color: '#c1b7ff', points: [[1, 1], [3, 3]]}],
+      },
+    },
+  }]), /E_NATIVE_PROPERTY/);
+
+  // Mutual deadlock (pointing into each other)
+  assert.throws(() => applyOperations(project, [{
+    kind: 'putBehavior',
+    behavior: {
+      id: 'maze.puzzle',
+      componentId: 'maze.stage',
+      kind: 'cube-maze-3d',
+      parameters: {
+        gridSize: 10,
+        paths: [
+          {id: 'a', face: 'front', color: '#c1b7ff', points: [[1, 5], [3, 5]]},
+          {id: 'b', face: 'front', color: '#8eeaf3', points: [[8, 5], [6, 5]]},
+        ],
+      },
+    },
+  }]), /E_NATIVE_PROPERTY/);
+});
+
+test('cube-maze-3d handles blocked flash, clear release, clip meter, orbitStart, Enter key, and completion in Chromium', async () => {
+  const project = makeCubeMazeProject();
+  const runtime3d = await readFile(resolve('crates/packer/trusted/native-3d.js'), 'utf8');
+  const html = playableHTML(project, runtime3d);
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    await page.setContent(html, {waitUntil: 'load'});
+    await page.waitForFunction(() => (globalThis.toraRuntime?.state?.()?.physics3d?.cubeMaze?.['maze.stage']?.arrows?.length ?? 0) === 2);
+
+    const arrowScreen = async id => page.evaluate(targetId => {
+      const st = globalThis.toraRuntime.state();
+      const arrow = st.physics3d.cubeMaze['maze.stage'].arrows.find(a => a.id === targetId);
+      const canvas = globalThis.document.querySelector('canvas');
+      const rect = canvas.getBoundingClientRect();
+      const scale = Math.min(rect.width / st.viewport.width, rect.height / st.viewport.height);
+      const ox = (rect.width - st.viewport.width * scale) / 2;
+      const oy = (rect.height - st.viewport.height * scale) / 2;
+      return {x: rect.left + ox + arrow.x * scale, y: rect.top + oy + arrow.y * scale, blocked: arrow.blocked};
+    }, id);
+
+    // 1. Tap blocked path -> increments maze.blocked, keeps maze.cleared at 0
+    const blk = await arrowScreen('front-blocked');
+    assert.equal(blk.blocked, true);
+    await page.mouse.click(blk.x, blk.y);
+    await page.waitForTimeout(80);
+    let st = await page.evaluate(() => globalThis.toraRuntime.state());
+    assert.equal(st.variables['maze.blocked'], 1);
+    assert.equal(st.variables['maze.cleared'], 0);
+    assert.equal(st.components['maze.bar.clip']?.parameters?.width, 0);
+
+    // 2. Drag slightly -> fires orbitStart
+    await page.mouse.move(195, 360);
+    await page.mouse.down();
+    await page.mouse.move(225, 360, {steps: 4});
+    await page.mouse.up();
+    await page.waitForTimeout(60);
+    st = await page.evaluate(() => globalThis.toraRuntime.state());
+    assert.equal(st.variables['maze.orbited'], true);
+
+    // 3. Tap clear path -> releases, updates clearedVariableId & clip meter width to 150
+    const clr = await arrowScreen('front-clear');
+    assert.equal(clr.blocked, false);
+    await page.mouse.click(clr.x, clr.y);
+    await page.waitForTimeout(100);
+    st = await page.evaluate(() => globalThis.toraRuntime.state());
+    assert.equal(st.variables['maze.cleared'], 1);
+    assert.equal(st.components['maze.bar.clip']?.parameters?.width, 150);
+
+    // 4. Press Enter -> releases the now-unblocked second path and completes the maze
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    st = await page.evaluate(() => globalThis.toraRuntime.state());
+    assert.equal(st.variables['maze.cleared'], 2);
+    assert.equal(st.variables['maze.won'], true);
+    assert.equal(st.components['maze.bar.clip']?.parameters?.width, 300);
+
+    // 5. restart() cleanly restores both paths and variables
+    await page.evaluate(() => globalThis.toraRuntime.restart());
+    await page.waitForTimeout(80);
+    st = await page.evaluate(() => globalThis.toraRuntime.state());
+    assert.equal(st.variables['maze.cleared'], 0);
+    assert.equal(st.variables['maze.won'], false);
+    assert.equal(st.physics3d.cubeMaze['maze.stage'].removed, 0);
+  } finally {
+    await browser.close();
+  }
+});

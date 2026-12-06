@@ -4,6 +4,7 @@ const obj=(properties,optional=[])=>({type:'object',additionalProperties:false,p
 const str={type:'string',maxLength:512},id={type:'string',pattern:'^[a-z][a-z0-9_.-]{0,95}$'},num={type:'number',minimum:-9007199254740991,maximum:9007199254740991},scalar={oneOf:[num,{type:'boolean'},str]},array=(items,maxItems)=>({type:'array',items,maxItems});
 const node=obj({id,x:{type:'number',minimum:-4096,maximum:4096},y:{type:'number',minimum:-4096,maximum:4096},holdSeconds:{type:'number',minimum:0,maximum:60},cost:{type:'number',minimum:0,maximum:1e6}},['holdSeconds','cost']);
 const edge=obj({id,from:id,to:id,speedScale:{type:'number',minimum:.05,maximum:20},enabled:{type:'boolean'},bidirectional:{type:'boolean'},cost:{type:'number',minimum:0,maximum:1e6}},['speedScale','enabled','bidirectional','cost']);
+const cubePath=obj({id,face:{enum:['front','right','back','left','top','bottom']},color:{type:'string',pattern:'^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$'},points:{...array({type:'array',items:{type:'integer',minimum:0,maximum:16},minItems:2,maxItems:2},24),minItems:2}});
 function descriptor(d){
  if(d.type==='number')return {type:d.integer?'integer':'number',minimum:d.min,maximum:d.max};
  if(d.type==='color')return {type:'string',pattern:'^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$'};
@@ -11,6 +12,7 @@ function descriptor(d){
  if(d.type==='string-list')return {...array({type:'string',maxLength:32},d.maxItems),minItems:d.minItems};
  if(d.type==='node-list')return {...array(node,d.maxItems),minItems:d.minItems};
  if(d.type==='edge-list')return {...array(edge,d.maxItems),minItems:d.minItems};
+ if(d.type==='cube-path-list')return {...array(cubePath,d.maxItems),minItems:d.minItems};
  return array({oneOf:Object.entries({M:3,L:3,C:7,Q:5,Z:1}).map(([cmd,n])=>({type:'array',prefixItems:[{const:cmd},...Array.from({length:n-1},()=>({type:'number',minimum:-4096,maximum:4096}))],minItems:n,maxItems:n,items:false}))},256);
 }
 const specs=values=>obj(Object.fromEntries(Object.entries(values).map(([k,d])=>[k,descriptor(d)])),Object.keys(values).filter(k=>values[k].optional));
@@ -20,7 +22,7 @@ const comparison={variableId:id,op:{enum:['eq','ne','lt','lte','gt','gte']}};
 const instanceComparison={instanceTarget:{enum:['self','other']},instanceField:{enum:['hp','value','tag']},op:{enum:['eq','ne','lt','lte','gt','gte']}};
 const condition={oneOf:[obj({...comparison,value:scalar}),obj({...comparison,compareVariableId:id}),obj({...instanceComparison,value:scalar}),obj({...instanceComparison,compareVariableId:id}),obj({all:{...array(ref('Condition'),8),minItems:1}}),obj({any:{...array(ref('Condition'),8),minItems:1}})]};
 const event={oneOf:[
- ...['click','boundaryExit','validMatch','invalidMatch','matchClear','launch','bodyRest','bodyJump','pathBlocked','instanceDepleted','strokeStart','strokeEnd','sliceHit','maskProgress','maskComplete','pointerUp','dragStart','holdStart','holdRelease','joystickStart','joystickEnd','raycastMiss3d'].map(kind=>obj({kind:{const:kind},componentId:id})),
+ ...['click','boundaryExit','validMatch','invalidMatch','matchClear','launch','bodyRest','bodyJump','pathBlocked','instanceDepleted','strokeStart','strokeEnd','sliceHit','maskProgress','maskComplete','pointerUp','dragStart','holdStart','holdRelease','joystickStart','joystickEnd','raycastMiss3d','orbitStart','cubePathRelease','cubePathBlocked','cubeMazeComplete'].map(kind=>obj({kind:{const:kind},componentId:id})),
  ...['bodyBounce','zoneCapture','contactEnd','dragDrop','dragReject','raycastHit3d'].map(kind=>obj({kind:{const:kind},componentId:id,otherId:id},['otherId'])),
  obj({kind:{const:'swipe'},componentId:id,direction:{enum:['up','down','left','right']}},['direction']),
  obj({kind:{const:'pathArrive'},componentId:id,nodeId:id},['nodeId']),obj({kind:{const:'jointBreak'},componentId:id,behaviorId:id}),

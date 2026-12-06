@@ -717,6 +717,130 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 .unwrap_or(16.0);
             require(min_d <= max_d, "E_NATIVE_PROPERTY")?;
         }
+        if s(b, "kind") == "cube-maze-3d" {
+            let owner = objects[s(b, "componentId")];
+            require(
+                s(owner, "contract") == "native.stage3d.v1"
+                    && behaviors
+                        .values()
+                        .filter(|other| {
+                            s(other, "kind") == "cube-maze-3d"
+                                && s(other, "componentId") == s(owner, "id")
+                        })
+                        .count()
+                        == 1,
+                "E_NATIVE_PHYSICS",
+            )?;
+            let grid_size = b["parameters"]["gridSize"].as_i64().unwrap_or(-1);
+            require((4..=16).contains(&grid_size), "E_NATIVE_PROPERTY")?;
+            let paths = b["parameters"]["paths"]
+                .as_array()
+                .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube maze paths"))?;
+            require(!paths.is_empty() && paths.len() <= 48, "E_NATIVE_PROPERTY")?;
+            let mut path_ids = BTreeSet::new();
+            let mut face_cells: BTreeMap<&str, BTreeSet<(i64, i64)>> = BTreeMap::new();
+            let mut parsed: Vec<(&str, (i64, i64), (i64, i64), BTreeSet<(i64, i64)>)> = Vec::new();
+            for item in paths {
+                let pid = s(item, "id");
+                require(path_ids.insert(pid), "E_NATIVE_PROPERTY")?;
+                let face = s(item, "face");
+                require(
+                    ["front", "right", "back", "left", "top", "bottom"].contains(&face),
+                    "E_NATIVE_PROPERTY",
+                )?;
+                let pts = item["points"]
+                    .as_array()
+                    .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube path points"))?;
+                require((2..=24).contains(&pts.len()), "E_NATIVE_PROPERTY")?;
+                let mut coords: Vec<(i64, i64)> = Vec::with_capacity(pts.len());
+                for pt in pts {
+                    let pair = pt
+                        .as_array()
+                        .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube point pair"))?;
+                    require(pair.len() == 2, "E_NATIVE_PROPERTY")?;
+                    let x = pair[0].as_i64().unwrap_or(-1);
+                    let y = pair[1].as_i64().unwrap_or(-1);
+                    require(
+                        (0..=grid_size).contains(&x) && (0..=grid_size).contains(&y),
+                        "E_NATIVE_PROPERTY",
+                    )?;
+                    coords.push((x, y));
+                }
+                let mut occupied = BTreeSet::new();
+                for i in 0..(coords.len() - 1) {
+                    let (x, y) = coords[i];
+                    let (tx, ty) = coords[i + 1];
+                    let dx = (tx - x).signum();
+                    let dy = (ty - y).signum();
+                    require((dx == 0) != (dy == 0), "E_NATIVE_PROPERTY")?;
+                    let steps = (tx - x).abs() + (ty - y).abs();
+                    let start = if i == 0 { 0 } else { 1 };
+                    for step in start..=steps {
+                        require(
+                            occupied.insert((x + dx * step, y + dy * step)),
+                            "E_NATIVE_PROPERTY",
+                        )?;
+                    }
+                }
+                let fset = face_cells.entry(face).or_default();
+                for cell in &occupied {
+                    require(fset.insert(*cell), "E_NATIVE_PROPERTY")?;
+                }
+                let head = coords[coords.len() - 1];
+                let neck = coords[coords.len() - 2];
+                let dir = ((head.0 - neck.0).signum(), (head.1 - neck.1).signum());
+                parsed.push((face, head, dir, occupied));
+            }
+            let mut active: Vec<bool> = vec![true; parsed.len()];
+            let mut remaining = parsed.len();
+            while remaining > 0 {
+                let mut found = None;
+                for idx in 0..parsed.len() {
+                    if !active[idx] {
+                        continue;
+                    }
+                    let (face, head, dir, _) = &parsed[idx];
+                    let mut blocked = false;
+                    let mut x = head.0 + dir.0;
+                    let mut y = head.1 + dir.1;
+                    while (0..=grid_size).contains(&x) && (0..=grid_size).contains(&y) {
+                        if parsed.iter().enumerate().any(|(j, other)| {
+                            j != idx
+                                && active[j]
+                                && other.0 == *face
+                                && other.3.contains(&(x, y))
+                        }) {
+                            blocked = true;
+                            break;
+                        }
+                        x += dir.0;
+                        y += dir.1;
+                    }
+                    if !blocked {
+                        found = Some(idx);
+                        break;
+                    }
+                }
+                let idx = found.ok_or_else(|| fail("E_NATIVE_PROPERTY", "deadlocked cube maze"))?;
+                active[idx] = false;
+                remaining -= 1;
+            }
+            for key in ["clearedVariableId", "totalVariableId"] {
+                if let Some(vid) = b["parameters"].get(key).and_then(|v| v.as_str()) {
+                    if !vid.is_empty() {
+                        require(
+                            variables.get(vid).is_some_and(|var| var["type"] == "number"),
+                            "E_NATIVE_REFERENCE",
+                        )?;
+                    }
+                }
+            }
+            if let Some(hid) = b["parameters"].get("highlightPathId").and_then(|v| v.as_str()) {
+                if !hid.is_empty() {
+                    require(path_ids.contains(hid), "E_NATIVE_REFERENCE")?;
+                }
+            }
+        }
         if ["steer-3d", "animate-3d"].contains(&s(b, "kind")) {
             require(
                 s(objects[s(b, "componentId")], "contract") == "native.mesh3d.v1",
@@ -987,6 +1111,24 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 behaviors
                     .get(id.as_str().unwrap())
                     .is_some_and(|b| s(b, "kind") == expected),
+                "E_NATIVE_REFERENCE",
+            )?;
+        }
+        if s(e, "kind") == "orbitStart" {
+            let cid = s(e, "componentId");
+            require(
+                behaviors
+                    .values()
+                    .any(|b| s(b, "kind") == "orbit-3d" && s(b, "componentId") == cid),
+                "E_NATIVE_REFERENCE",
+            )?;
+        }
+        if ["cubePathRelease", "cubePathBlocked", "cubeMazeComplete"].contains(&s(e, "kind")) {
+            let cid = s(e, "componentId");
+            require(
+                behaviors
+                    .values()
+                    .any(|b| s(b, "kind") == "cube-maze-3d" && s(b, "componentId") == cid),
                 "E_NATIVE_REFERENCE",
             )?;
         }

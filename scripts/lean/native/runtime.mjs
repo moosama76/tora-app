@@ -9,6 +9,7 @@ import {stepPhysics,predictTrajectory} from './physics-2d.mjs';
 /* 3d:start */
 import {stepPhysics3d,predictTrajectory3d,ground3d,resolveWallSlide3d} from './physics-3d.mjs';
 import {contactOrigin3d,createStage3dManager} from './stage-3d.mjs';
+import {createCubeMazeState} from './cube-maze.mjs';
 /* 3d:end */
 import {createPathNetwork} from './path-network.mjs';
 import {drawPixelText,measurePixelText} from './pixel-text.mjs';
@@ -105,7 +106,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
- const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),projected3dBounds=new Map(),resolvedAnchors3d=new Map(),fpsStates=new Map(),orbitStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,activeOrbit,stage3dMgr;
+ const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),projected3dBounds=new Map(),resolvedAnchors3d=new Map(),fpsStates=new Map(),orbitStates=new Map(),cubeMazes=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,activeOrbit,stage3dMgr;
  const uiAnchors3d=new Map(project.gameplay.filter(behavior=>behavior.kind==='ui-anchor-3d').map(behavior=>[behavior.componentId,behavior.parameters]));
  if(project.components.some(c=>c.contract==='native.stage3d.v1'))stage3dMgr=createStage3dManager(project,assets,()=>{if(!destroyed)Promise.resolve().then(()=>{if(!destroyed)render();});},overrides);
  /* 3d:end */
@@ -381,18 +382,38 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
  }
  function tickMetersAndCamera(dt){
-  const activeMeters=new Set();
+  const activeMeters=new Set(),meterStage=viewport();
   for(const behavior of project.gameplay.filter(item=>item.kind==='value-meter')){
    const source=byId.get(behavior.componentId);if(source.sceneId!==scene)continue;
    for(const c of targetsFor(source)){
     const p=behavior.parameters,instance=p.instanceField?instanceState(c):undefined,initialRaw=p.instanceField==='hp'&&instance?instance.hp/instance.maxHp*(p.max-p.min)+p.min:p.instanceField==='value'&&instance?instance.value:Number(variables[p.variableId]);
-    let state=meterStates.get(c.id);if(!state){state={base:[...transform(c)],value:Number.isFinite(initialRaw)?Math.max(p.min,Math.min(p.max,initialRaw)):p.min};meterStates.set(c.id,state);}activeMeters.add(c.id);
+    let state=meterStates.get(c.id);
+    if(!state){state={base:[...transform(c)],baseWidth:c.parameters.width,baseHeight:c.parameters.height,landscape:meterStage.landscape,value:Number.isFinite(initialRaw)?Math.max(p.min,Math.min(p.max,initialRaw)):p.min};meterStates.set(c.id,state);}
+    else if(state.landscape!==meterStage.landscape){
+     const cur=overrides.get(c.id);
+     if(cur?.transform){delete cur.transform;overrides.set(c.id,cur);}
+     state.base=[...transform(c)];state.landscape=meterStage.landscape;
+    }
+    activeMeters.add(c.id);
     const target=Math.max(p.min,Math.min(p.max,initialRaw)),blend=p.smoothingSeconds?1-Math.exp(-dt/p.smoothingSeconds):1;
     state.value+=((Number.isFinite(target)?target:p.min)-state.value)*blend;
-    const ratio=Math.max(0,Math.min(1,(state.value-p.min)/(p.max-p.min))),matrix=[...state.base],current=overrides.get(c.id)??{parameters:{}},size=p.axis==='x'?props(c).width:props(c).height;
-    if(p.axis==='x'){matrix[0]*=ratio;matrix[1]*=ratio;}else{matrix[2]*=ratio;matrix[3]*=ratio;}
-    if(p.direction==='negative'){const shift=size*(1-ratio);if(p.axis==='x'){matrix[4]+=state.base[0]*shift;matrix[5]+=state.base[1]*shift;}else{matrix[4]+=state.base[2]*shift;matrix[5]+=state.base[3]*shift;}}
-    overrides.set(c.id,{...current,transform:matrix});
+    const ratio=Math.max(0,Math.min(1,(state.value-p.min)/(p.max-p.min))),matrix=[...state.base],current=overrides.get(c.id)??{parameters:{}};
+    if(p.mode==='clip'){
+     const params={...current.parameters};
+     if(p.axis==='x'){
+      const w=state.baseWidth*ratio;params.width=w;
+      if(p.direction==='negative'){const shift=state.baseWidth-w;matrix[4]+=state.base[0]*shift;matrix[5]+=state.base[1]*shift;}
+     }else{
+      const h=state.baseHeight*ratio;params.height=h;
+      if(p.direction==='negative'){const shift=state.baseHeight-h;matrix[4]+=state.base[2]*shift;matrix[5]+=state.base[3]*shift;}
+     }
+     overrides.set(c.id,{...current,transform:matrix,parameters:params});
+    }else{
+     const size=p.axis==='x'?props(c).width:props(c).height;
+     if(p.axis==='x'){matrix[0]*=ratio;matrix[1]*=ratio;}else{matrix[2]*=ratio;matrix[3]*=ratio;}
+     if(p.direction==='negative'){const shift=size*(1-ratio);if(p.axis==='x'){matrix[4]+=state.base[0]*shift;matrix[5]+=state.base[1]*shift;}else{matrix[4]+=state.base[2]*shift;matrix[5]+=state.base[3]*shift;}}
+     overrides.set(c.id,{...current,transform:matrix});
+    }
    }
   }
   for(const id of meterStates.keys())if(!activeMeters.has(id))meterStates.delete(id);
@@ -487,6 +508,57 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   st.targetDistance=desired;
   return {targetX:st.targetX,targetY:st.targetY,targetZ:st.targetZ,yaw:st.yaw,pitch:st.pitch,distance:st.distance};
  }
+ function ensureCubeMaze(behavior){
+  let maze=cubeMazes.get(behavior.componentId);
+  if(!maze){
+   maze=createCubeMazeState(behavior);
+   cubeMazes.set(behavior.componentId,maze);
+   const p=behavior.parameters;
+   if(p.clearedVariableId)variables[p.clearedVariableId]=0;
+   if(p.totalVariableId)variables[p.totalVariableId]=maze.total;
+  }
+  return maze;
+ }
+ function initCubeMazes(){
+  for(const behavior of project.gameplay.filter(b=>b.kind==='cube-maze-3d'&&byId.get(b.componentId)?.sceneId===scene))ensureCubeMaze(behavior);
+ }
+ function stageHas3dMeshes(stageId){
+  return project.components.some(c=>c.contract==='native.mesh3d.v1'&&!c.prototype&&findStage3dOf(c)?.id===stageId);
+ }
+ function cubeMazePoseFor(stageComp){
+  const orbitBeh=behaviorOn('orbit-3d',stageComp.id);
+  if(orbitBeh){
+   const st=ensureOrbitState(orbitBeh),op=orbitBeh.parameters,stage=viewport();
+   const baseDist=stage.landscape?(op.landscapeDistance??op.distance):op.distance;
+   return {yaw:-st.yaw,pitch:st.pitch,zoom:baseDist/Math.max(.1,st.distance)};
+  }
+  return {yaw:-.57,pitch:.40,zoom:1};
+ }
+ function applyCubeMazeResult(stageComp,maze,res){
+  if(!res)return false;
+  const p=maze.behavior.parameters;
+  if(p.clearedVariableId){
+   const old=variables[p.clearedVariableId];
+   variables[p.clearedVariableId]=res.removed;
+   if(old!==res.removed)emit({kind:'variableChange',variableId:p.clearedVariableId});
+  }
+  if(res.kind==='release'){
+   emit({kind:'cubePathRelease',componentId:stageComp.id});
+   if(res.complete)emit({kind:'cubeMazeComplete',componentId:stageComp.id});
+  }else if(res.kind==='blocked'){
+   emit({kind:'cubePathBlocked',componentId:stageComp.id});
+  }
+  return true;
+ }
+ function tapCubeMazeAt(stageComp,p){
+  const mazeBeh=behaviorOn('cube-maze-3d',stageComp.id);
+  if(!mazeBeh)return false;
+  const maze=ensureCubeMaze(mazeBeh),rect=maze.lastStageRect;
+  let local;
+  if(rect?.fullBleed){local={x:p.x-rect.x,y:p.y-rect.y};}
+  else{local=point(inverseMatrix(rect?.m??world(stageComp)),p.x,p.y);}
+  return applyCubeMazeResult(stageComp,maze,maze.tap(local.x,local.y,ambientTime,reducedMotion?.matches));
+ }
  function tickOrbit3d(dt){
   for(const behavior of project.gameplay.filter(b=>b.kind==='orbit-3d')){
    const stageComp=byId.get(behavior.componentId);if(!stageComp||stageComp.sceneId!==scene)continue;
@@ -503,6 +575,9 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
     st.pitch+=(st.targetPitch-st.pitch)*alpha;
     st.distance+=(st.targetDistance-st.distance)*alpha;
    }
+  }
+  for(const [stageId,maze]of cubeMazes){
+   if(byId.get(stageId)?.sceneId===scene)maze.step(ambientTime,reducedMotion?.matches);
   }
  }
  function stage3dNdc(stageComp,p){
@@ -528,6 +603,13 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   return object(hit.nodeId)??object(hit.rootId)??null;
  }
  function emitMesh3dClick(stageComp,p,pointerId){
+  if(behaviorOn('cube-maze-3d',stageComp.id)){
+   tapCubeMazeAt(stageComp,p);
+   if(project.events.some(event=>event.kind==='click'&&event.componentId===stageComp.id)){
+    emit({kind:'click',componentId:stageComp.id,targetId:stageComp.id,pointerId});
+   }
+   return;
+  }
   const picked=pickMesh3dAt(stageComp,p);
   if(picked){
    const meshChain=[];
@@ -927,10 +1009,15 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    fps:Object.fromEntries([...fpsStates].map(([id,s])=>[id,{x:s.x,y:s.y,z:s.z,yaw:s.yaw,pitch:s.pitch}])),
    orbit:Object.fromEntries([...orbitStates].map(([id,s])=>[id,{yaw:s.yaw,pitch:s.pitch,targetYaw:s.targetYaw,targetPitch:s.targetPitch,distance:s.distance,dragging:Boolean(s.dragging)}])),
    pickable:pickableMesh3dSnapshot(),
+   cubeMaze:Object.fromEntries([...cubeMazes].filter(([id])=>byId.get(id)?.sceneId===scene).map(([id,maze])=>{
+    const r=maze.lastStageRect;
+    const toStage=r?.fullBleed?(x,y)=>({x:r.x+x,y:r.y+y}):r?.m?(x,y)=>point(r.m,x,y):(x,y)=>({x,y});
+    return [id,maze.snapshot(toStage)];
+   })),
   };
  }
  /* 3d:end */
- function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
+ function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();cubeMazes.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();initCubeMazes();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
  function flushPendingMusic(){
   if(!audio||audio.state!=='running'||!pendingLoopAudio.size)return;
   const queued=[...pendingLoopAudio.values()];
@@ -1239,7 +1326,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(next==='__restart'){reset();return;}
   if(next===scene)return;
   delayedScene=undefined;
-  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
+  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();cubeMazes.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();initCubeMazes();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
  }
  function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;enterScene(next);}}if(queue.length)diagnose('Event/action budget exhausted');}
  function world(c){return multiplyMatrix(c.parentId?world(object(c.parentId)):identityMatrix(),transform(c));}
@@ -1348,11 +1435,21 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   if(c.contract==='native.stage3d.v1'&&stage3dMgr&&renderBleed&&fullBleed3dIds.has(c.id)){
    clipStage(false);
-   // Keep the authored camera framing as the clip region expands to the physical canvas.
-   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:viewport().height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
-   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
-    const local=entry.project({x:body.x,y:body.y,z:body.z},renderBleed.w,renderBleed.h);
-    projected3d.set(bid,{x:renderBleed.x+local.x,y:renderBleed.y+local.y});
+   const cubeMazeBeh=behaviorOn('cube-maze-3d',c.id);
+   if(!cubeMazeBeh||stageHas3dMeshes(c.id)){
+    // Keep the authored camera framing as the clip region expands to the physical canvas.
+    const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:viewport().height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
+    for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
+     const local=entry.project({x:body.x,y:body.y,z:body.z},renderBleed.w,renderBleed.h);
+     projected3d.set(bid,{x:renderBleed.x+local.x,y:renderBleed.y+local.y});
+    }
+   }
+   if(cubeMazeBeh){
+    const maze=ensureCubeMaze(cubeMazeBeh);
+    maze.lastStageRect={fullBleed:true,x:renderBleed.x,y:renderBleed.y,w:renderBleed.w,h:renderBleed.h};
+    ctx.save();ctx.translate(renderBleed.x,renderBleed.y);
+    maze.render(ctx,renderBleed.w,renderBleed.h,cubeMazePoseFor(c),{now:ambientTime,reducedMotion:reducedMotion?.matches,edit});
+    ctx.restore();
    }
    paint.push({c,m,clips,instance:instance??c.prototypeId});
    for(const child of children(c.id))drawObject(child,m,clips,instance??c.prototypeId,true);
@@ -1364,7 +1461,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const anchorHighlight=resolvedAnchors3d.get(c.runtimeId??c.id);
   if(anchorHighlight?.showHighlight){ctx.save();if(!unstacked&&c.parentId)ctx.transform(...inverseMatrix(parent));drawAnchor3dHighlight(anchorHighlight);ctx.restore();}
   /* 3d:end */
-  ctx.save();ctx.transform(...(unstacked?m:transform(c)));ctx.globalAlpha*=p.opacity;const press=pressStates.get(c.id);if(press?.behavior.liftShadow){ctx.shadowColor='#00000055';ctx.shadowBlur=8;ctx.shadowOffsetY=4;}let nextClips=clips;if(c.contract==='native.group.v1'&&p.clip){ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();nextClips=[...clips,{matrix:m,width:p.width,height:p.height}];}
+  ctx.save();ctx.transform(...(unstacked?m:transform(c)));ctx.globalAlpha*=p.opacity;const press=pressStates.get(c.id);if(press?.behavior.liftShadow){ctx.shadowColor='#00000055';ctx.shadowBlur=8;ctx.shadowOffsetY=4;}let nextClips=clips;if(c.contract==='native.group.v1'&&p.clip){ctx.beginPath();ctx.rect(0,0,p.width,p.height);ctx.clip();nextClips=[...clips,{matrix:m,width:p.width,height:p.height,meterClip:behaviorOn('value-meter',c.prototypeId??c.id)?.parameters.mode==='clip'}];}
  let maskRendered=false;
  if(!['native.group.v1','native.text.v1','native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.stage3d.v1','native.mesh3d.v1'].includes(c.contract)){
   const button=c.contract==='native.button.v1',isPressed=pressed===c.id;
@@ -1397,11 +1494,19 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  if(maskBehavior&&!maskRendered)maskState(c,maskBehavior).render(ctx);
  /* 3d:start */
  if(c.contract==='native.stage3d.v1'&&stage3dMgr&&!fullBleed3dIds.has(c.id)){
-  const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
-  const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
-  for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
-   const local=entry.project({x:body.x,y:body.y,z:body.z},p.width,p.height);
-   projected3d.set(bid,point(m,local.x,local.y));
+  const cubeMazeBeh=behaviorOn('cube-maze-3d',c.id);
+  if(!cubeMazeBeh||stageHas3dMeshes(c.id)){
+   const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
+   const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
+   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
+    const local=entry.project({x:body.x,y:body.y,z:body.z},p.width,p.height);
+    projected3d.set(bid,point(m,local.x,local.y));
+   }
+  }
+  if(cubeMazeBeh){
+   const maze=ensureCubeMaze(cubeMazeBeh);
+   maze.lastStageRect={fullBleed:false,m,w:p.width,h:p.height};
+   maze.render(ctx,p.width,p.height,cubeMazePoseFor(c),{now:ambientTime,reducedMotion:reducedMotion?.matches,edit});
   }
  }
  /* 3d:end */
@@ -1528,6 +1633,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
      }
     }
     for(const clip of row.clips){
+     if(clip.meterClip)continue;
      const boundary=clippedBounds(clip),crop={left:Math.max(0,boundary.left-bounds.left),right:Math.max(0,bounds.right-boundary.right),top:Math.max(0,boundary.top-bounds.top),bottom:Math.max(0,bounds.bottom-boundary.bottom)};
      if(Object.values(crop).some(value=>value>.01))add('parent-clip-crop','blocker',id,'Component is cropped by an ancestor clipping group.',{bounds,clip:boundary,crop});
     }
@@ -1869,7 +1975,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
     canvas.setPointerCapture?.(e.pointerId);return;
    }
   }
-  if(!fpsBeh&&!orbitBeh&&!has2dClickTarget&&row?.c.contract==='native.stage3d.v1'&&project.events.some(ev=>ev.kind==='click'&&byId.get(ev.componentId)?.contract==='native.mesh3d.v1'&&byId.get(ev.componentId)?.sceneId===scene)){
+  if(!fpsBeh&&!orbitBeh&&!has2dClickTarget&&row?.c.contract==='native.stage3d.v1'&&(behaviorOn('cube-maze-3d',row.c.id)||project.events.some(ev=>ev.kind==='click'&&byId.get(ev.componentId)?.contract==='native.mesh3d.v1'&&byId.get(ev.componentId)?.sceneId===scene))){
    frameEvents=frameActions=0;halted=false;
    emitMesh3dClick(row.c,p,e.pointerId);
    process();render();return;
@@ -1936,6 +2042,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
      const threshold=op.dragThresholdPx??7;
      if(!activeOrbit.dragging&&Math.hypot(p.x-activeOrbit.start.x,p.y-activeOrbit.start.y)>=threshold){
       activeOrbit.dragging=true;st.dragging=true;activeOrbit.last=activeOrbit.start;
+      cubeMazes.get(activeOrbit.stageId)?.markInteracted();
+      frameEvents=frameActions=0;halted=false;emit({kind:'orbitStart',componentId:activeOrbit.stageId});process();
      }
      if(activeOrbit.dragging){
       const sens=op.dragSensitivity??.0085,minP=op.minPitch??-1.35,maxP=op.maxPitch??1.35;
@@ -2057,8 +2165,17 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   render();
  };
  const onKeyDown=e=>{
-  if(!stage3dMgr||!running())return;
+  if(!stage3dMgr||edit||paused||document.hidden||!networkReady||!networkVisible||closed)return;
   const orbitBeh=project.gameplay.find(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene);
+  const mazeBeh=project.gameplay.find(b=>b.kind==='cube-maze-3d'&&byId.get(b.componentId)?.sceneId===scene);
+  if(mazeBeh&&(e.key==='Enter'||e.key===' ')){
+   e.preventDefault?.();
+   started=true;ensureAudio(true);
+   const stageComp=byId.get(mazeBeh.componentId),maze=ensureCubeMaze(mazeBeh);
+   frameEvents=frameActions=0;halted=false;
+   applyCubeMazeResult(stageComp,maze,maze.tapFirstClear(ambientTime,reducedMotion?.matches));
+   process();render();return;
+  }
   const step=orbitBeh?.parameters.keyboardStep??.28;
   if(!orbitBeh||step<=0)return;
   const st=ensureOrbitState(orbitBeh),op=orbitBeh.parameters,minP=op.minPitch??-1.35,maxP=op.maxPitch??1.35;
@@ -2068,6 +2185,9 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   else if(e.key==='ArrowDown')st.targetPitch=Math.max(minP,Math.min(maxP,st.targetPitch-step));
   else return;
   e.preventDefault?.();
+  started=true;ensureAudio(true);
+  cubeMazes.get(orbitBeh.componentId)?.markInteracted();
+  frameEvents=frameActions=0;halted=false;emit({kind:'orbitStart',componentId:orbitBeh.componentId});process();
   if((op.damping??12)<=0||reducedMotion?.matches){st.yaw=st.targetYaw;st.pitch=st.targetPitch;}
   render();
  };
