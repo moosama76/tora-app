@@ -202,7 +202,7 @@ export async function buildCliPackage({
  version,
 }={}){
  const rootPkg=JSON.parse(await readFile(resolve(ROOT,'package.json'),'utf8'));
- const pkgVersion=version??rootPkg.version??'0.3.0';
+ const pkgVersion=version??rootPkg.version??'0.3.1';
  const cliDir=resolve(outRoot,'tora');
  await rm(outRoot,{recursive:true,force:true});
  await mkdir(cliDir,{recursive:true});

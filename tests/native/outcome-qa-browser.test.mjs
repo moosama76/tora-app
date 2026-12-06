@@ -66,3 +66,21 @@ test('packaged QA requires real play to the winning CTA and separately exercises
   }
  }
 });
+
+test('packaged Creative QA blocks playables missing a lose or timeout end scene',async t=>{
+ const output=await mkdtemp(join(tmpdir(),'tora-missing-loss-qa-'));
+ t.after(()=>rm(output,{recursive:true,force:true}));
+ const browser=await chromium.launch();
+ t.after(()=>browser.close());
+ const winOnly=burgerFlow(false);
+ winOnly.scenes=winOnly.scenes.filter(scene=>scene.id!=='scene.timeout');
+ winOnly.components=winOnly.components.filter(component=>component.sceneId!=='scene.timeout');
+ winOnly.gameplay=winOnly.gameplay.filter(behavior=>behavior.id!=='deadline');
+ winOnly.events=winOnly.events.filter(event=>event.behaviorId!=='deadline'&&event.componentId!=='timeout.cta');
+ winOnly.eventBindings=winOnly.eventBindings.filter(binding=>binding.id!=='deadline.timeout'&&binding.id!=='timeout.store');
+ const {html}=await compileNative(winOnly,{target:'standalone-browser-draft'});
+ const report=await runBrowserQa({html,outputDir:output,browser,motionFilmstrip:false});
+ assert.equal(report.ok,false);
+ assert.ok(report.blockers.some(blocker=>blocker.defectKind==='end-card-loss-missing'),JSON.stringify(report.blockers));
+ assert.ok(report.states.filter(row=>row.state==='timeout').every(row=>row.reason==='end-card-loss-missing'));
+});

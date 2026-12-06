@@ -35,7 +35,7 @@ The workspace anchors `.tora/native-projects`, `.tora/editor-state`, `.tora/remo
 
 1. Call `tora_brief` and save its digests for `alreadyRead` on later calls.
 2. Call `tora_capabilities({summary:true})`, then request only required packs with `format:"compact"`.
-3. Create an empty project with `tora_create`, or discover the burger/racing starters with `tora_starters` and instantiate one with `tora_compose_starter`.
+3. Author strictly inside Tora (`tora_create` / `tora_compose_starter` → `tora_edit` → `tora_qa` → `tora_export`). Never bypass Tora by hand-writing standalone HTML/JS/Canvas/WebGL runtimes; if a requested mechanic is not supported by `tora_capabilities`, stop and report the exact engine gap instead of silently writing off-engine HTML.
 4. Prepare assets with `tora_list_assets`, `tora_fetch_cc0_pack`, `tora_stage_cc0_assets`, `tora_prep_assets`, and one or more `tora_upload_assets` items.
 5. Inspect with `tora_inspect({id,tree:true})`, then edit with exact expected identity and scope. Review `PREVIEW` effects before committing `commitPreviewDigest`.
 6. Run `tora_qa` and inspect individual full-size screenshots and actual playback. Export the editable bundle and required network artifacts with `tora_export`.

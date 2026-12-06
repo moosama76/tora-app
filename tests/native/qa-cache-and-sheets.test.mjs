@@ -140,11 +140,32 @@ test('runCreativeQa generates valid triage-only contact sheets while preserving 
  const id='sheets-batch-proof';
  let cur=value(await call('tora_create',{id,name:'Sheets Proof'}));
  const edited=value(await call('tora_edit',{id,expected:cur.expected,scope:['$project.base'],scopeCreates:true,operations:[
+  {kind:'createScene',scene:{id:'scene.win',label:'Win',role:'end-card'}},
+  {kind:'createScene',scene:{id:'scene.timeout',label:'Timeout',role:'end-card'}},
   {kind:'createComponent',component:{id:'bg',contract:'native.rectangle.v1',transform:[1,0,0,1,0,0],parameters:{width:390,height:700,fill:'#1d3557'}}},
   {kind:'createComponent',component:{id:'btn.play',contract:'native.button.v1',transform:[1,0,0,1,95,280],parameters:{width:200,height:80,fill:'#ffb703'}}},
   {kind:'createComponent',component:{id:'btn.label',contract:'native.text.v1',parentId:'btn.play',transform:[1,0,0,1,10,20],parameters:{width:180,height:40,text:'TAP ME',color:'#111111',fontSize:24}}},
   {kind:'putVariable',variable:{id:'score',label:'Score',type:'number',initial:0}},
+  {kind:'putBehavior',behavior:{id:'play.deadline',componentId:'btn.play',kind:'timer',parameters:{seconds:15,repeat:false}}},
   {kind:'putBinding',binding:{id:'play.tap',event:{kind:'click',componentId:'btn.play'},actions:[{kind:'add',variableId:'score',value:1},{kind:'setComponent',componentId:'btn.label',key:'text',value:'SCORE {{score}}'}]}},
+  {kind:'putBinding',binding:{id:'play.win',event:{kind:'variableChange',variableId:'score'},condition:{variableId:'score',op:'gte',value:2},actions:[{kind:'changeScene',sceneId:'scene.win'}]}},
+  {kind:'putBinding',binding:{id:'play.timeout',event:{kind:'timer',behaviorId:'play.deadline'},condition:{variableId:'score',op:'lt',value:2},actions:[{kind:'changeScene',sceneId:'scene.timeout'}]}},
+  {kind:'createComponent',component:{id:'win.bg',sceneId:'scene.win',contract:'native.rectangle.v1',transform:[1,0,0,1,0,0],parameters:{width:390,height:700,fill:'#1d3557'}}},
+  {kind:'createComponent',component:{id:'win.badge',sceneId:'scene.win',contract:'native.ellipse.v1',transform:[1,0,0,1,145,150],parameters:{width:100,height:100,fill:'#ffb703'}}},
+  {kind:'createComponent',component:{id:'win.cta',sceneId:'scene.win',contract:'native.button.v1',transform:[1,0,0,1,85,360],parameters:{width:220,height:84,fill:'#2a9d8f',presentation:'shiny-cta'}}},
+  {kind:'createComponent',component:{id:'win.cta.label',sceneId:'scene.win',parentId:'win.cta',contract:'native.text.v1',transform:[1,0,0,1,10,24],parameters:{width:200,height:36,text:'INSTALL',color:'#ffffff',fontSize:24}}},
+  {kind:'putBehavior',behavior:{id:'win.badge.bob',componentId:'win.badge',kind:'animation',parameters:{property:'y',from:150,to:140,seconds:1,loop:true}}},
+  {kind:'putBehavior',behavior:{id:'win.cta.pulse',componentId:'win.cta',kind:'animation',parameters:{property:'scale',from:1,to:1.04,seconds:1,loop:true}}},
+  {kind:'putBehavior',behavior:{id:'win.confetti',componentId:'win.bg',kind:'emitter',parameters:{shape:'confetti',coverage:'screen',count:36,color:'#ffb703',color2:'#8ecae6',speed:180,lifetime:1.2}}},
+  {kind:'putBinding',binding:{id:'win.enter',event:{kind:'sceneEnter',sceneId:'scene.win'},actions:[{kind:'emit',behaviorId:'win.confetti'},{kind:'animate',behaviorId:'win.badge.bob'},{kind:'animate',behaviorId:'win.cta.pulse'}]}},
+  {kind:'putBinding',binding:{id:'win.store',event:{kind:'click',componentId:'win.cta'},actions:[{kind:'store'}]}},
+  {kind:'createComponent',component:{id:'timeout.bg',sceneId:'scene.timeout',contract:'native.rectangle.v1',transform:[1,0,0,1,0,0],parameters:{width:390,height:700,fill:'#1d3557'}}},
+  {kind:'createComponent',component:{id:'timeout.badge',sceneId:'scene.timeout',contract:'native.ellipse.v1',transform:[1,0,0,1,145,150],parameters:{width:100,height:100,fill:'#e76f51'}}},
+  {kind:'createComponent',component:{id:'timeout.cta',sceneId:'scene.timeout',contract:'native.button.v1',transform:[1,0,0,1,85,360],parameters:{width:220,height:84,fill:'#2a9d8f',presentation:'shiny-cta'}}},
+  {kind:'createComponent',component:{id:'timeout.cta.label',sceneId:'scene.timeout',parentId:'timeout.cta',contract:'native.text.v1',transform:[1,0,0,1,10,24],parameters:{width:200,height:36,text:'INSTALL',color:'#ffffff',fontSize:24}}},
+  {kind:'putBehavior',behavior:{id:'timeout.cta.pulse',componentId:'timeout.cta',kind:'animation',parameters:{property:'scale',from:1,to:1.04,seconds:1,loop:true}}},
+  {kind:'putBinding',binding:{id:'timeout.enter',event:{kind:'sceneEnter',sceneId:'scene.timeout'},actions:[{kind:'animate',behaviorId:'timeout.cta.pulse'}]}},
+  {kind:'putBinding',binding:{id:'timeout.store',event:{kind:'click',componentId:'timeout.cta'},actions:[{kind:'store'}]}},
   {kind:'setStore',url:'https://play.google.com/store/apps/details?id=com.tora.sheets'},
  ]}));
  assert.equal(edited.status,'COMMITTED');
@@ -153,8 +174,8 @@ test('runCreativeQa generates valid triage-only contact sheets while preserving 
  const qaOut=resolve(root,'qa-out');
  const qaReport=value(await call('tora_qa',{id,output:qaOut,target:'unity-ads-ua-playable'}));
  assert.equal(qaReport.ok,true,JSON.stringify(qaReport.blockers));
- assert.equal(qaReport.screenshots.length,8);
- assert.ok(Array.isArray(qaReport.contactSheets)&&qaReport.contactSheets.length>=3);
+ assert.equal(qaReport.screenshots.length,16);
+ assert.ok(Array.isArray(qaReport.contactSheets)&&qaReport.contactSheets.length>=5);
  assert.ok(qaReport.contactSheets.every(s=>s.triageOnly===true&&s.width>0&&s.height>0));
  const allSheet=qaReport.contactSheets.find(s=>s.state==='all');
  assert.equal(allSheet.path,'screenshots/contact-sheet.png');

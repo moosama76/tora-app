@@ -2,7 +2,7 @@
 import {parseGlb, cloneModelTemplate, createModelAnimator} from './glb-loader.mjs';
 import {
   Scene, Color, PerspectiveCamera, WebGLRenderer, BufferGeometry, Float32BufferAttribute,
-  Mesh, InstancedMesh, Matrix4, MeshLambertMaterial, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group,
+  Mesh, InstancedMesh, Matrix4, MeshLambertMaterial, MeshStandardMaterial, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group,
   BoxGeometry, CylinderGeometry, SphereGeometry, RingGeometry, CircleGeometry, Shape, Path,
   ShapeGeometry, Texture, SRGBColorSpace, Vector3, Vector2, Plane, Raycaster, PCFSoftShadowMap, DoubleSide,
   NoColorSpace, NoToneMapping, ACESFilmicToneMapping, NeutralToneMapping, DataTexture,
@@ -442,7 +442,11 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         else opts.color = mp.useTexture ? (mp.waveFlag ? '#e85d56' : '#d89b6a') : (mp.color || '#ffffff');
         if (mp.doubleSide) opts.side = DoubleSide;
         if (mp.opacity < 1) { opts.transparent = true; opts.opacity = mp.opacity; opts.depthWrite = false; }
-        const mat = mp.unlit ? new MeshBasicMaterial(opts) : new MeshLambertMaterial(opts);
+        const mat = mp.unlit || mp.materialMode === 'unlit'
+          ? new MeshBasicMaterial(opts)
+          : mp.materialMode === 'standard'
+            ? new MeshStandardMaterial({...opts, roughness: Math.max(0.04, Math.min(1, 0.35 * (mp.roughnessScale ?? 1))), metalness: Math.max(0, Math.min(1, 0.35 * (mp.metalnessScale ?? 1)))})
+            : new MeshLambertMaterial(opts);
         if (mp.useTexture && sharedTex && !texReady) mat.userData.pendingTex = {tex: sharedTex, color: '#ffffff'};
         return mat;
       };
@@ -524,10 +528,14 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       } else {
         obj = new Mesh(new BoxGeometry(1, 1, 1), makeMat());
       }
+      if (obj.isMesh) {
+        obj.castShadow = !!mp.castShadow;
+        obj.receiveShadow = !!mp.receiveShadow;
+      }
       obj.position.set(mp.x ?? 0, mp.y ?? 0, mp.z ?? 0);
       obj.rotation.set(mp.rx ?? 0, mp.ry ?? 0, mp.rz ?? 0);
       obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
-      obj.visible = mp.visible !== false;
+      obj.visible = mp.visible !== false && (mp.opacity ?? 1) > 0.001;
       tagSubtree(obj, rootId, sourceId, cameraAttached, comp.id, Boolean(mp.dropShadowOf));
       parentObj.add(obj);
       return obj;
@@ -851,6 +859,41 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         }
         return null;
       },
+      pickNode(ndcX, ndcY, maxDistance = 200, skipMatrixUpdate = false) {
+        if (!skipMatrixUpdate) {
+          scene.updateMatrixWorld(true);
+          camera.updateMatrixWorld(true);
+        }
+        ndc.set(ndcX, ndcY);
+        raycaster.near = 0.05;
+        raycaster.far = maxDistance;
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(scene.children, true);
+        for (const hit of hits) {
+          let hidden = false;
+          for (let cur = hit.object; cur; cur = cur.parent) {
+            if (!cur.visible || cur === guideGroup || cur.userData?.cameraAttached || cur.userData?.isConfetti || cur.userData?.isDropShadow) {
+              hidden = true;
+              break;
+            }
+          }
+          if (hidden) continue;
+          const mat = hit.object.material;
+          if (mat && !Array.isArray(mat) && mat.transparent && (mat.opacity ?? 1) < 0.05) continue;
+          const nodeId = hit.object.userData?.toraNodeId ?? hit.object.userData?.toraRootId;
+          const rootId = hit.object.userData?.toraRootId ?? nodeId;
+          const sourceId = hit.object.userData?.toraSourceId ?? rootId;
+          if (!nodeId) continue;
+          return {
+            nodeId,
+            rootId,
+            sourceId,
+            distance: hit.distance,
+            point: {x: hit.point.x, y: hit.point.y, z: hit.point.z},
+          };
+        }
+        return null;
+      },
     };
     stages.set(stageComp.id, entry);
     return entry;
@@ -894,7 +937,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     return prior || particles.length > 0;
   }
 
-  function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight}) {
+  function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, orbitPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight}) {
     const entry = getStage(stageComp);
     const waveTime = ambientTime ?? time;
     const p = propsOf(stageComp);
@@ -935,7 +978,9 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     const camAspect = worldWidth / Math.max(1, worldHeight);
     const camFov = fpsPose
       ? expandFov(portrait ? (p.cameraFov ?? 68) : (p.landscapeCameraFov ?? 54))
-      : expandFov(portrait ? (p.cameraFov ?? 39) : (p.landscapeCameraFov ?? 22.6199));
+      : orbitPose
+        ? expandFov(portrait ? (p.cameraFov ?? 39) : (p.landscapeCameraFov ?? p.cameraFov ?? 39))
+        : expandFov(portrait ? (p.cameraFov ?? 39) : (p.landscapeCameraFov ?? 22.6199));
     if (entry.recoil > 0) {
       entry.recoil = dt > 0 ? (entry.recoil * Math.exp(-10 * dt)) : entry.recoil;
       if (entry.recoil < 0.002) entry.recoil = 0;
@@ -949,13 +994,20 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     let poseParts = '';
     for (const {id, obj, comp} of allNodes) {
       const mp = propsOf(comp);
-      obj.visible = mp.visible !== false;
+      obj.visible = mp.visible !== false && (mp.opacity ?? 1) > 0.001;
       if (entry.modelBindings.get(id)?.update(mp)) {
         entry.textureDirty = true;
         entry.compiled = false;
       }
-      if (!mp.useTexture && obj.isMesh && obj.material?.color && mp.color) {
-        obj.material.color.set(mp.color);
+      if (obj.isMesh && obj.material && !sharedMaterials.has(obj.material)) {
+        if (!mp.useTexture && obj.material.color && mp.color) obj.material.color.set(mp.color);
+        const op = mp.opacity ?? 1;
+        if (obj.material.opacity !== op || obj.material.transparent !== (op < 1)) {
+          obj.material.opacity = op;
+          obj.material.transparent = op < 1;
+          obj.material.depthWrite = op >= 1;
+          obj.material.needsUpdate = true;
+        }
       }
       const body = bodies3d?.get(id);
       if (body && body.mode === 'dynamic') {
@@ -991,9 +1043,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         obj.rotation.set(mp.rx ?? 0, mp.ry ?? 0, mp.rz ?? 0);
         obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
       }
-      if (fpsPose || entry.dynamicNodes.size > 0) {
-        poseParts += `${id}:${+obj.visible},${obj.position.x * 1e2 | 0},${obj.position.y * 1e2 | 0},${obj.position.z * 1e2 | 0},${obj.rotation.x * 1e2 | 0},${obj.rotation.y * 1e2 | 0}|`;
-      }
+      poseParts += `${id}:${+obj.visible},${obj.position.x * 1e2 | 0},${obj.position.y * 1e2 | 0},${obj.position.z * 1e2 | 0},${obj.rotation.x * 1e2 | 0},${obj.rotation.y * 1e2 | 0},${obj.rotation.z * 1e2 | 0},${obj.scale.x * 1e2 | 0},${(mp.opacity ?? 1) * 1e2 | 0},${mp.color ?? ''},${mp.tintColor ?? ''}|`;
     }
 
     // Animate 3D confetti bursts when a dynamic ball in this stage is captured
@@ -1032,6 +1082,19 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       entry.camera.rotation.set(fpsPose.pitch, fpsPose.yaw, 0);
       entry.camera.fov = camFov;
       poseParts += `c:${entry.camera.position.x * 1e2 | 0},${entry.camera.position.y * 1e2 | 0},${entry.camera.position.z * 1e2 | 0},${fpsPose.yaw * 1e3 | 0},${fpsPose.pitch * 1e3 | 0},${camFov * 1e2 | 0},${camAspect * 1e3 | 0},${(entry.recoil ?? 0) * 1e3 | 0}`;
+    } else if (orbitPose) {
+      entry.lastTime = waveTime;
+      const dist = orbitPose.distance;
+      const cp = Math.cos(orbitPose.pitch), sp = Math.sin(orbitPose.pitch);
+      const cy = Math.cos(orbitPose.yaw), sy = Math.sin(orbitPose.yaw);
+      entry.camera.position.set(
+        orbitPose.targetX + dist * cp * sy,
+        orbitPose.targetY + dist * sp,
+        orbitPose.targetZ + dist * cp * cy,
+      );
+      entry.camera.fov = camFov;
+      entry.camera.lookAt(orbitPose.targetX, orbitPose.targetY, orbitPose.targetZ);
+      poseParts += `o:${entry.camera.position.x * 1e2 | 0},${entry.camera.position.y * 1e2 | 0},${entry.camera.position.z * 1e2 | 0},${camFov * 1e2 | 0},${camAspect * 1e3 | 0}`;
     } else {
       const followBody = p.followTargetId ? bodies3d?.get(p.followTargetId) : undefined;
       const targetZ = followBody ? followBody.z * (p.followZFactor ?? 0.12) : (p.lookAtZ ?? 0);

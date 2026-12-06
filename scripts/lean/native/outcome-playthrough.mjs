@@ -87,11 +87,75 @@ async function playDingDang(page){
  }finally{await page.mouse.up();}
 }
 
+async function playVectorVault(page,orbitBehavior){
+ const stageId=orbitBehavior.componentId;
+ const sens=orbitBehavior.parameters.dragSensitivity??.0095;
+ const {width,height}=page.viewportSize();
+ const cx=width/2,cy=height/2;
+ const orbitTo=async(targetYaw,targetPitch)=>{
+  for(let step=0;step<4;step++){
+   const cur=await page.evaluate(id=>{
+    const st=globalThis.toraRuntime?.state?.();
+    const o=st?.physics3d?.orbit?.[id];
+    if(!o)return null;
+    const scale=Math.min(globalThis.innerWidth/st.viewport.width,globalThis.innerHeight/st.viewport.height);
+    return {yaw:o.targetYaw,pitch:o.targetPitch,scale};
+   },stageId);
+   if(!cur)return;
+   const dyaw=targetYaw-cur.yaw,dpitch=targetPitch-cur.pitch;
+   if(Math.abs(dyaw)<.18&&Math.abs(dpitch)<.18)break;
+   const dx=Math.max(-cx+16,Math.min(cx-16,-dyaw*cur.scale/sens));
+   const dy=Math.max(-cy+16,Math.min(cy-16,dpitch*cur.scale/sens));
+   await page.mouse.move(cx,cy);
+   await page.mouse.down();
+   await page.mouse.move(cx+dx,cy+dy,{steps:6});
+   await page.mouse.up();
+   await page.waitForTimeout(220);
+  }
+ };
+ const clickArrow=async id=>{
+  const pt=await page.evaluate(arrowId=>{
+   const st=globalThis.toraRuntime?.state?.();
+   const pick=st?.physics3d?.pickable?.[arrowId];
+   const canvas=globalThis.document.querySelector('canvas');
+   if(!pick||!canvas)return null;
+   const rect=canvas.getBoundingClientRect();
+   const scale=Math.min(rect.width/st.viewport.width,rect.height/st.viewport.height);
+   const ox=(rect.width-st.viewport.width*scale)/2,oy=(rect.height-st.viewport.height*scale)/2;
+   return {x:rect.left+ox+pick.x*scale,y:rect.top+oy+pick.y*scale};
+  },id);
+  if(!pt)return false;
+  await page.mouse.click(pt.x,pt.y);
+  await page.waitForTimeout(320);
+  return true;
+ };
+ const faces=[
+  {yaw:0.35,pitch:0.25,arrows:['arrow.f.r','arrow.f.l']},
+  {yaw:1.57,pitch:0.20,arrows:['arrow.r.t','arrow.r.b']},
+  {yaw:0.35,pitch:1.18,arrows:['arrow.t.b','arrow.t.f']},
+  {yaw:-1.57,pitch:0.20,arrows:['arrow.l.b','arrow.l.t']},
+  {yaw:-3.14,pitch:0.20,arrows:['arrow.b.l','arrow.b.r']},
+  {yaw:0.35,pitch:-1.18,arrows:['arrow.d.r','arrow.d.l']},
+ ];
+ for(const face of faces){
+  await orbitTo(face.yaw,face.pitch);
+  for(const id of face.arrows){
+   const state=await page.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
+   if(state==='scene.win')return true;
+   if(state!=='scene.play')return false;
+   await clickArrow(id);
+  }
+ }
+ return reachedScene(page,'scene.win',2500);
+}
+
 export function builtInPlaythrough(project){
  const has=id=>project.gameplay.some(behavior=>behavior.id===id);
  if(has('ball.aim')&&has('h2.gate.osc')&&has('h3.ball.aim'))return page=>playMiniGolf(page);
  const controller=project.gameplay.find(behavior=>behavior.id==='fps.controller'&&behavior.kind==='fps-controller-3d');
  if(controller&&has('fps.drone.1.state')&&has('fps.drone.6.state'))return page=>playSkyBlaster(page,project,controller);
+ const orbit=project.gameplay.find(behavior=>behavior.id==='vault.orbit'&&behavior.kind==='orbit-3d');
+ if(orbit&&has('arrow.f.r.slide')&&has('arrow.d.l.slide'))return page=>playVectorVault(page,orbit);
  if(has('team.drag')&&has('prototype.resident.collider'))return page=>playDingDang(page);
  return null;
 }

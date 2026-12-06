@@ -248,6 +248,35 @@ function acousticDefects(asset,analysis,behaviorIds,roles=[]){
  return {blockers,warnings};
 }
 
+function isLossEndCard(scene){
+ return normalizeRole(scene.id)==='loss'||normalizeRole(scene.label)==='loss'||/fail|loss|lose|timeout|deadline/i.test(String(scene.id??''));
+}
+function endingScenes(project){
+ const cards=(project?.scenes??[]).filter(scene=>scene.role==='end-card');
+ return {win:cards.filter(scene=>!isLossEndCard(scene)).map(scene=>scene.id),timeout:cards.filter(isLossEndCard).map(scene=>scene.id)};
+}
+function detectPhaseOutcomes(project){
+ const eventsById=new Map((project?.events??[]).map(event=>[event.id,event]));
+ let hasPhaseWin=false,phaseTimeoutBinding=null,phaseVariable=null,phaseDeadlineBehaviorId=null;
+ for(const binding of project?.eventBindings??[]){
+  const event=eventsById.get(binding.eventId);
+  const phaseSets=(binding.actions??[]).filter(action=>action.kind==='set'&&/(?:^|\.)phase$/.test(action.variableId??''));
+  if(!phaseSets.length)continue;
+  for(const action of phaseSets){
+   const val=String(action.value??'').toLowerCase();
+   const lossSemantic=normalizeRole(binding.id)==='loss'||normalizeRole(event?.id)==='loss';
+   if(val==='payoff'||(val==='cta'&&event?.kind!=='timer'&&!lossSemantic))hasPhaseWin=true;
+   const isTimeoutLike=(event?.kind==='timer'&&(val==='cta'||['timeout','loss','lose','fail'].includes(val)))||['timeout','loss','lose','fail'].includes(val)||(val==='cta'&&lossSemantic);
+   if(isTimeoutLike&&!phaseTimeoutBinding){
+    phaseTimeoutBinding=binding;
+    phaseVariable=action.variableId;
+    if(event?.kind==='timer'&&event.behaviorId)phaseDeadlineBehaviorId=event.behaviorId;
+   }
+  }
+ }
+ return {hasPhaseWin,phaseTimeoutBinding,phaseVariable,phaseDeadlineBehaviorId};
+}
+
 export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
  const wrapped=projectOrOptions&&typeof projectOrOptions==='object'&&Object.hasOwn(projectOrOptions,'project');
  const project=wrapped?projectOrOptions.project:projectOrOptions;
@@ -308,6 +337,13 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
  }
  const eventsById=new Map((project.events??[]).map(event=>[event.id,event]));
  const hasStoreAction=(project.eventBindings??[]).some(binding=>binding.actions?.some(action=>action.kind==='store'));
+ const scenesById=new Map((project.scenes??[]).map(scene=>[scene.id,scene]));
+ const {win:winEndCards,timeout:lossEndCards}=endingScenes(project);
+ const endCardSceneIds=new Set([...winEndCards,...lossEndCards]);
+ const winEndCardSceneIds=new Set(winEndCards);
+ const lossEndCardSceneIds=new Set(lossEndCards);
+ const phaseInfo=detectPhaseOutcomes(project);
+ const enforceEndCards=options.requireEndCards===true||hasStoreAction||endCardSceneIds.size>0;
  const replayBlocked=new Set();
  for(const binding of project.eventBindings??[]){
   const event=eventsById.get(binding.eventId);
@@ -318,13 +354,13 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    blockers.push(issue('blocker','end-card-replay-button',cid,'Remove Play Again / Replay buttons from playable ad end cards; lead players to the primary Store CTA instead. Keep runtime.restart() for host or review resets only.',{detail:`${binding.id} wires a player click on ${cid??'a component'} to restart.`,metrics:{bindingId:binding.id,componentId:cid}}));
   }
  }
- if(hasStoreAction){
+ if(enforceEndCards){
   for(const component of components){
    if(component.contract!=='native.button.v1'||replayBlocked.has(component.id))continue;
    const label=components.find(item=>item.parentId===component.id&&item.contract==='native.text.v1')?.parameters?.text??'';
    if(/^\s*(?:play\s+again|try\s+again|replay|restart)\s*$/i.test(String(label))){
     replayBlocked.add(component.id);
-    blockers.push(issue('blocker','end-card-replay-button',component.id,'Remove Play Again / Replay buttons from playable ad end cards; lead players to the primary Store CTA instead.',{detail:`Button ${component.id} uses replay copy "${label}" on a playable ad with a Store CTA.`,metrics:{componentId:component.id,label}}));
+    blockers.push(issue('blocker','end-card-replay-button',component.id,'Remove Play Again / Replay buttons from playable ad end cards; lead players to the primary Store CTA instead.',{detail:`Button ${component.id} uses replay copy "${label}" on a playable ad end card.`,metrics:{componentId:component.id,label}}));
    }
   }
  }
@@ -350,9 +386,6 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
   }
   return null;
  }
- const scenesById=new Map((project.scenes??[]).map(scene=>[scene.id,scene]));
- const endCardSceneIds=new Set((project.scenes??[]).filter(scene=>scene.role==='end-card').map(scene=>scene.id));
- const winEndCardSceneIds=new Set((project.scenes??[]).filter(scene=>scene.role==='end-card'&&!/fail|loss|timeout/i.test(scene.id)).map(scene=>scene.id));
  const loopingAnimTargets=new Set((project.gameplay??[]).filter(b=>b.kind==='animation'&&b.parameters?.loop).map(b=>b.componentId));
  const componentsById=new Map(components.map(c=>[c.id,c]));
  const hasLoopingAnimation=comp=>{
@@ -360,12 +393,18 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
   return false;
  };
  const ctaComponentIds=new Set();
+ const storeButtonSceneIds=new Set();
+ const reachableScenes=new Set();
+ for(const binding of project.eventBindings??[]){
+  for(const action of binding.actions??[])if(action.kind==='changeScene'&&action.sceneId)reachableScenes.add(action.sceneId);
+ }
  if(hasStoreAction){
   for(const binding of project.eventBindings??[]){
    if(!binding.actions?.some(action=>action.kind==='store'))continue;
    const event=eventsById.get(binding.eventId);
    const cta=event?.componentId?componentsById.get(event.componentId):undefined;
    if(!cta||cta.contract!=='native.button.v1')continue;
+   if(!cta.prototype&&cta.parameters?.visible!==false)storeButtonSceneIds.add(cta.sceneId);
    ctaComponentIds.add(cta.id);
    for(let cur=cta.parentId?componentsById.get(cta.parentId):undefined;cur;cur=cur.parentId?componentsById.get(cur.parentId):undefined){
     if(cur.contract==='native.group.v1')ctaComponentIds.add(cur.id);
@@ -381,7 +420,7 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    }
   }
  }
- // Enforce full-screen celebratory particles AND entertaining visual richness on win end cards
+ // Enforce win AND lose/timeout end cards, full-screen celebratory particles, Store CTAs, and visual richness
  const emittersById=new Map((project.gameplay??[]).filter(b=>b.kind==='emitter').map(b=>[b.id,b]));
  const winSceneHasFullscreenConfetti=new Set();
  let hasPayoffTrigger=false,payoffHasFullscreenConfetti=false;
@@ -403,13 +442,28 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    blockers.push(issue('blocker','end-card-particles-not-fullscreen',firstEmitter?.componentId??null,'Use full-screen celebratory confetti (coverage: "screen", shape: "confetti" or "pixel-confetti") so win particles cover the entire screen.',{detail:`Win celebration binding ${binding.id} emits localized particles without full-screen coverage.`,metrics:{bindingId:binding.id,emitterId:firstEmitter?.id??null}}));
   }
  }
- if(hasStoreAction){
+ if(enforceEndCards){
+  if(!hasStoreAction){
+   blockers.push(issue('blocker','store-cta-missing',null,'Add a shiny, animated primary Store CTA button wired to a { kind: "store" } click action on every end card.',{detail:'Playable has no Store CTA click action bound to { kind: "store" }.'}));
+  }
+  if(winEndCardSceneIds.size===0&&!phaseInfo.hasPhaseWin){
+   blockers.push(issue('blocker','end-card-win-missing',null,'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with celebratory hero motion, full-screen confetti, and a shiny animated Store CTA.',{detail:'Playable does not declare a win end-card scene or phase payoff outcome.'}));
+  }
+  if(lossEndCardSceneIds.size===0&&!phaseInfo.phaseTimeoutBinding){
+   blockers.push(issue('blocker','end-card-loss-missing',null,'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a shiny animated Store CTA.',{detail:'Playable does not declare a lose or timeout end-card scene or deadline outcome.'}));
+  }
   const alreadyBlockedEmitter=blockers.some(b=>b.defectKind==='end-card-particles-not-fullscreen');
   if(hasPayoffTrigger&&!payoffHasFullscreenConfetti&&!alreadyBlockedEmitter){
    blockers.push(issue('blocker','end-card-particles-not-fullscreen',null,'Add a full-screen celebratory confetti emitter (coverage: "screen", shape: "confetti" or "pixel-confetti") to the win payoff.',{detail:'Win payoff has no full-screen celebratory confetti emitter.'}));
   }
   const showcaseContracts=new Set(['native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.path.v1','native.ellipse.v1','native.stage3d.v1']);
   for(const sceneId of winEndCardSceneIds){
+   if(!reachableScenes.has(sceneId)){
+    blockers.push(issue('blocker','end-card-win-unreachable',null,'Bind a gameplay event to { kind: "changeScene", sceneId } so players can reach the win end card.',{detail:`Win end-card scene ${sceneId} has no changeScene transition targeting it.`,metrics:{sceneId}}));
+   }
+   if(hasStoreAction&&!storeButtonSceneIds.has(sceneId)){
+    blockers.push(issue('blocker','end-card-win-cta-missing',null,'Add a shiny, animated Store CTA button wired to { kind: "store" } inside the win end-card scene.',{detail:`Win end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
+   }
    if(!winSceneHasFullscreenConfetti.has(sceneId)&&!alreadyBlockedEmitter){
     blockers.push(issue('blocker','end-card-particles-not-fullscreen',null,'Add a full-screen celebratory confetti emitter (coverage: "screen", shape: "confetti" or "pixel-confetti") triggered on win end-card sceneEnter.',{detail:`Win end-card scene ${sceneId} has no full-screen celebratory confetti emitter.`,metrics:{sceneId}}));
    }
@@ -426,6 +480,19 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
     if(!hasVisualShowcase)missing.push('hero artwork, emblem/stars, or live diorama');
     if(!hasSceneMotion)missing.push('celebratory animation or live motion beyond the CTA');
     blockers.push(issue('blocker','end-card-too-basic',null,'Upgrade the win end card with game-specific hero artwork or live diorama plus celebratory animations (stars, sunburst, hero bob, or live world motion) so it feels entertaining rather than a plain text box.',{detail:`Win end-card scene ${sceneId} is too basic (missing ${missing.join(' and ')}).`,metrics:{sceneId,hasVisualShowcase,hasSceneMotion}}));
+   }
+  }
+  for(const sceneId of lossEndCardSceneIds){
+   if(!reachableScenes.has(sceneId)){
+    blockers.push(issue('blocker','end-card-loss-unreachable',null,'Bind a deadline timer or loss condition to { kind: "changeScene", sceneId } so players can reach the lose/timeout end card.',{detail:`Lose/timeout end-card scene ${sceneId} has no changeScene transition targeting it.`,metrics:{sceneId}}));
+   }
+   if(hasStoreAction&&!storeButtonSceneIds.has(sceneId)){
+    blockers.push(issue('blocker','end-card-loss-cta-missing',null,'Add a shiny, animated Store CTA button wired to { kind: "store" } inside the lose/timeout end-card scene.',{detail:`Lose/timeout end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
+   }
+   const lossComps=components.filter(c=>c.sceneId===sceneId&&!c.prototype&&c.parameters?.visible!==false);
+   const hasLossVisual=lossComps.some(c=>showcaseContracts.has(c.contract));
+   if(!hasLossVisual){
+    blockers.push(issue('blocker','end-card-too-basic',null,'Add game-specific artwork or a live diorama to the lose/timeout end card alongside brief recovery copy and the shiny animated Store CTA.',{detail:`Lose/timeout end-card scene ${sceneId} is missing visual artwork or a live diorama.`,metrics:{sceneId,hasVisualShowcase:false}}));
    }
   }
  }
@@ -545,12 +612,6 @@ function meaningfulState(state){
 }
 function stateChanged(before,after){return JSON.stringify(canonical(meaningfulState(before)))!==JSON.stringify(canonical(meaningfulState(after)));}
 
-function endingScenes(project){
- const cards=(project?.scenes??[]).filter(scene=>scene.role==='end-card');
- const isTimeout=scene=>normalizeRole(scene.id)==='loss'||normalizeRole(scene.label)==='loss';
- return {win:cards.filter(scene=>!isTimeout(scene)).map(scene=>scene.id),timeout:cards.filter(isTimeout).map(scene=>scene.id)};
-}
-
 function captureBrowserStore(){
  globalThis.__toraQaStoreCalls=[];
  globalThis.open=url=>{globalThis.__toraQaStoreCalls.push(String(url));return null;};
@@ -613,9 +674,12 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
  const playEnding=async(targetPage,session)=>{
   const current=await readProject(targetPage);
   if(!current)return {available:false,required:false};
-  const {win,timeout}=endingScenes(current),descriptor=qaAdapterForProject(current);
+  const {win,timeout}=endingScenes(current),descriptor=qaAdapterForProject(current),phaseInfo=detectPhaseOutcomes(current);
   if(descriptor?.qa?.playToEndCard)return {...await descriptor.qa.playToEndCard(targetPage,current),required:true};
-  if(!win.length)return {available:false,required:false};
+  if(!win.length){
+   if(phaseInfo.hasPhaseWin)return {available:false,required:false};
+   return {available:false,required:true,reason:'end-card-win-missing'};
+  }
   const play=builtInPlaythrough(current);
   if(play)return {available:await play(targetPage),required:true,mode:'real-play'};
   const readScene=()=>targetPage.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
@@ -723,6 +787,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     const eligible=event=>{
      const component=byId.get(event.componentId);
      if(component.sceneId!==scene||component.prototype||parameters(component).enabled===false)return false;
+     if(event.kind==='click'&&component.contract==='native.mesh3d.v1'&&!liveState?.physics3d?.pickable?.[component.id])return false;
      for(let node=component;node;node=byId.get(node.parentId)){
       const params=parameters(node);
       if(params.visible===false||params.opacity===0)return false;
@@ -748,6 +813,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='match-tile'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id+'.primary',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='aim-launch'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'aim-launch',componentId:behavior.componentId})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='aim-launch-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'aim-launch-3d',componentId:behavior.componentId})).filter(eligible);
+    if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='orbit-3d'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'orbit-3d',componentId:behavior.componentId})).filter(eligible);
     const liveInstances=globalThis.toraRuntime?.state?.()?.instances??[];
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters})).filter(eligible);
     if(!candidates.length&&!preferred)candidates=current.gameplay.filter(behavior=>behavior.kind==='drag'&&byId.has(behavior.componentId)).map(behavior=>({id:behavior.id,kind:'drag',componentId:behavior.componentId,parameters:behavior.parameters,fromInstance:true})).filter(entry=>{const c=byId.get(entry.componentId);return c.sceneId===scene&&c.prototype&&c.parameters?.visible!==false&&liveInstances.some(instance=>instance.prototypeId===c.id);});
@@ -772,6 +838,14 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      const projected=globalThis.toraRuntime?.state?.()?.physics3d?.projected?.[component.id];
      const pt=projected??{x:stage.width*.5,y:stage.height*.62};
      return {componentId:component.id,interaction:'aim-launch',x:rect.left+offsetX+pt.x*scale,y:rect.top+offsetY+pt.y*scale};
+    }
+    if(component.contract==='native.mesh3d.v1'){
+     const pickable=liveState?.physics3d?.pickable?.[component.id];
+     if(pickable)return {componentId:component.id,interaction:'click',x:rect.left+offsetX+pickable.x*scale,y:rect.top+offsetY+pickable.y*scale};
+    }
+    if(candidates[0]?.kind==='orbit-3d'){
+     const cx=rect.left+offsetX+stage.width*.5*scale,cy=rect.top+offsetY+stage.height*.5*scale;
+     return {componentId:component.id,interaction:'drag-drop',x:cx,y:cy,endX:cx+64*scale,endY:cy-24*scale};
     }
     const local=target=>{
      const authoredTransform=liveState?.components?.[target.id]?.transform??target.transform??[1,0,0,1,0,0],layout=responsive.get(target.id);
@@ -831,8 +905,8 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
   async enterTimeout(){
    const current=await readProject(page);
    if(!current)return {available:false,required:false};
-   const descriptor=qaAdapterForProject(current),{timeout}=endingScenes(current);
-   const phaseVariable=descriptor?.qa?.phaseVariable??null;
+   const descriptor=qaAdapterForProject(current),{timeout}=endingScenes(current),phaseInfo=detectPhaseOutcomes(current);
+   const phaseVariable=descriptor?.qa?.phaseVariable??phaseInfo.phaseVariable??null;
    const lossBindings=current.eventBindings.filter(binding=>binding.actions.some(
     action=>action.kind==='changeScene'&&timeout.includes(action.sceneId),
    ));
@@ -840,11 +914,14 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
     .map(event=>event.behaviorId));
    const timers=current.gameplay.filter(behavior=>behavior.kind==='timer');
    const deadlineBehavior=timers.find(behavior=>behavior.id===descriptor?.qa?.deadlineBehaviorId)??
-    timers.find(behavior=>lossTimers.has(behavior.id))??timers.find(behavior=>/deadline|timeout/i.test(behavior.id));
-   const declaredTimeout=current.scenes.some(scene=>timeout.includes(scene.id)&&
-    /\b(timeout|deadline)\b/.test(semanticText(scene.id+' '+scene.label)));
-   const required=declaredTimeout||Boolean(deadlineBehavior&&(timeout.length||phaseVariable));
-   if(!required||!deadlineBehavior)return {available:false,required};
+    timers.find(behavior=>lossTimers.has(behavior.id))??
+    timers.find(behavior=>behavior.id===phaseInfo.phaseDeadlineBehaviorId)??
+    timers.find(behavior=>/deadline|timeout/i.test(behavior.id));
+   if(!timeout.length&&!phaseInfo.phaseTimeoutBinding&&!descriptor?.qa?.deadlineBehaviorId){
+    return {available:false,required:true,reason:'end-card-loss-missing'};
+   }
+   const required=true;
+   if(!deadlineBehavior)return {available:false,required,reason:'timeout-unreachable'};
    const deadlineSec=deadlineBehavior.parameters.seconds;
    const timeoutPage=await context.newPage();
    try{
@@ -856,7 +933,7 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
      let frame,now=0,manual=true;
      globalThis.requestAnimationFrame=callback=>{if(!manual)return original(callback);frame=callback;return 1;};
      globalThis.__pumpTimeout=steps=>{
-      const reached=()=>{const state=globalThis.toraRuntime?.state?.();return scenes.includes(state?.scene)||Boolean(phase&&state?.variables?.[phase]==='cta');};
+      const reached=()=>{const state=globalThis.toraRuntime?.state?.();return scenes.includes(state?.scene)||Boolean(phase&&['cta','timeout','loss','lose','fail'].includes(String(state?.variables?.[phase]??'').toLowerCase()));};
       for(let i=0;i<steps&&frame&&!reached();i++){
        const callback=frame;frame=undefined;now+=80;callback(now);
       }
@@ -1343,10 +1420,12 @@ export async function runBrowserQa(options={}){
     discovered=null;
    }
    if(discovered&&!discovered.available){
-    const reason=discovered.required?'end-card-unreachable':'end-card-not-declared';
+    const reason=discovered.reason??(discovered.required?'end-card-unreachable':'end-card-not-declared');
     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'unavailable',reason});
     if(discovered.required)blockers.push(issue('blocker',reason,null,
-     'Make the winning action reach the end card in the packaged playable. Start any reveal delay on the winning action.',
+     reason==='end-card-win-missing'
+      ?'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with celebratory hero motion, full-screen confetti, and a shiny animated Store CTA.'
+      :'Make the winning action reach the end card in the packaged playable. Start any reveal delay on the winning action.',
      {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'end-card'}}));
    }else if(discovered?.available){
     if(wantFilmstrip&&discovered.mode==='real-play'&&typeof session.captureMotionFilmstrip==='function'){
@@ -1376,10 +1455,12 @@ export async function runBrowserQa(options={}){
      timedOut=null;
     }
     if(timedOut&&!timedOut.available){
-     const reason=timedOut.required?'timeout-unreachable':'timeout-not-declared';
+     const reason=timedOut.reason??(timedOut.required?'timeout-unreachable':'timeout-not-declared');
      for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'unavailable',reason});
      if(timedOut.required)blockers.push(issue('blocker',reason,null,
-      'Make the gameplay deadline reach a timeout card in the packaged playable.',
+      reason==='end-card-loss-missing'
+       ?'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a shiny animated Store CTA.'
+       :'Make a gameplay deadline timer reach the lose/timeout end card in the packaged playable so idle players and automated QA can verify the lose state across all viewports.',
       {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'timeout'}}));
     }else if(timedOut?.available){
      const targetSession=timedOut.auditLayout?timedOut:session;
@@ -1444,9 +1525,11 @@ export async function runCreativeQa(options={}){
  if(!options.outputDir)throw Error('A deterministic output directory is required');
  const html=typeof options.html==='string'?options.html:typeof options.htmlString==='string'?options.htmlString:options.htmlPath?await readFile(options.htmlPath,'utf8'):undefined;
  const project=options.project??(html?projectFromHtml(html):undefined);
- const staticReport=project?await runStaticPreflight(project,options):formatCreativeQaReport({scope:'static',warnings:[issue('warning','static-preflight-unavailable',null,'Supply the native project or embed it in the HTML artifact to enable static preflight.')],checks:{project:false}});
+ const staticReport=project?await runStaticPreflight(project,{...options,requireEndCards:options.requireEndCards??(options.autoEndCard!==false)}):formatCreativeQaReport({scope:'static',warnings:[issue('warning','static-preflight-unavailable',null,'Supply the native project or embed it in the HTML artifact to enable static preflight.')],checks:{project:false}});
  const browserReport=await runBrowserQa({...options,html,project});
- const report=formatCreativeQaReport({scope:'static+browser',blockers:[...staticReport.blockers,...browserReport.blockers],warnings:[...staticReport.warnings,...browserReport.warnings],interactions:browserReport.interactions,states:browserReport.states,screenshots:browserReport.screenshots,contactSheets:browserReport.contactSheets??[],motionFilmstrips:browserReport.motionFilmstrips??[],video:browserReport.video??null,checks:{static:staticReport.checks,browser:browserReport.checks}});
+ const staticMissing=new Set(staticReport.blockers.map(b=>b.defectKind).filter(k=>k==='end-card-win-missing'||k==='end-card-loss-missing'));
+ const browserBlockers=browserReport.blockers.filter(b=>!staticMissing.has(b.defectKind));
+ const report=formatCreativeQaReport({scope:'static+browser',blockers:[...staticReport.blockers,...browserBlockers],warnings:[...staticReport.warnings,...browserReport.warnings],interactions:browserReport.interactions,states:browserReport.states,screenshots:browserReport.screenshots,contactSheets:browserReport.contactSheets??[],motionFilmstrips:browserReport.motionFilmstrips??[],video:browserReport.video??null,checks:{static:staticReport.checks,browser:browserReport.checks}});
  await writeCreativeQaReport(report,options.outputDir);return report;
 }
 

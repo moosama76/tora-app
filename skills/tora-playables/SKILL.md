@@ -7,6 +7,8 @@ description: Create, revise, or review editable playable ads in Tora using its a
 
 Use Tora's existing project service and validated authoring operations. The user's creative request supplies the concept; this skill supplies the workflow and discovery entry point.
 
+**Mandatory Tora-only authoring rule:** Author every scene, interaction, win/lose end card, and exported artifact strictly inside Tora as an editable `tora-native` project via `tora_create` / `tora_compose_starter`, `tora_edit`, `tora_qa`, and `tora_export` (or the equivalent Tora Creation HTTP API). NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or off-engine runtimes. If a requested mechanic is not supported by `tora_capabilities`, stop and report the exact Tora engine gap to the user instead of authoring outside Tora.
+
 ## Load current requirements and capabilities
 
 With connected Tora MCP tools, call `tora_brief` at the start of the task. Read the returned production brief, playable brief, win and CTA guidance, and authoring documentation in full. On re-reads or after context compaction, pass `alreadyRead: [{ name, sha256 }]` using the returned `digests` so unchanged briefs are omitted while any updated file is returned in full. Discover supported contracts cheaply with `tora_capabilities({ summary: true })` followed by `tora_capabilities({ packs: [...], format: "compact" })` (which preserves every range, enum, default, and unit in compact form). Do not invent endpoints or operations.

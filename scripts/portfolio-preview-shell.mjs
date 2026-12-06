@@ -4,6 +4,7 @@ export const gamePreviewOrientations = Object.freeze({
   'traffic-tycoon': 'portrait',
   'mini-golf': 'portrait',
   'sky-blaster': 'portrait',
+  'vector-vault': 'portrait',
 });
 
 export function portfolioPreviewShell({ title, encodedHtml, host, background = '#152838', orientation = 'portrait', editorURL = '../editor/', projectId }) {

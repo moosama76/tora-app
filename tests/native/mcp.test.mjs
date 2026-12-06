@@ -47,10 +47,32 @@ test('MCP exposes current briefs and discoverable native tools from any working 
 
 test('MCP roundtrip preserves edits, revisions, preview and editable exports',async t=>{
  const c=await client(t,{isolatedWorkspace:true}),id='mcp-proof';const created=c.value(await c.call('tora_create',{id,name:'MCP proof'}));
- const operations=[{kind:'createComponent',component:{id:'label',contract:'native.text.v1',transform:[1,0,0,1,70,100],parameters:{text:'MCP roundtrip'}}},{kind:'createComponent',component:{id:'play',contract:'native.button.v1',transform:[1,0,0,1,80,250],parameters:{width:180,height:96}}},{kind:'putVariable',variable:{id:'score',label:'Score',type:'number',initial:0}},{kind:'putBinding',binding:{id:'play.tap',event:{kind:'click',componentId:'play'},actions:[{kind:'add',variableId:'score',value:1}]}}];
+ const operations=[
+  {kind:'createScene',scene:{id:'scene.win',label:'Win',role:'end-card'}},
+  {kind:'createScene',scene:{id:'scene.timeout',label:'Timeout',role:'end-card'}},
+  {kind:'createComponent',component:{id:'label',contract:'native.text.v1',transform:[1,0,0,1,70,100],parameters:{text:'MCP roundtrip'}}},
+  {kind:'createComponent',component:{id:'play',contract:'native.button.v1',transform:[1,0,0,1,80,250],parameters:{width:180,height:96}}},
+  {kind:'putVariable',variable:{id:'score',label:'Score',type:'number',initial:0}},
+  {kind:'putBehavior',behavior:{id:'play.deadline',componentId:'play',kind:'timer',parameters:{seconds:15,repeat:false}}},
+  {kind:'putBinding',binding:{id:'play.tap',event:{kind:'click',componentId:'play'},actions:[{kind:'add',variableId:'score',value:1}]}},
+  {kind:'putBinding',binding:{id:'play.win',event:{kind:'variableChange',variableId:'score'},condition:{variableId:'score',op:'gte',value:2},actions:[{kind:'changeScene',sceneId:'scene.win'}]}},
+  {kind:'putBinding',binding:{id:'play.timeout',event:{kind:'timer',behaviorId:'play.deadline'},condition:{variableId:'score',op:'lt',value:2},actions:[{kind:'changeScene',sceneId:'scene.timeout'}]}},
+  {kind:'createComponent',component:{id:'win.badge',sceneId:'scene.win',contract:'native.ellipse.v1',transform:[1,0,0,1,145,150],parameters:{width:100,height:100,fill:'#ffb703'}}},
+  {kind:'createComponent',component:{id:'win.cta',sceneId:'scene.win',contract:'native.button.v1',transform:[1,0,0,1,85,360],parameters:{width:220,height:84,fill:'#2a9d8f',presentation:'shiny-cta'}}},
+  {kind:'putBehavior',behavior:{id:'win.badge.bob',componentId:'win.badge',kind:'animation',parameters:{property:'y',from:150,to:140,seconds:1,loop:true}}},
+  {kind:'putBehavior',behavior:{id:'win.cta.pulse',componentId:'win.cta',kind:'animation',parameters:{property:'scale',from:1,to:1.04,seconds:1,loop:true}}},
+  {kind:'putBehavior',behavior:{id:'win.confetti',componentId:'win.badge',kind:'emitter',parameters:{shape:'confetti',coverage:'screen',count:36,color:'#ffb703',speed:180,lifetime:1.2}}},
+  {kind:'putBinding',binding:{id:'win.enter',event:{kind:'sceneEnter',sceneId:'scene.win'},actions:[{kind:'emit',behaviorId:'win.confetti'},{kind:'animate',behaviorId:'win.badge.bob'},{kind:'animate',behaviorId:'win.cta.pulse'}]}},
+  {kind:'putBinding',binding:{id:'win.store',event:{kind:'click',componentId:'win.cta'},actions:[{kind:'store'}]}},
+  {kind:'createComponent',component:{id:'timeout.badge',sceneId:'scene.timeout',contract:'native.ellipse.v1',transform:[1,0,0,1,145,150],parameters:{width:100,height:100,fill:'#e76f51'}}},
+  {kind:'createComponent',component:{id:'timeout.cta',sceneId:'scene.timeout',contract:'native.button.v1',transform:[1,0,0,1,85,360],parameters:{width:220,height:84,fill:'#2a9d8f',presentation:'shiny-cta'}}},
+  {kind:'putBehavior',behavior:{id:'timeout.cta.pulse',componentId:'timeout.cta',kind:'animation',parameters:{property:'scale',from:1,to:1.04,seconds:1,loop:true}}},
+  {kind:'putBinding',binding:{id:'timeout.enter',event:{kind:'sceneEnter',sceneId:'scene.timeout'},actions:[{kind:'animate',behaviorId:'timeout.cta.pulse'}]}},
+  {kind:'putBinding',binding:{id:'timeout.store',event:{kind:'click',componentId:'timeout.cta'},actions:[{kind:'store'}]}},
+ ];
  const preview=c.value(await c.call('tora_edit',{id,expected:created.expected,operations,scope:[],previewOnly:true}));assert.equal(preview.status,'PREVIEW');
  assert.deepEqual(c.value(await c.call('tora_inspect',{id})).expected,created.expected);
- const edited=c.value(await c.call('tora_edit',{id,expected:created.expected,operations,scope:['label','play','score','play.tap','play.tap.event']}));assert.equal(edited.status,'COMMITTED');
+ const edited=c.value(await c.call('tora_edit',{id,expected:created.expected,operations,scope:[],scopeCreates:true}));assert.equal(edited.status,'COMMITTED');
  const inspected=c.value(await c.call('tora_inspect',{id,full:true}));assert.equal(inspected.project.components.find(x=>x.id==='label').parameters.text,'MCP roundtrip');
  const stale=await c.call('tora_edit',{id,expected:created.expected,operations,scope:['label']});assert.equal(stale.result.isError,true);assert.match(JSON.stringify(stale.result),/E_NATIVE_STALE/);
  const render=resolve(c.root,'preview.html');c.value(await c.call('tora_render',{id,output:render}));assert.match(await readFile(render,'utf8'),/MCP roundtrip/);

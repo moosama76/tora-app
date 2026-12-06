@@ -132,6 +132,8 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
     ['traffic-tycoon', 'traffic-tycoon', /Traffic Tycoon/i],
     ['mini-golf', 'mini-golf', /Mini Golf/i],
     ['sky-blaster', 'sky-blaster', /Sky Blaster/i],
+    ['vector-vault', 'vector-vault', /Vector Vault/i],
+    ['cube-arrow', 'vector-vault', /Vector Vault/i],
     ['tiny-harvest-win-cta', 'tiny-harvest', /Tiny Harvest/i],
   ]) {
     await page.goto(`${host.origin}/tora/editor/?project=${queryId}`, {waitUntil: 'networkidle'});

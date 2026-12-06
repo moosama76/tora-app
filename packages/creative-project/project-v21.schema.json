@@ -2798,9 +2798,14 @@
                       "opacity",
                       "x",
                       "y",
+                      "z",
+                      "rx",
+                      "ry",
+                      "rz",
                       "scale",
                       "scaleX",
                       "scaleY",
+                      "scaleZ",
                       "rotation"
                     ]
                   },
@@ -4773,6 +4778,128 @@
                   "pitch",
                   "moveSpeed",
                   "lookSensitivity"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "orbit-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "targetX": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "targetY": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "targetZ": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "yaw": {
+                    "type": "number",
+                    "minimum": -6.2832,
+                    "maximum": 6.2832
+                  },
+                  "pitch": {
+                    "type": "number",
+                    "minimum": -1.45,
+                    "maximum": 1.45
+                  },
+                  "distance": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 200
+                  },
+                  "landscapeDistance": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 200
+                  },
+                  "minPitch": {
+                    "type": "number",
+                    "minimum": -1.45,
+                    "maximum": 1.45
+                  },
+                  "maxPitch": {
+                    "type": "number",
+                    "minimum": -1.45,
+                    "maximum": 1.45
+                  },
+                  "minDistance": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 200
+                  },
+                  "maxDistance": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 200
+                  },
+                  "dragSensitivity": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.05
+                  },
+                  "zoomSensitivity": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.05
+                  },
+                  "damping": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 40
+                  },
+                  "dragThresholdPx": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 32
+                  },
+                  "autoRotateSpeed": {
+                    "type": "number",
+                    "minimum": -4,
+                    "maximum": 4
+                  },
+                  "keyboardStep": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1.5
+                  }
+                },
+                "required": [
+                  "targetX",
+                  "targetY",
+                  "targetZ",
+                  "yaw",
+                  "pitch",
+                  "distance"
                 ]
               }
             },

@@ -15,12 +15,14 @@ const DEMO_ASSET_PLANS=Object.freeze({
  'traffic-tycoon':['assets/tora-traffic/plan.json','assets/tora-traffic/audio-plan.json'],
  'mini-golf':['assets/tora-golf/plan.json','assets/tora-golf/audio-plan.json'],
  'sky-blaster':['assets/tora-fps/plan.json','assets/tora-fps/audio-plan.json'],
+ 'vector-vault':['assets/tora-vault/plan.json','assets/tora-vault/audio-plan.json'],
 });
 
 export const DEMO_ALIASES=Object.freeze({
  'tiny-harvest-win-cta':'tiny-harvest',
  'cyber-arena':'sky-blaster',
  'fps-arena':'sky-blaster',
+ 'cube-arrow':'vector-vault',
 });
 
 export const DEMO_PROJECTS=Object.freeze([
@@ -55,6 +57,14 @@ export const DEMO_PROJECTS=Object.freeze([
   tagline:'Aim, lock on, and clear flying security bots across twilight floating sky islands.',
   defaultOrientation:'portrait',
   previewBackground:'#241c4a',
+ }),
+ Object.freeze({
+  id:'vector-vault',
+  name:'Vector Vault 3D',
+  genre:'3D WebGL2 cube puzzle',
+  tagline:'Orbit the 3D cube in 360°, clear all 12 directional locks before time runs out, and unlock the core.',
+  defaultOrientation:'portrait',
+  previewBackground:'#0c1424',
  }),
 ]);
 

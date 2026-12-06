@@ -1,0 +1,149 @@
+{
+  "format": "tora-native-3d-asset-plan-1",
+  "source": {
+    "id": "kenney-ui-pack-sci-fi",
+    "author": "Kenney",
+    "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "styleFamily": "kenney-ui-pack-sci-fi",
+    "attributionRequired": false,
+    "packs": [
+      {
+        "id": "ui-pack-sci-fi",
+        "url": "https://kenney.nl/assets/ui-pack-sci-fi",
+        "sha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+        "licenseFile": "assets/tora-fps/licenses/ui-pack-sci-fi.txt"
+      },
+      {
+        "id": "game-icons",
+        "url": "https://kenney.nl/assets/game-icons",
+        "sha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+        "licenseFile": "assets/tora-fps/licenses/game-icons.txt"
+      }
+    ]
+  },
+  "visualDirection": "Dark obsidian & emerald 3D WebGL2 orbitable cube-arrow vault puzzle built with native PBR geometry, orbit-3d camera control, depth-aware 3D tap picking, and Kenney CC0 UI Pack Sci-Fi HUD and debrief chrome.",
+  "files": [
+    {
+      "id": "vault.ui.hud",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/hud-panel.png",
+      "bytes": 2044,
+      "sha256": "sha256:d298a1c58cceef14d40174a3c1d76ad946ab98d72c92820b3c28c91922935f6c",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:fa00e10a71c95e37889d46d791a29f61811c79531ab81a146bf08d254d9eb5a2"
+      }
+    },
+    {
+      "id": "vault.ui.win",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/win-panel.png",
+      "bytes": 2053,
+      "sha256": "sha256:29cbf3bf2caebb80e9fc34a2a678c4e620ef83494f6472d4db778d0b260dc96a",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Green/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:5490f738d7bf4bf474be3891b0e4fa3e65dfa1ed504adde5966e57607129b4b0"
+      }
+    },
+    {
+      "id": "vault.ui.timeout",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/timeout-panel.png",
+      "bytes": 2058,
+      "sha256": "sha256:93da91e7993e4c749b3e9faa30b731586fd05cefdbbee3724f3e1a40c60bb893",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Red/Double/button_square_header_blade_rectangle_screws.png",
+        "sourceSha256": "sha256:dc29695dbbf7d976825847d5327df4fdff6aa5c29e72769a4370adc3523f994c"
+      }
+    },
+    {
+      "id": "vault.ui.bar.track",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/bar-track.png",
+      "bytes": 1243,
+      "sha256": "sha256:ce521e4e999c0e5b2d89268ef1be6c1ca2c82aee0a0f1b3da85dc73e19d8142d",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/bar_shadow_round_outline_large.png",
+        "sourceSha256": "sha256:478f2ac0aed05dc58644910cc1d7a495580a3a41f7cd98f7d816fbe3edda7e3f"
+      }
+    },
+    {
+      "id": "vault.ui.bar.fill",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/bar-cyan.png",
+      "bytes": 1798,
+      "sha256": "sha256:1f3a2df1d60f3049a485a22cc7e5b95cbd7ff5fe1807af3ac4a4168091c751f2",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Blue/Double/bar_round_gloss_large.png",
+        "sourceSha256": "sha256:af13ccda23a736cdf18049cbe05586178e7cde8fddb5617bcf19cd5b10fcc3b9"
+      }
+    },
+    {
+      "id": "vault.ui.badge",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/badge-frame.png",
+      "bytes": 1602,
+      "sha256": "sha256:3c41da46d2fffc0af8e13ce412b7d903825d2c334f1ceb0efe8356e345a64e3f",
+      "sourcePack": "ui-pack-sci-fi",
+      "sourceUrl": "https://kenney.nl/assets/ui-pack-sci-fi",
+      "archiveSha256": "sha256:4ae5a4949b71ba6c08bfb4d4708b3880915782f7deae7bc5872e1d56f0a668af",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "ui-pack-sci-fi/PNG/Extra/Double/panel_glass_notches.png",
+        "sourceSha256": "sha256:3e8dd90c8e44f1c1729ce8d304656c64c8b467985584f9a9394f5631a204f51a"
+      }
+    },
+    {
+      "id": "vault.icon.medal",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/icon-medal.png",
+      "bytes": 911,
+      "sha256": "sha256:8cc4f212481b2cf5da328b925b7172e020e4065a2ed6aae41defa523e36dc781",
+      "sourcePack": "game-icons",
+      "sourceUrl": "https://kenney.nl/assets/game-icons",
+      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "game-icons/PNG/White/2x/medal1.png",
+        "sourceSha256": "sha256:1fc2223c740227f97094a3ed8512b00f26ef58b60830ee1f6cb415dca2a90bf2"
+      }
+    },
+    {
+      "id": "vault.icon.warning",
+      "mime": "image/png",
+      "file": "assets/tora-fps/2d/icon-warning.png",
+      "bytes": 931,
+      "sha256": "sha256:dece546e3f3ebdf1aa4e5612399ff06bd4e8818b1959a69b49f1d5b27a9cd3e4",
+      "sourcePack": "game-icons",
+      "sourceUrl": "https://kenney.nl/assets/game-icons",
+      "archiveSha256": "sha256:7a86d8d58e0b851e22004b3c70bf90b003632bbf9ac633424daa3bb17d9e7e4e",
+      "processing": {
+        "kind": "png-strip-metadata",
+        "sourceFile": "game-icons/PNG/White/2x/warning.png",
+        "sourceSha256": "sha256:dcd64b5bbf8073c222581e7da1ce74ad29d64762345ff5825300b823b3fba8f5"
+      }
+    }
+  ]
+}

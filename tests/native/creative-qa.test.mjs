@@ -368,13 +368,75 @@ test('static preflight blocks basic end cards, unshiny or unanimated CTAs, missi
  const shinyOnly=await runStaticPreflight(weak,{catalog:null});
  assert.ok(kinds(shinyOnly).includes('end-card-cta-static'));
 
- // Add looping CTA animation, celebratory hero motion, full-screen confetti, and high-res hero art
+ // Add looping CTA animation, celebratory hero motion, full-screen confetti, high-res hero art,
+ // and a reachable lose/timeout end card with artwork and a shiny animated Store CTA.
  weak.gameplay.push(
   {id:'win.cta.pulse',componentId:'win.cta',kind:'animation',parameters:{property:'y',from:460,to:466,seconds:1,loop:true}},
   {id:'win.hero.bob',componentId:'win.hero',kind:'animation',parameters:{property:'y',from:240,to:248,seconds:1.1,loop:true}},
+  {id:'play.deadline',componentId:'play.trigger',kind:'timer',parameters:{seconds:20,repeat:false}},
+  {id:'timeout.cta.pulse',componentId:'timeout.cta',kind:'animation',parameters:{property:'y',from:460,to:466,seconds:1,loop:true}},
  );
  weak.gameplay.find(b=>b.id==='win.burst').parameters={shape:'confetti',coverage:'screen',count:60,color:'#ffd166',speed:140};
  weak.assets[0].data=fakePngHeader(320,200);
+ weak.scenes.push({id:'scene.timeout',label:'Timeout',role:'end-card'});
+ weak.components.push(
+  {id:'play.trigger',contract:'native.button.v1',sceneId:'scene.play',parameters:{width:180,height:64}},
+  {id:'timeout.hero',contract:'native.image.v1',sceneId:'scene.timeout',parameters:{width:220,height:140,smoothing:true},assetSlots:[{slotId:'source',assetId:'hero.tiny'}]},
+  {id:'timeout.cta',contract:'native.button.v1',sceneId:'scene.timeout',parameters:{width:240,height:56,presentation:'shiny-cta'}},
+  {id:'timeout.cta.label',parentId:'timeout.cta',contract:'native.text.v1',sceneId:'scene.timeout',parameters:{width:240,height:56,text:'INSTALL'}},
+ );
+ weak.events.push(
+  {id:'play.trigger.click',kind:'click',componentId:'play.trigger'},
+  {id:'play.deadline.fire',kind:'timer',behaviorId:'play.deadline'},
+  {id:'timeout.cta.click',kind:'click',componentId:'timeout.cta'},
+ );
+ weak.eventBindings.push(
+  {id:'play.win',eventId:'play.trigger.click',actions:[{kind:'changeScene',sceneId:'scene.win'}]},
+  {id:'play.timeout',eventId:'play.deadline.fire',actions:[{kind:'changeScene',sceneId:'scene.timeout'}]},
+  {id:'timeout.store',eventId:'timeout.cta.click',actions:[{kind:'store'}]},
+ );
  const fixed=await runStaticPreflight(weak,{catalog:null});
  assert.equal(fixed.ok,true,JSON.stringify(fixed.blockers));
+});
+
+test('static preflight blocks missing lose/timeout scene, missing win scene, unreachable end cards, and end cards missing a Store CTA',async()=>{
+ const noEndCards=interactiveProject();
+ const blockedBare=await runStaticPreflight(noEndCards,{catalog:null,requireEndCards:true});
+ assert.equal(blockedBare.ok,false);
+ assert.ok(kinds(blockedBare).includes('store-cta-missing'));
+ assert.ok(kinds(blockedBare).includes('end-card-win-missing'));
+ assert.ok(kinds(blockedBare).includes('end-card-loss-missing'));
+
+ const winOnly=interactiveProject();
+ winOnly.scenes.push({id:'scene.win',label:'Win',role:'end-card'});
+ winOnly.components.push(
+  {id:'win.badge',contract:'native.ellipse.v1',sceneId:'scene.win',parameters:{width:90,height:90,fill:'#ffd166'}},
+  {id:'win.cta',contract:'native.button.v1',sceneId:'scene.win',parameters:{width:240,height:56,presentation:'shiny-cta'}},
+ );
+ winOnly.gameplay.push(
+  {id:'win.badge.bob',componentId:'win.badge',kind:'animation',parameters:{property:'y',from:120,to:110,seconds:1,loop:true}},
+  {id:'win.cta.pulse',componentId:'win.cta',kind:'animation',parameters:{property:'scale',from:1,to:1.05,seconds:1,loop:true}},
+  {id:'win.confetti',componentId:'win.badge',kind:'emitter',parameters:{shape:'confetti',coverage:'screen',count:40,color:'#ffd166',speed:140}},
+ );
+ winOnly.events.push(
+  {id:'win.enter',kind:'sceneEnter',sceneId:'scene.win'},
+  {id:'win.cta.click',kind:'click',componentId:'win.cta'},
+ );
+ winOnly.eventBindings.push(
+  {id:'go.win',eventId:'generic.primary.click',actions:[{kind:'changeScene',sceneId:'scene.win'}]},
+  {id:'win.celebrate',eventId:'win.enter',actions:[{kind:'emit',behaviorId:'win.confetti'}]},
+  {id:'win.store',eventId:'win.cta.click',actions:[{kind:'store'}]},
+ );
+ const missingLoss=await runStaticPreflight(winOnly,{catalog:null});
+ assert.equal(missingLoss.ok,false);
+ assert.deepEqual(kinds(missingLoss),['end-card-loss-missing']);
+
+ // Adding an unreachable lose scene with no Store CTA and no visual artwork is still blocked on all three defects!
+ winOnly.scenes.push({id:'scene.loss',label:'Vault Sealed',role:'end-card'});
+ winOnly.components.push({id:'loss.title',contract:'native.text.v1',sceneId:'scene.loss',parameters:{width:260,height:48,text:'VAULT SEALED'}});
+ const weakLoss=await runStaticPreflight(winOnly,{catalog:null});
+ assert.equal(weakLoss.ok,false);
+ assert.ok(kinds(weakLoss).includes('end-card-loss-unreachable'));
+ assert.ok(kinds(weakLoss).includes('end-card-loss-cta-missing'));
+ assert.ok(kinds(weakLoss).includes('end-card-too-basic'));
 });

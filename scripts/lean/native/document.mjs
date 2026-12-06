@@ -38,7 +38,7 @@ export function validateDocument(p){
  for(const slot of c.assetSlots)if(isMesh||['native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.stage3d.v1'].includes(c.contract))check(validSlotMime(c,slot.slotId,p.assets.find(a=>a.id===slot.assetId).mime),'E_NATIVE_ASSET_MIME',ctx);
  if(isMesh){if(['mesh','model'].includes(c.parameters.primitive))check(c.assetSlots.some(a=>a.slotId==='source'),'E_NATIVE_ASSET',{...ctx,reason:'mesh_primitive_requires_asset_slot'});if(c.parameters.dropShadowOf){const target=g.byId.get(c.parameters.dropShadowOf);check(target?.contract==='native.mesh3d.v1'&&target.sceneId===c.sceneId,'E_NATIVE_REFERENCE',{...ctx,dropShadowOf:c.parameters.dropShadowOf,reason:'invalid_drop_shadow_target'});}}if(c.contract==='native.stage3d.v1'&&c.parameters.followTargetId){const target=g.byId.get(c.parameters.followTargetId);check(target?.contract==='native.mesh3d.v1'&&target.sceneId===c.sceneId,'E_NATIVE_REFERENCE',{...ctx,followTargetId:c.parameters.followTargetId,reason:'invalid_follow_target'});}if(c.contract==='native.text.v1')for(const m of c.parameters.text.matchAll(/\{\{([a-z0-9_.-]+)\}\}/g))check(vars.has(m[1]),'E_NATIVE_REFERENCE',{...ctx,variableId:m[1],reason:'missing_interpolated_variable'});}
  for(const v of p.variables)check(exact(v,['id','label','type','initial'])&&typeof v.label==='string'&&v.label.length<=80&&['number','boolean','string'].includes(v.type)&&typeof v.initial===v.type&&(v.type!=='number'||Number.isFinite(v.initial))&&(v.type!=='string'||v.initial.length<=512),'E_NATIVE_VARIABLE',{variableId:v.id,type:v.type,reason:'invalid_variable'});
- for(const b of p.gameplay){const bctx={behaviorId:b.id,componentId:b.componentId,kind:b.kind};check(exact(b,['id','componentId','kind','parameters'])&&g.byId.has(b.componentId)&&behaviors[b.kind],'E_NATIVE_BEHAVIOR',{...bctx,reason:!behaviors[b.kind]?'unknown_behavior_kind':!g.byId.has(b.componentId)?'missing_behavior_component':'invalid_behavior_fields'});properties(behaviors[b.kind],b.parameters,bctx);if(b.kind==='animation'&&b.parameters.fromCurrent)check(['x','y','opacity'].includes(b.parameters.property),'E_NATIVE_PROPERTY',{...bctx,key:'property',value:b.parameters.property,reason:'fromCurrent_requires_x_y_or_opacity'});
+ for(const b of p.gameplay){const bctx={behaviorId:b.id,componentId:b.componentId,kind:b.kind};check(exact(b,['id','componentId','kind','parameters'])&&g.byId.has(b.componentId)&&behaviors[b.kind],'E_NATIVE_BEHAVIOR',{...bctx,reason:!behaviors[b.kind]?'unknown_behavior_kind':!g.byId.has(b.componentId)?'missing_behavior_component':'invalid_behavior_fields'});properties(behaviors[b.kind],b.parameters,bctx);if(b.kind==='animation'){const animOwner=g.byId.get(b.componentId),isMesh3d=animOwner.contract==='native.mesh3d.v1';if(['z','rx','ry','rz','scaleZ'].includes(b.parameters.property))check(isMesh3d,'E_NATIVE_PROPERTY',{...bctx,key:'property',value:b.parameters.property,reason:'mesh3d_only_animation_property'});if(b.parameters.fromCurrent)check((isMesh3d?['x','y','z','rx','ry','rz','opacity']:['x','y','opacity']).includes(b.parameters.property),'E_NATIVE_PROPERTY',{...bctx,key:'property',value:b.parameters.property,reason:'fromCurrent_requires_x_y_or_opacity'});}
   if(b.kind==='emitter'&&b.parameters.origin==='contact-3d'){
    const owner=g.byId.get(b.componentId);
    check(owner.contract==='native.mesh3d.v1'&&b.parameters.coverage!=='screen'&&[undefined,'circle','confetti'].includes(b.parameters.shape),'E_NATIVE_PROPERTY',
@@ -62,11 +62,17 @@ export function validateDocument(p){
   }
   if(b.kind==='fps-controller-3d'){
    const owner=g.byId.get(b.componentId);
-   check(owner.contract==='native.stage3d.v1'&&p.gameplay.filter(other=>other.kind==='fps-controller-3d'&&other.componentId===owner.id).length===1,'E_NATIVE_PHYSICS');
+   check(owner.contract==='native.stage3d.v1'&&p.gameplay.filter(other=>other.kind==='fps-controller-3d'&&other.componentId===owner.id).length===1&&!p.gameplay.some(other=>other.kind==='orbit-3d'&&other.componentId===owner.id),'E_NATIVE_PHYSICS');
    check((b.parameters.minPitch??-.75)<=(b.parameters.maxPitch??.75),'E_NATIVE_PROPERTY');
    check(b.parameters.minYaw===undefined||b.parameters.maxYaw===undefined||b.parameters.minYaw<=b.parameters.maxYaw,'E_NATIVE_PROPERTY');
    for(const key of ['joystickBehaviorId','aimJoystickBehaviorId'])if(b.parameters[key]){const joy=bs.get(b.parameters[key]);check(joy?.kind==='virtual-joystick'&&g.byId.get(joy.componentId)?.sceneId===owner.sceneId,'E_NATIVE_REFERENCE');}
    for(const key of ['moveXVariableId','moveYVariableId'])if(b.parameters[key]!==undefined)check(vars.get(b.parameters[key])?.type==='number','E_NATIVE_REFERENCE');
+  }
+  if(b.kind==='orbit-3d'){
+   const owner=g.byId.get(b.componentId);
+   check(owner.contract==='native.stage3d.v1'&&p.gameplay.filter(other=>other.kind==='orbit-3d'&&other.componentId===owner.id).length===1&&!p.gameplay.some(other=>other.kind==='fps-controller-3d'&&other.componentId===owner.id),'E_NATIVE_PHYSICS');
+   check((b.parameters.minPitch??-1.35)<=(b.parameters.maxPitch??1.35),'E_NATIVE_PROPERTY');
+   check((b.parameters.minDistance??3)<=(b.parameters.maxDistance??16),'E_NATIVE_PROPERTY');
   }
   if(b.kind==='virtual-joystick'){
    const owner=g.byId.get(b.componentId);

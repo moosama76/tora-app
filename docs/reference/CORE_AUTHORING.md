@@ -2,6 +2,10 @@
 
 Native projects are editable Creative Project `2.1.0` documents running on `tora-native/1.0.0`. Authors supply declarative records only: no functions, property paths, executable JavaScript, custom shaders, or runtime source.
 
+## Mandatory Tora-only rule (no off-engine HTML)
+
+Every playable ad authored with Tora MUST be created, edited, QA'd, and exported exclusively through Tora's native pipeline (`tora_create` / `tora_compose_starter`, `tora_edit`, `tora_qa`, and `tora_export`) so the result is a real, editable `.tora.json` project running on `tora-native`. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or custom game loops outside Tora. If a requested mechanic cannot be expressed using the contracts, behaviors, events, and actions reported by `tora_capabilities`, STOP and report the exact missing Tora engine capability to the user rather than silently falling back to off-engine HTML.
+
 ## Required workflow
 
 1. Read the production, playable, win/CTA, and UI briefs returned with this guide. They remain authoritative.

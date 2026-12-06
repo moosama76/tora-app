@@ -1,0 +1,132 @@
+{
+  "format": "tora-game-audio-plan-1",
+  "files": [
+    {
+      "id": "vault.audio.ambient",
+      "role": "ambient",
+      "file": "assets/tora-vault/audio/ambient.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 64261,
+      "sha256": "sha256:7cddb3abb2890167102e11154235b5a4d8e348add94bca29c4e3f38bc1f8424d",
+      "durationSec": 16.065313,
+      "trimmedDurationSec": 16.008563,
+      "pitchContour": "flat",
+      "peakDbfs": -1.737233,
+      "rights": "3xBlast; CC0-1.0; https://opengameart.org/content/7-pop-punk-chiptune-tracks; attribution required: no",
+      "provenance": {
+        "sourceId": "3xblast-pop-punk-chiptune",
+        "sourceFiles": [
+          "assets/free-audio/arcade-pop/source/3xBlast - A Band of Jellyfish (Looped).ogg"
+        ],
+        "sourceHashes": [
+          "sha256:1a346766b8d628d2fee6710559ace9e37bc6cff78d0dbf806fb5172bd96cf1fe"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 32
+      }
+    },
+    {
+      "id": "vault.audio.release",
+      "role": "reward",
+      "file": "assets/tora-vault/audio/release.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 2351,
+      "sha256": "sha256:4f662f9f92e8b0e09fd1393c12466a627bd0d6fd80ad61cda16ada59cf5bfe65",
+      "durationSec": 0.391813,
+      "trimmedDurationSec": 0.298125,
+      "pitchContour": "flat",
+      "peakDbfs": -3.204951,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/interface-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-interface-sounds",
+        "sourceFiles": [
+          "assets/kenney-harvest/source/interface-sounds/Audio/confirmation_003.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:3091bf0be0497f825769ee0733ca7bdc3bcd59bd6c6e8f2ba8f93d580ff38022"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "vault.audio.blocked",
+      "role": "reject",
+      "file": "assets/tora-vault/audio/blocked.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 1254,
+      "sha256": "sha256:e6e05ee333664cd195ca8f2e3ae64ea265658a18c1e36787e74ccce39b2757be",
+      "durationSec": 0.208937,
+      "trimmedDurationSec": 0.141,
+      "pitchContour": "indeterminate",
+      "peakDbfs": -1.950269,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/interface-sounds; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-interface-sounds",
+        "sourceFiles": [
+          "assets/kenney-harvest/source/interface-sounds/Audio/error_008.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:eba17ecb2a426bfd4a8a6acff5f8a86202b6424a77af0fd842e37809a1ab6d81"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "vault.audio.win",
+      "role": "win",
+      "file": "assets/tora-vault/audio/win.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 11285,
+      "sha256": "sha256:0e9a069cad642ee13dd87f4fd5e499b26ba972fd18be6f3708cda7c425df6848",
+      "durationSec": 1.880812,
+      "trimmedDurationSec": 1.797125,
+      "pitchContour": "flat",
+      "peakDbfs": -1.898332,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/music-jingles; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-music-jingles",
+        "sourceFiles": [
+          "assets/kenney-harvest/source/music-jingles/OGG/jingles_STEEL/jingles_STEEL00.ogg",
+          "assets/kenney-harvest/source/music-jingles/OGG/jingles_STEEL/jingles_STEEL16.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:8799eb726d784ae0aa1a9df80648a873ac60015bc00aea12c8e2dd1431a2bd7d",
+          "sha256:03f2048dc74dae100bc29b8cd59b4497ac7a057dae32c207916495c5dc214083"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    },
+    {
+      "id": "vault.audio.loss",
+      "role": "loss",
+      "file": "assets/tora-vault/audio/loss.mp3",
+      "mime": "audio/mpeg",
+      "bytes": 9717,
+      "sha256": "sha256:bb5103a7c1d8554d7d89a5a5da42cd6be811c9f9bae0d36cae01b582420cc490",
+      "durationSec": 1.619563,
+      "trimmedDurationSec": 1.554062,
+      "pitchContour": "falling",
+      "peakDbfs": -1.756356,
+      "rights": "Kenney; CC0-1.0; https://kenney.nl/assets/music-jingles; attribution required: no",
+      "provenance": {
+        "sourceId": "kenney-music-jingles",
+        "sourceFiles": [
+          "assets/kenney-harvest/source/music-jingles/OGG/jingles_STEEL/jingles_STEEL07.ogg"
+        ],
+        "sourceHashes": [
+          "sha256:206b5cb18870c1faa393047cb857eda28441b9682380c9eb5910119ea04c2ece"
+        ],
+        "license": "CC0-1.0",
+        "tool": "GStreamer lamemp3enc",
+        "bitrateKbps": 48
+      }
+    }
+  ]
+}

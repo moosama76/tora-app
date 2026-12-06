@@ -105,7 +105,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const overrides=new Map(),timers=new Map(),runtimeNodes=new Map(),spriteMotion=new Map(),audioSources=new Set(),decodedAudio=new Map(),decodedLoopAudio=new Map(),loopingAudio=new Set(),pendingLoopAudio=new Map(),audioVoices=new Map(),audioCooldowns=new Map(),audioPitchCounts=new Map(),pressStates=new Map(),matchCells=new Map();let audioEpoch=0,blockedAudio=0,matchSelected,matchGesture,hostVolume=1,lastEndScene;
  const matchBoards=new Map(),matchArtwork=new Map(),physicsBodies=new Map(),pathNetworks=new Map(),oscillations=new Map(),meterStates=new Map(),cameraStates=new Map(),dropOccupancy=createDropOccupancy(),gestureTweens=createGestureTweens(),dragOrigins=new Map(),swipeCooldowns=new Map(),instanceEngine=createInstanceSteering(seedFromText(project.projectId)),maskStates=new Map(),strokeStates=new Map(),pathFollowers=new Map(),brokenJoints=new Set(),joysticks=new Map();let aiming,currentRenderScale=1,currentRenderDpr=1,gestureInput,hoverDrop,lastPointer={x:0,y:0},continuousInput,strokeWallBodies=[],activeJoints=[];
  /* 3d:start */
- const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),projected3dBounds=new Map(),resolvedAnchors3d=new Map(),fpsStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,stage3dMgr;
+ const bodies3d=new Map(),oscillations3d=new Map(),projected3d=new Map(),projected3dBounds=new Map(),resolvedAnchors3d=new Map(),fpsStates=new Map(),orbitStates=new Map(),fullBleed3dIds=new Set();let aiming3d,activeLook,activeOrbit,stage3dMgr;
  const uiAnchors3d=new Map(project.gameplay.filter(behavior=>behavior.kind==='ui-anchor-3d').map(behavior=>[behavior.componentId,behavior.parameters]));
  if(project.components.some(c=>c.contract==='native.stage3d.v1'))stage3dMgr=createStage3dManager(project,assets,()=>{if(!destroyed)Promise.resolve().then(()=>{if(!destroyed)render();});},overrides);
  /* 3d:end */
@@ -115,6 +115,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  /* 3d:start */
  const cancelAim3d=pointerId=>{if(!aiming3d||(pointerId!==undefined&&aiming3d.pointerId!==pointerId))return false;const id=aiming3d.pointerId;if(aiming3d.behavior.parameters.powerVariableId)variables[aiming3d.behavior.parameters.powerVariableId]=0;stage3dMgr?.getStage(byId.get(aiming3d.stageId))?.setGuide([]);aiming3d=undefined;try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture?.(id);}catch{/* Capture may already have been released by the host. */}return true;};
  const cancelLook3d=pointerId=>{if(!activeLook||(pointerId!==undefined&&activeLook.pointerId!==pointerId))return false;const id=activeLook.pointerId;activeLook=undefined;try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture?.(id);}catch{/* Capture may already have been released by the host. */}return true;};
+ const cancelOrbit3d=pointerId=>{if(!activeOrbit||(pointerId!==undefined&&!activeOrbit.pointers.has(pointerId)))return false;const ids=pointerId===undefined?[...activeOrbit.pointers.keys()]:[pointerId];for(const id of ids){activeOrbit.pointers.delete(id);try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture?.(id);}catch{/* Capture may already have been released by the host. */}}const st=orbitStates.get(activeOrbit.stageId);if(activeOrbit.pointers.size===0){if(st)st.dragging=false;activeOrbit=undefined;}else{const [[nextId,pt]]=activeOrbit.pointers.entries();activeOrbit.primaryPointerId=nextId;activeOrbit.last=pt;activeOrbit.pinchDist=0;}return true;};
  /* 3d:end */
  const writeJoystickVars=j=>{const p=j.behavior.parameters;if(p.axisXVariableId)variables[p.axisXVariableId]=j.nx;if(p.axisYVariableId)variables[p.axisYVariableId]=j.ny;if(p.magnitudeVariableId)variables[p.magnitudeVariableId]=j.magnitude;if(p.angleVariableId&&j.magnitude>0)variables[p.angleVariableId]=j.angle;};
  const cancelJoysticks=(pointerId,emitEnd=false)=>{for(const j of joysticks.values()){if(j.pointerId===null||(pointerId!==undefined&&j.pointerId!==pointerId))continue;const id=j.pointerId;j.pointerId=null;j.nx=0;j.ny=0;j.magnitude=0;j.knobX=j.origin.x;j.knobY=j.origin.y;writeJoystickVars(j);try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture?.(id);}catch{/* Capture may already have been released by the host. */}if(emitEnd)emit(instanceEvent('joystickEnd',j.c));}};
@@ -124,7 +125,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  const prototypeOwner=c=>{while(c){if(c.prototype)return c.id;c=object(c.parentId);}return undefined;};
  const state=()=>({viewport:viewport(),components:Object.fromEntries([...overrides].map(([id,value])=>[id,{...value,parameters:{...value.parameters}}])),mode:edit?'edit':'play',scene,variables:{...variables},time,instances:instances.map(i=>({id:i.id,prototypeId:i.prototypeId,x:i.transform[4],y:i.transform[5],...instanceEngine.snapshot(i.id)})),particles:particles.length,animations:animations.length,contacts:contacts.size,spriteFrames:Object.fromEntries([...spriteMotion].map(([key,value])=>[key,value.frame??0])),input:{dragging:Boolean(drag),pointerId:drag?.pointerId??gestureInput?.pointerId??null,pressed:pressed??null,holding:Boolean(gestureInput?.holds.length),occupancy:dropOccupancy.snapshot(),joysticks:Object.fromEntries([...joysticks].map(([id,j])=>[id,{active:j.pointerId!==null,x:j.nx,y:j.ny,magnitude:j.magnitude,angle:j.angle}]))},feedback:{presses:pressStates.size,floatingTexts:floatingTexts.length,flashes:screenFlashes.length,shaking:Boolean(shake),tutorialHands:activeTutorialHands},match:{boards:Object.fromEntries([...matchBoards].map(([id,board])=>[id,board.snapshot()])),selected:matchSelected??null,cells:[...matchCells].map(([id,cell])=>({id,...cell}))},physics:physicsSnapshot(),/* 3d:start */physics3d:physics3dSnapshot(),model3d:stage3dMgr?.modelStatus(),/* 3d:end */paths:Object.fromEntries([...pathNetworks].map(([id,network])=>[id,network.snapshot()])),canvas:{masks:Object.fromEntries([...maskStates].map(([id,mask])=>[id,{progress:mask.progress}])),strokes:Object.fromEntries([...strokeStates].map(([id,store])=>[id,store.strokes.length])),walls:strokeWallBodies.length,joints:activeJoints.filter(joint=>!joint.broken).length},audio:{state:audio?.state??'locked',voices:audioSources.size,blocked:blockedAudio},network:{target:network,ready:networkReady,visible:networkVisible,started,closed,hostVolume},diagnostics:[...diagnostics]});
  const running=()=>!edit&&!paused&&!document.hidden&&networkReady&&networkVisible&&started&&!closed;
- const cancelInput=()=>{pendingStore=undefined;cancelAim();/* 3d:start */cancelAim3d();cancelLook3d();/* 3d:end */cancelJoysticks();cancelDrag();gestureInput=undefined;hoverDrop=undefined;continuousInput=undefined;for(const store of strokeStates.values())store.cancel();gestureTweens.clear();matchGesture=undefined;for(const board of matchBoards.values())board.cancelSelection();if(matchBoards.size)matchSelected=undefined;pressed=undefined;pressPointerId=undefined;pressStates.clear();};
+ const cancelInput=()=>{pendingStore=undefined;cancelAim();/* 3d:start */cancelAim3d();cancelLook3d();cancelOrbit3d();/* 3d:end */cancelJoysticks();cancelDrag();gestureInput=undefined;hoverDrop=undefined;continuousInput=undefined;for(const store of strokeStates.values())store.cancel();gestureTweens.clear();matchGesture=undefined;for(const board of matchBoards.values())board.cancelSelection();if(matchBoards.size)matchSelected=undefined;pressed=undefined;pressPointerId=undefined;pressStates.clear();};
  const diagnose=message=>{halted=true;diagnostics.push(message);diagnostics=diagnostics.slice(-16);queue=[];};
  const rawProps=c=>({...c.parameters,...(c.prototypeId?overrides.get(c.prototypeId)?.parameters:{}),...overrides.get(c.runtimeId??c.id)?.parameters});
  function props(c){
@@ -457,9 +458,85 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }});
   for(const body of bodies)if(body.captured)body.captureElapsed=(body.captureElapsed??0)+dt;
   tickFps3d(dt,walls);
+  tickOrbit3d(dt);
   stage3dMgr.stepAnimations(dt,(compId,sourceId,clipName)=>{
    emit({kind:'modelAnimationEnd',componentId:sourceId,...(compId!==sourceId?{selfInstanceId:compId,instanceId:compId}:{}),clipName});
   });
+ }
+ function ensureOrbitState(behavior){
+  let st=orbitStates.get(behavior.componentId);
+  if(!st){
+   const p=behavior.parameters,stage=viewport(),minD=p.minDistance??3,maxD=p.maxDistance??16;
+   const baseDist=stage.landscape?(p.landscapeDistance??p.distance):p.distance;
+   const dist=Math.max(minD,Math.min(maxD,baseDist));
+   st={behavior,targetX:p.targetX,targetY:p.targetY,targetZ:p.targetZ,yaw:p.yaw,pitch:p.pitch,targetYaw:p.yaw,targetPitch:p.pitch,distance:dist,targetDistance:dist,zoomFactor:1,dragging:false};
+   orbitStates.set(behavior.componentId,st);
+  }
+  return st;
+ }
+ function initOrbitControllers(){
+  for(const behavior of project.gameplay.filter(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene))ensureOrbitState(behavior);
+ }
+ function orbitPoseFor(stageComp){
+  const st=orbitStates.get(stageComp.id);if(!st)return undefined;
+  const p=st.behavior.parameters,stage=viewport(),minD=p.minDistance??3,maxD=p.maxDistance??16;
+  const baseDist=stage.landscape?(p.landscapeDistance??p.distance):p.distance;
+  const desired=Math.max(minD,Math.min(maxD,baseDist*st.zoomFactor));
+  if(st.lastLandscape!==undefined&&st.lastLandscape!==stage.landscape)st.distance=desired;
+  st.lastLandscape=stage.landscape;
+  st.targetDistance=desired;
+  return {targetX:st.targetX,targetY:st.targetY,targetZ:st.targetZ,yaw:st.yaw,pitch:st.pitch,distance:st.distance};
+ }
+ function tickOrbit3d(dt){
+  for(const behavior of project.gameplay.filter(b=>b.kind==='orbit-3d')){
+   const stageComp=byId.get(behavior.componentId);if(!stageComp||stageComp.sceneId!==scene)continue;
+   const st=ensureOrbitState(behavior),p=behavior.parameters,stage=viewport(),minD=p.minDistance??3,maxD=p.maxDistance??16;
+   const baseDist=stage.landscape?(p.landscapeDistance??p.distance):p.distance;
+   st.targetDistance=Math.max(minD,Math.min(maxD,baseDist*st.zoomFactor));
+   if(p.autoRotateSpeed&&!st.dragging&&!reducedMotion?.matches&&dt>0)st.targetYaw+=p.autoRotateSpeed*dt;
+   const damp=p.damping??12;
+   if(damp<=0||reducedMotion?.matches||dt<=0){
+    st.yaw=st.targetYaw;st.pitch=st.targetPitch;st.distance=st.targetDistance;
+   }else{
+    const alpha=1-Math.exp(-damp*dt);
+    st.yaw+=(st.targetYaw-st.yaw)*alpha;
+    st.pitch+=(st.targetPitch-st.pitch)*alpha;
+    st.distance+=(st.targetDistance-st.distance)*alpha;
+   }
+  }
+ }
+ function stage3dNdc(stageComp,p){
+  const sp=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
+  const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
+  const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:sp.width*sx,worldHeight:useBleed?prev.lastHeight:sp.height*sy,designHeight:useBleed?prev.lastDesignH:sp.height*sy});
+  let ndcX,ndcY;
+  if(useBleed){
+   ndcX=(p.x-prev.lastX)/Math.max(1,prev.lastWidth)*2-1;
+   ndcY=1-(p.y-prev.lastY)/Math.max(1,prev.lastHeight)*2;
+  }else{
+   const local=point(inverseMatrix(m),p.x,p.y);
+   ndcX=local.x/Math.max(1,sp.width)*2-1;
+   ndcY=1-local.y/Math.max(1,sp.height)*2;
+  }
+  return {entry,ndcX,ndcY};
+ }
+ function pickMesh3dAt(stageComp,p){
+  if(!stage3dMgr||!stageComp||stageComp.sceneId!==scene)return null;
+  const {entry,ndcX,ndcY}=stage3dNdc(stageComp,p);
+  const hit=entry.pickNode?.(ndcX,ndcY);
+  if(!hit)return null;
+  return object(hit.nodeId)??object(hit.rootId)??null;
+ }
+ function emitMesh3dClick(stageComp,p,pointerId){
+  const picked=pickMesh3dAt(stageComp,p);
+  if(picked){
+   const meshChain=[];
+   for(let cur=picked;cur&&cur.contract==='native.mesh3d.v1';cur=cur.parentId?object(cur.parentId):undefined)meshChain.push(cur);
+   for(const c of meshChain)emit({kind:'click',componentId:c.prototypeId??c.id,instanceId:c.instanceId,targetId:c.id,pointerId});
+  }
+  if(project.events.some(event=>event.kind==='click'&&event.componentId===stageComp.id)){
+   emit({kind:'click',componentId:stageComp.id,targetId:stageComp.id,pointerId});
+  }
  }
  function ensureFpsState(behavior){
   let st=fpsStates.get(behavior.componentId);
@@ -582,7 +659,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   stage3dMgr.triggerRecoil?.(stageComp.id);
   const p=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
   const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
-  const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:p.width*sx,worldHeight:useBleed?prev.lastHeight:p.height*sy,designHeight:useBleed?prev.lastDesignH:p.height*sy});
+  const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:p.width*sx,worldHeight:useBleed?prev.lastHeight:p.height*sy,designHeight:useBleed?prev.lastDesignH:p.height*sy});
   let ndcX=0,ndcY=0;
   if(a.mode==='pointer'){
    if(useBleed){
@@ -646,7 +723,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    const worldWidth=fullBleed?renderBleed.w:sp.width*sx,worldHeight=fullBleed?renderBleed.h:sp.height*sy;
    const drawX=fullBleed?renderBleed.x:0,drawY=fullBleed?renderBleed.y:0;
    const designHeight=fullBleed?stage.height:sp.height*sy;
-   const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:rawProps,bodies3d,fpsPose:fpsStates.get(stageComp.id),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth,worldHeight,designHeight});
+   const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:rawProps,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth,worldHeight,designHeight});
    Object.assign(entry,{lastX:drawX,lastY:drawY,lastWidth:fullBleed?worldWidth:sp.width,lastHeight:fullBleed?worldHeight:sp.height,lastDesignH:designHeight,isFullBleed:fullBleed});
    stageInfos.set(stageComp.id,{stageComp,entry,m,fullBleed,drawX,drawY,worldWidth,worldHeight,stageWidth:sp.width,stageHeight:sp.height});
   }
@@ -801,6 +878,46 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    entry.setGuide(predictTrajectory3d({body,walls,zones,vx:launch.vx,vz:launch.vz,dots:bp.trajectoryDots}));
   }else entry?.setGuide([]);
  }
+ function pickableMesh3dSnapshot(){
+  const result={};
+  if(!stage3dMgr)return result;
+  const clickMeshIds=new Set(project.events.filter(ev=>ev.kind==='click'&&byId.get(ev.componentId)?.contract==='native.mesh3d.v1').map(ev=>ev.componentId));
+  if(!clickMeshIds.size)return result;
+  const stageBounds=anchorBounds(viewport()),syncedStages=new Map();
+  for(const id of clickMeshIds){
+   const comp=byId.get(id);
+   if(!comp||comp.sceneId!==scene||comp.prototype||!visible(comp))continue;
+   const stageComp=findStage3dOf(comp);if(!stageComp||!visible(stageComp))continue;
+   let stInfo=syncedStages.get(stageComp.id);
+   if(!stInfo){
+    const sp=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
+    const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
+    const {entry}=stage3dMgr.syncStage(stageComp,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:sp.width*sx,worldHeight:useBleed?prev.lastHeight:sp.height*sy,designHeight:useBleed?prev.lastDesignH:sp.height*sy});
+    stInfo={entry,sp,inv:inverseMatrix(m),useBleed,prev};
+    syncedStages.set(stageComp.id,stInfo);
+   }
+   const proj=projectMeshBoundsToStage(comp);
+   if(!proj||proj.behindCamera)continue;
+   const pt=proj.anchors.center;
+   if(pt.x<stageBounds.left||pt.x>stageBounds.right||pt.y<stageBounds.top||pt.y>stageBounds.bottom)continue;
+   let ndcX,ndcY;
+   if(stInfo.useBleed){
+    ndcX=(pt.x-stInfo.prev.lastX)/Math.max(1,stInfo.prev.lastWidth)*2-1;
+    ndcY=1-(pt.y-stInfo.prev.lastY)/Math.max(1,stInfo.prev.lastHeight)*2;
+   }else{
+    const local=point(stInfo.inv,pt.x,pt.y);
+    ndcX=local.x/Math.max(1,stInfo.sp.width)*2-1;
+    ndcY=1-local.y/Math.max(1,stInfo.sp.height)*2;
+   }
+   const hit=stInfo.entry.pickNode?.(ndcX,ndcY,200,true);
+   const picked=hit?object(hit.nodeId)??object(hit.rootId)??null:null;
+   if(!picked)continue;
+   let matches=false;
+   for(let cur=picked;cur;cur=cur.parentId?object(cur.parentId):undefined){if(cur.id===comp.id){matches=true;break;}}
+   if(matches)result[comp.id]={x:pt.x,y:pt.y,width:proj.bounds.width,height:proj.bounds.height};
+  }
+  return result;
+ }
  function physics3dSnapshot(){
   return {
    bodies:[...bodies3d.values()].map(b=>({id:b.id,sourceId:b.sourceId,x:b.x,y:b.y,z:b.z,vx:b.vx,vy:b.vy,vz:b.vz,atRest:Boolean(b.atRest),captured:Boolean(b.captured),airborne:Boolean(b.airborne)})),
@@ -808,10 +925,12 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    projected:Object.fromEntries(projected3d),
    projectedBounds:Object.fromEntries(projected3dBounds),
    fps:Object.fromEntries([...fpsStates].map(([id,s])=>[id,{x:s.x,y:s.y,z:s.z,yaw:s.yaw,pitch:s.pitch}])),
+   orbit:Object.fromEntries([...orbitStates].map(([id,s])=>[id,{yaw:s.yaw,pitch:s.pitch,targetYaw:s.targetYaw,targetPitch:s.targetPitch,distance:s.distance,dragging:Boolean(s.dragging)}])),
+   pickable:pickableMesh3dSnapshot(),
   };
  }
  /* 3d:end */
- function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
+ function reset(){delayedScene=undefined;lastEndScene=undefined;cancelInput();joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();instanceEngine.reset();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();ctaAppearances.clear();floatingTexts=[];screenFlashes=[];shake=undefined;tutorialInputAt=0;tutorialHadInput=false;activeTutorialHands=0;variables=Object.fromEntries(project.variables.map(v=>[v.id,v.initial]));stopAudio();blockedAudio=0;runtimeNodes.clear();spriteMotion.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;instances=[];particles=[];animations=[];overrides.clear();resetMatch();timers.clear();contacts.clear();contactPairs.clear();queue=[];time=0;ambientTime=0;serial=0;halted=false;acc=0;scene=project.base.startScene;pressed=undefined;pressPointerId=undefined;hover=undefined;transition=undefined;if(!edit){initializeInstanceStates();resetBoards();initializePathNetworks();/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneEnter',sceneId:scene});}}
  function flushPendingMusic(){
   if(!audio||audio.state!=='running'||!pendingLoopAudio.size)return;
   const queued=[...pendingLoopAudio.values()];
@@ -1064,7 +1183,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    canvas.setPointerCapture?.(event.pointerId);
   }
  }
- else if(a.behaviorId){const b=project.gameplay.find(b=>b.id===a.behaviorId);if(a.kind==='playAudio')void sound(b);else if(a.kind==='animate'){const source=byId.get(b.componentId),targets=prototypeOwner(source)?[...runtimeNodes.values()].filter(c=>c.prototypeId===source.id&&(!event.instanceId||c.instanceId===event.instanceId)):[source];for(const target of targets){const key=b.id+':'+target.id;animations=animations.filter(x=>x.id!==key);const parameters={...b.parameters};if(parameters.fromCurrent)parameters.from=parameters.property==='opacity'?props(target).opacity:transform(target)[parameters.property==='x'?4:5];animations.push({...b,parameters,id:key,behaviorId:b.id,targetId:target.id,elapsed:0,baseTransform:[...target.transform]});}}else if(a.kind==='stopAnimation')animations=animations.filter(x=>x.behaviorId!==b.id);else if(a.kind==='emit')emitParticles(b,event);}
+ else if(a.behaviorId){const b=project.gameplay.find(b=>b.id===a.behaviorId);if(a.kind==='playAudio')void sound(b);else if(a.kind==='animate'){const source=byId.get(b.componentId),targets=prototypeOwner(source)?[...runtimeNodes.values()].filter(c=>c.prototypeId===source.id&&(!event.instanceId||c.instanceId===event.instanceId)):[source];for(const target of targets){const key=b.id+':'+target.id;animations=animations.filter(x=>x.id!==key);const parameters={...b.parameters};if(parameters.fromCurrent)parameters.from=target.contract==='native.mesh3d.v1'?(props(target)[parameters.property]??0):parameters.property==='opacity'?props(target).opacity:transform(target)[parameters.property==='x'?4:5];animations.push({...b,parameters,id:key,behaviorId:b.id,targetId:target.id,elapsed:0,baseTransform:[...target.transform]});}}else if(a.kind==='stopAnimation')animations=animations.filter(x=>x.behaviorId!==b.id);else if(a.kind==='emit')emitParticles(b,event);}
  }
  function emitParticles(behavior,event){
   const p=behavior.parameters,isPixelConfetti=p.shape==='pixel-confetti',isVectorConfetti=p.shape==='confetti',isConfetti=isPixelConfetti||isVectorConfetti;
@@ -1120,7 +1239,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(next==='__restart'){reset();return;}
   if(next===scene)return;
   delayedScene=undefined;
-  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
+  const previous=scene;stopAudio();scene=next;joysticks.clear();dropOccupancy.clear();dragOrigins.clear();swipeCooldowns.clear();maskStates.clear();strokeStates.clear();strokeWallBodies=[];activeJoints=[];pathFollowers.clear();brokenJoints.clear();matchSelected=undefined;instances=[];particles=[];floatingTexts=[];screenFlashes=[];shake=undefined;tutorialHadInput=false;activeTutorialHands=0;runtimeNodes.clear();physicsBodies.clear();oscillations.clear();/* 3d:start */bodies3d.clear();oscillations3d.clear();projected3d.clear();projected3dBounds.clear();resolvedAnchors3d.clear();fpsStates.clear();orbitStates.clear();emitter3dCursor=0;stage3dMgr?.reset();/* 3d:end */meterStates.clear();cameraStates.clear();aiming=undefined;initializePathNetworks();queue=queue.filter(e=>e.kind==='variableChange');overrides.clear();matchGesture=undefined;for(const board of matchBoards.values())board.reset();contacts.clear();contactPairs.clear();timers.clear();animations=[];cancelInput();ctaAppearances.clear();pressed=undefined;pressPointerId=undefined;/* 3d:start */collect3d();initFpsControllers();initOrbitControllers();/* 3d:end */syncPaths(0,false);initializeDropOccupancy();tickMetersAndCamera(0);emit({kind:'sceneExit',sceneId:previous});emit({kind:'sceneEnter',sceneId:scene});
  }
  function process(){while(queue.length&&!halted&&frameEvents<256&&frameActions<1024){const e=queue.shift();frameEvents++;const alive=id=>id===undefined||Boolean(object(id))||[...runtimeNodes.values()].some(node=>node.instanceId===id);if(!alive(e.selfInstanceId)||!alive(e.otherInstanceId))continue;if(['contactBegin','boundaryExit'].includes(e.kind)&&e.instanceId&&!runtimeNodes.has(e.instanceId))continue;for(const b of project.eventBindings){if(Object.entries(eventDefinitions.get(b.eventId)).every(([k,v])=>k==='id'||e[k]===v)&&condition(b.condition,e)){for(const a of b.actions){if(frameActions>=1024||halted)break;action(a,e,b.condition);}if(transition)break;}}if(transition){const next=transition;transition=undefined;enterScene(next);}}if(queue.length)diagnose('Event/action budget exhausted');}
  function world(c){return multiplyMatrix(c.parentId?world(object(c.parentId)):identityMatrix(),transform(c));}
@@ -1172,7 +1291,14 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   const v=p.from+(p.to-p.from)*progress,c=object(a.targetId??a.componentId);
   if(!c)continue;
   const o=overrides.get(c.id)??{transform:[...c.transform],parameters:{}},base=a.baseTransform??c.transform;
-  if(p.property==='opacity')o.parameters.opacity=Math.max(0,Math.min(1,v));
+  if(c.contract==='native.mesh3d.v1'){
+   if(p.property==='opacity')o.parameters.opacity=Math.max(0,Math.min(1,v));
+   else if(['x','y','z','rx','ry','rz'].includes(p.property))o.parameters[p.property]=v;
+   else if(p.property==='scale'){const sv=Math.max(.001,v);o.parameters.sx=(c.parameters.sx??1)*sv;o.parameters.sy=(c.parameters.sy??1)*sv;o.parameters.sz=(c.parameters.sz??1)*sv;}
+   else if(p.property==='scaleX')o.parameters.sx=Math.max(.001,(c.parameters.sx??1)*v);
+   else if(p.property==='scaleY')o.parameters.sy=Math.max(.001,(c.parameters.sy??1)*v);
+   else if(p.property==='scaleZ')o.parameters.sz=Math.max(.001,(c.parameters.sz??1)*v);
+  }else if(p.property==='opacity')o.parameters.opacity=Math.max(0,Math.min(1,v));
   else if(['scale','scaleX','scaleY','rotation'].includes(p.property)){
    o.animationAxes??={scale:1,scaleX:1,scaleY:1,rotation:0};
    o.animationAxes[p.property]=v;
@@ -1223,7 +1349,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(c.contract==='native.stage3d.v1'&&stage3dMgr&&renderBleed&&fullBleed3dIds.has(c.id)){
    clipStage(false);
    // Keep the authored camera framing as the clip region expands to the physical canvas.
-   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:viewport().height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
+   const entry=stage3dMgr.renderStage(c,ctx,renderBleed.pw,renderBleed.ph,renderBleed.w,renderBleed.h,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:renderBleed.w,worldHeight:renderBleed.h,designHeight:viewport().height,drawX:renderBleed.x,drawY:renderBleed.y,fullBleed:true});
    for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
     const local=entry.project({x:body.x,y:body.y,z:body.z},renderBleed.w,renderBleed.h);
     projected3d.set(bid,{x:renderBleed.x+local.x,y:renderBleed.y+local.y});
@@ -1272,7 +1398,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  /* 3d:start */
  if(c.contract==='native.stage3d.v1'&&stage3dMgr&&!fullBleed3dIds.has(c.id)){
   const sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
-  const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
+  const entry=stage3dMgr.renderStage(c,ctx,p.width*sx*currentRenderScale*currentRenderDpr,p.height*sy*currentRenderScale*currentRenderDpr,p.width,p.height,{time,ambientTime,propsOf:props,bodies3d,fpsPose:fpsStates.get(c.id),orbitPose:orbitPoseFor(c),instances3d:live3dInstances(c.id),contactParticles:reducedMotion?.matches?[]:particles.filter(p=>p.stageId===c.id),aimLocked:Boolean(aiming3d),groundFn:ground3d,worldWidth:p.width*sx,worldHeight:p.height*sy});
   for(const [bid,body]of bodies3d)if(body.stageId===c.id&&body.mode==='dynamic'){
    const local=entry.project({x:body.x,y:body.y,z:body.z},p.width,p.height);
    projected3d.set(bid,point(m,local.x,local.y));
@@ -1694,7 +1820,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   }
   return false;
  }
- const down=e=>{refreshOrientation();const p=locate(e),row=hit(p);lastPointer=p;if(!row&&edit)return;if(edit){if(row){selected=row.c.id;onSelect(row.c.prototypeId??row.c.id);}return;}const multiTouch=project.gameplay.some(b=>b.kind==='virtual-joystick'||b.kind==='fps-controller-3d');if(!e.isTrusted||(e.button!==undefined&&e.button!==0)||(!multiTouch&&e.isPrimary===false)||paused||closed||(!multiTouch&&((drag&&drag.pointerId!==e.pointerId)||(gestureInput&&gestureInput.pointerId!==e.pointerId)||(aiming&&aiming.pointerId!==e.pointerId)/* 3d:start */||(aiming3d&&aiming3d.pointerId!==e.pointerId)/* 3d:end */))||(bridge&&(!networkReady||!networkVisible)))return;const firstStart=!started;tutorialInputAt=time;tutorialHadInput=true;started=true;ensureAudio(true);if(firstStart&&!halted){frameEvents=frameActions=0;process();}const chain=row?ancestors(row.c):[];if(beginJoystick(e,p,chain)){frameEvents=frameActions=0;halted=false;process();render();return;}if(beginContinuous(e,p,chain)){process();render();return;}beginGestureInput(e,p,chain);
+ const down=e=>{refreshOrientation();const p=locate(e),row=hit(p);lastPointer=p;if(!row&&edit)return;if(edit){if(row){selected=row.c.id;onSelect(row.c.prototypeId??row.c.id);}return;}const multiTouch=project.gameplay.some(b=>b.kind==='virtual-joystick'||b.kind==='fps-controller-3d'||b.kind==='orbit-3d');if(!e.isTrusted||(e.button!==undefined&&e.button!==0)||(!multiTouch&&e.isPrimary===false)||paused||closed||(!multiTouch&&((drag&&drag.pointerId!==e.pointerId)||(gestureInput&&gestureInput.pointerId!==e.pointerId)||(aiming&&aiming.pointerId!==e.pointerId)/* 3d:start */||(aiming3d&&aiming3d.pointerId!==e.pointerId)/* 3d:end */))||(bridge&&(!networkReady||!networkVisible)))return;const firstStart=!started;tutorialInputAt=time;tutorialHadInput=true;started=true;ensureAudio(true);if(firstStart&&!halted){frameEvents=frameActions=0;process();}const chain=row?ancestors(row.c):[];if(beginJoystick(e,p,chain)){frameEvents=frameActions=0;halted=false;process();render();return;}if(beginContinuous(e,p,chain)){process();render();return;}beginGestureInput(e,p,chain);
  /* 3d:start */
  const aim3d=stage3dMgr&&!chain.some(c=>c.contract==='native.button.v1')?project.gameplay.find(b=>b.kind==='aim-launch-3d'&&byId.get(b.componentId)?.sceneId===scene):undefined;
  if(aim3d){
@@ -1709,6 +1835,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
  }
  const hasButton=chain.some(c=>c.contract==='native.button.v1'&&props(c).enabled);
  const hasClickTarget=hasButton||chain.some(c=>project.events.some(event=>event.kind==='click'&&event.componentId===(c.prototypeId??c.id)));
+ const has2dClickTarget=hasButton||chain.some(c=>c.contract!=='native.stage3d.v1'&&project.events.some(event=>event.kind==='click'&&event.componentId===(c.prototypeId??c.id)));
  if(stage3dMgr&&!hasButton){
   const fpsBeh=project.gameplay.find(b=>b.kind==='fps-controller-3d'&&byId.get(b.componentId)?.sceneId===scene);
   if(fpsBeh){
@@ -1725,6 +1852,27 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
     }
     if(!hasClickTarget)return;
    }
+  }
+  const orbitBeh=!has2dClickTarget?project.gameplay.find(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene):undefined;
+  if(orbitBeh){
+   const stageComp=byId.get(orbitBeh.componentId),local=point(inverseMatrix(world(stageComp)),p.x,p.y),sp=props(stageComp);
+   if(fullBleed3dIds.has(stageComp.id)||(local.x>=0&&local.y>=0&&local.x<=sp.width&&local.y<=sp.height)){
+    const st=ensureOrbitState(orbitBeh);
+    if(!activeOrbit||activeOrbit.stageId!==stageComp.id){
+     activeOrbit={stageId:stageComp.id,behavior:orbitBeh,pointers:new Map([[e.pointerId,p]]),primaryPointerId:e.pointerId,start:p,last:p,dragging:false,pinched:false,pinchDist:0};
+    }else if(activeOrbit.pointers.size<2){
+     activeOrbit.pointers.set(e.pointerId,p);
+     const pts=[...activeOrbit.pointers.values()];
+     activeOrbit.pinched=true;activeOrbit.dragging=true;st.dragging=true;
+     activeOrbit.pinchDist=Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y);
+    }
+    canvas.setPointerCapture?.(e.pointerId);return;
+   }
+  }
+  if(!fpsBeh&&!orbitBeh&&!has2dClickTarget&&row?.c.contract==='native.stage3d.v1'&&project.events.some(ev=>ev.kind==='click'&&byId.get(ev.componentId)?.contract==='native.mesh3d.v1'&&byId.get(ev.componentId)?.sceneId===scene)){
+   frameEvents=frameActions=0;halted=false;
+   emitMesh3dClick(row.c,p,e.pointerId);
+   process();render();return;
   }
  }
  /* 3d:end */
@@ -1771,6 +1919,36 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(continuousInput?.pointerId===e.pointerId){if(continuousInput.kind==='mask'){const input=continuousInput,local=point(inverseMatrix(world(input.c)),p.x,p.y);maskState(input.c,input.behavior).stampSegment(input.last,local);input.last=local;}else addStrokePoint(p,continuousInput);process();render();return;}
   /* 3d:start */
   if(activeLook?.pointerId===e.pointerId){if(e.isTrusted&&running()){applyFpsLookDelta(activeLook.behavior,p.x-activeLook.last.x,p.y-activeLook.last.y);activeLook.last=p;render();}return;}
+  if(activeOrbit?.pointers.has(e.pointerId)){
+   activeOrbit.pointers.set(e.pointerId,p);
+   if(e.isTrusted&&running()){
+    const st=ensureOrbitState(activeOrbit.behavior),op=activeOrbit.behavior.parameters;
+    if(activeOrbit.pointers.size>=2){
+     const pts=[...activeOrbit.pointers.values()],dist=Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y);
+     if(activeOrbit.pinchDist>4&&dist>4){
+      const minD=op.minDistance??3,maxD=op.maxDistance??16,baseDist=viewport().landscape?(op.landscapeDistance??op.distance):op.distance;
+      st.zoomFactor=Math.max(minD/Math.max(.1,baseDist),Math.min(maxD/Math.max(.1,baseDist),st.zoomFactor*(activeOrbit.pinchDist/dist)));
+      st.targetDistance=Math.max(minD,Math.min(maxD,baseDist*st.zoomFactor));
+      st.distance=st.targetDistance;
+     }
+     activeOrbit.pinchDist=dist;activeOrbit.dragging=true;activeOrbit.pinched=true;st.dragging=true;render();
+    }else if(activeOrbit.primaryPointerId===e.pointerId){
+     const threshold=op.dragThresholdPx??7;
+     if(!activeOrbit.dragging&&Math.hypot(p.x-activeOrbit.start.x,p.y-activeOrbit.start.y)>=threshold){
+      activeOrbit.dragging=true;st.dragging=true;activeOrbit.last=activeOrbit.start;
+     }
+     if(activeOrbit.dragging){
+      const sens=op.dragSensitivity??.0085,minP=op.minPitch??-1.35,maxP=op.maxPitch??1.35;
+      const dx=p.x-activeOrbit.last.x,dy=p.y-activeOrbit.last.y;
+      st.targetYaw-=dx*sens;
+      st.targetPitch=Math.max(minP,Math.min(maxP,st.targetPitch+dy*sens));
+      if((op.damping??12)<=0||reducedMotion?.matches){st.yaw=st.targetYaw;st.pitch=st.targetPitch;}
+      activeOrbit.last=p;render();
+     }
+    }
+   }
+   return;
+  }
   if(aiming3d?.pointerId===e.pointerId){if(e.isTrusted&&running())updateAim3d(p);return;}
   /* 3d:end */
   if(aiming?.pointerId===e.pointerId){if(e.isTrusted&&running())updateAim(p);render();return;}
@@ -1813,7 +1991,20 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
 
  const up=e=>{
   refreshOrientation();
-  const p=locate(e),store=pendingStore;lastPointer=p;cancelJoysticks(e.pointerId,true);/* 3d:start */cancelLook3d(e.pointerId);/* 3d:end */endContinuous(e);const gesturePointerSources=endGestureInput(e,p)??new Set();finishDrag(e);
+  const p=locate(e),store=pendingStore;lastPointer=p;
+  /* 3d:start */
+  if(activeOrbit?.pointers.has(e.pointerId)){
+   const gesture=activeOrbit,wasDrag=gesture.dragging||gesture.pinched,stageComp=byId.get(gesture.stageId),remainingCount=gesture.pointers.size-1;
+   cancelOrbit3d(e.pointerId);
+   if(!wasDrag&&remainingCount===0&&stageComp&&e.isTrusted&&running()){
+    frameEvents=frameActions=0;halted=false;
+    emitMesh3dClick(stageComp,p,e.pointerId);
+    process();render();
+   }
+   finishPointer(e);return;
+  }
+  /* 3d:end */
+  cancelJoysticks(e.pointerId,true);/* 3d:start */cancelLook3d(e.pointerId);/* 3d:end */endContinuous(e);const gesturePointerSources=endGestureInput(e,p)??new Set();finishDrag(e);
   if(e.isTrusted&&running()){const released=hit(p);for(const c of released?ancestors(released.c):[])if(!gesturePointerSources.has(c.prototypeId??c.id)&&(c.contract!=='native.button.v1'||props(c).enabled))emit(instanceEvent('pointerUp',c,undefined,{targetId:c.id,pointerId:e.pointerId}));}
   process();render();
   /* 3d:start */
@@ -1850,12 +2041,42 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   if(bridge)bridge.openStore(project.base.storeUrl);
   else window.open(project.base.storeUrl,'_blank','noopener');
  };
- const cancelPointer=e=>{/* 3d:start */if(aiming3d?.pointerId===e.pointerId)cancelAim3d(e.pointerId);if(activeLook?.pointerId===e.pointerId)cancelLook3d(e.pointerId);/* 3d:end */cancelJoysticks(e.pointerId,true);if(aiming?.pointerId===e.pointerId){if(aiming.behavior.parameters.powerVariableId)variables[aiming.behavior.parameters.powerVariableId]=0;aiming=undefined;}if(matchGesture?.pointerId===e.pointerId)matchGesture=undefined;if(continuousInput?.pointerId===e.pointerId){if(continuousInput.kind==='stroke')continuousInput.store.cancel();continuousInput=undefined;}if(gestureInput?.pointerId===e.pointerId){for(const hold of gestureInput.holds)if(hold.behavior.parameters.resetOnRelease!==false)variables[hold.behavior.parameters.variableId]=hold.behavior.parameters.min;gestureInput=undefined;}finishPointer(e);};
+ const cancelPointer=e=>{/* 3d:start */if(aiming3d?.pointerId===e.pointerId)cancelAim3d(e.pointerId);if(activeLook?.pointerId===e.pointerId)cancelLook3d(e.pointerId);if(activeOrbit?.pointers.has(e.pointerId))cancelOrbit3d(e.pointerId);/* 3d:end */cancelJoysticks(e.pointerId,true);if(aiming?.pointerId===e.pointerId){if(aiming.behavior.parameters.powerVariableId)variables[aiming.behavior.parameters.powerVariableId]=0;aiming=undefined;}if(matchGesture?.pointerId===e.pointerId)matchGesture=undefined;if(continuousInput?.pointerId===e.pointerId){if(continuousInput.kind==='stroke')continuousInput.store.cancel();continuousInput=undefined;}if(gestureInput?.pointerId===e.pointerId){for(const hold of gestureInput.holds)if(hold.behavior.parameters.resetOnRelease!==false)variables[hold.behavior.parameters.variableId]=hold.behavior.parameters.min;gestureInput=undefined;}finishPointer(e);};
+ /* 3d:start */
+ const onWheel=e=>{
+  if(!stage3dMgr||!running())return;
+  const orbitBeh=project.gameplay.find(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene);
+  if(!orbitBeh)return;
+  e.preventDefault?.();
+  const st=ensureOrbitState(orbitBeh),op=orbitBeh.parameters,minD=op.minDistance??3,maxD=op.maxDistance??16;
+  const baseDist=viewport().landscape?(op.landscapeDistance??op.distance):op.distance;
+  const step=1+Math.sign(e.deltaY)*Math.min(Math.abs(e.deltaY),120)*(op.zoomSensitivity??.008)*.25;
+  st.zoomFactor=Math.max(minD/Math.max(.1,baseDist),Math.min(maxD/Math.max(.1,baseDist),st.zoomFactor*step));
+  st.targetDistance=Math.max(minD,Math.min(maxD,baseDist*st.zoomFactor));
+  if((op.damping??12)<=0||reducedMotion?.matches)st.distance=st.targetDistance;
+  render();
+ };
+ const onKeyDown=e=>{
+  if(!stage3dMgr||!running())return;
+  const orbitBeh=project.gameplay.find(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene);
+  const step=orbitBeh?.parameters.keyboardStep??.28;
+  if(!orbitBeh||step<=0)return;
+  const st=ensureOrbitState(orbitBeh),op=orbitBeh.parameters,minP=op.minPitch??-1.35,maxP=op.maxPitch??1.35;
+  if(e.key==='ArrowLeft')st.targetYaw+=step;
+  else if(e.key==='ArrowRight')st.targetYaw-=step;
+  else if(e.key==='ArrowUp')st.targetPitch=Math.max(minP,Math.min(maxP,st.targetPitch+step));
+  else if(e.key==='ArrowDown')st.targetPitch=Math.max(minP,Math.min(maxP,st.targetPitch-step));
+  else return;
+  e.preventDefault?.();
+  if((op.damping??12)<=0||reducedMotion?.matches){st.yaw=st.targetYaw;st.pitch=st.targetPitch;}
+  render();
+ };
+ /* 3d:end */
  const onClickUnlock=e=>{if(e?.isTrusted&&!edit&&!paused&&!closed)ensureAudio(true);};
  const onResize=()=>{if(!destroyed)render();};
  const resizeObserver=typeof globalThis.ResizeObserver==='function'?new globalThis.ResizeObserver(onResize):undefined;
  try{resizeObserver?.observe?.(canvas);}catch{/* Non-Element canvas mocks in unit tests do not support ResizeObserver. */}
- const visibility=()=>{acc=0;last=0;if(document.hidden)cancelInput();if(audio){if(document.hidden)void audio.suspend().catch(()=>{});else if(!paused&&started)void unlockAudio();}};document.addEventListener('visibilitychange',visibility);globalThis.addEventListener?.('resize',onResize);canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',cancelPointer);canvas.addEventListener('lostpointercapture',cancelPointer);canvas.addEventListener('click',onClickUnlock);
+ const visibility=()=>{acc=0;last=0;if(document.hidden)cancelInput();if(audio){if(document.hidden)void audio.suspend().catch(()=>{});else if(!paused&&started)void unlockAudio();}};document.addEventListener('visibilitychange',visibility);globalThis.addEventListener?.('resize',onResize);canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',cancelPointer);canvas.addEventListener('lostpointercapture',cancelPointer);canvas.addEventListener('click',onClickUnlock);/* 3d:start */canvas.addEventListener('wheel',onWheel,{passive:false});globalThis.addEventListener?.('keydown',onKeyDown);/* 3d:end */
  const unsubscribeVisibility=bridge?.onVisibilityChanged(value=>{networkVisible=value;acc=0;last=0;if(!value)cancelInput();if(audio){if(!value)void audio.suspend().catch(()=>{});else if(!paused&&started)void unlockAudio();}});
  const unsubscribeClosed=bridge?.onClosed(()=>{closed=true;acc=0;last=0;cancelInput();stopAudio();});
  const unsubscribeVolume=bridge?.onVolumeChanged?.(value=>{if(typeof value==='number'&&Number.isFinite(value)&&value>=0){hostVolume=Math.min(1,value>1?value/100:value);updateAudioMix();}});
@@ -2084,5 +2305,5 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   },
  }:undefined;
  /* review:end */
- return {/* review:start */...reviewTools,/* review:end */state,auditViewport,auditSceneLayout,restart:()=>{/* review:start */reviewStop=undefined;reviewTick=undefined;/* review:end */bridge?.notifyGameRetry?.();reset();render();},select:id=>{selected=id;},inspectScene:id=>{if(edit&&project.scenes.some(s=>s.id===id)){scene=id;selected=undefined;}},pause:value=>{paused=value;acc=0;last=0;if(value)cancelInput();if(audio){if(value)void audio.suspend().catch(()=>{});else if(started)void unlockAudio();}},destroy:()=>{destroyed=true;cancelAnimationFrame(raf);cancelInput();stopAudio();/* 3d:start */stage3dMgr?.dispose();/* 3d:end */unsubscribeVisibility?.();unsubscribeClosed?.();unsubscribeVolume?.();bridge?.destroy();resizeObserver?.disconnect?.();document.removeEventListener('visibilitychange',visibility);globalThis.removeEventListener?.('resize',onResize);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',cancelPointer);canvas.removeEventListener('lostpointercapture',cancelPointer);canvas.removeEventListener('click',onClickUnlock);void audio?.close().catch(()=>{});}};
+ return {/* review:start */...reviewTools,/* review:end */state,auditViewport,auditSceneLayout,restart:()=>{/* review:start */reviewStop=undefined;reviewTick=undefined;/* review:end */bridge?.notifyGameRetry?.();reset();render();},select:id=>{selected=id;},inspectScene:id=>{if(edit&&project.scenes.some(s=>s.id===id)){scene=id;selected=undefined;}},pause:value=>{paused=value;acc=0;last=0;if(value)cancelInput();if(audio){if(value)void audio.suspend().catch(()=>{});else if(started)void unlockAudio();}},destroy:()=>{destroyed=true;cancelAnimationFrame(raf);cancelInput();stopAudio();/* 3d:start */stage3dMgr?.dispose();/* 3d:end */unsubscribeVisibility?.();unsubscribeClosed?.();unsubscribeVolume?.();bridge?.destroy();resizeObserver?.disconnect?.();document.removeEventListener('visibilitychange',visibility);globalThis.removeEventListener?.('resize',onResize);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',cancelPointer);canvas.removeEventListener('lostpointercapture',cancelPointer);canvas.removeEventListener('click',onClickUnlock);/* 3d:start */canvas.removeEventListener('wheel',onWheel);globalThis.removeEventListener?.('keydown',onKeyDown);/* 3d:end */void audio?.close().catch(()=>{});}};
 }

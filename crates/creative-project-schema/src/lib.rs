@@ -467,16 +467,25 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
         }
     }
     for b in behaviors.values() {
-        if s(b, "kind") == "animation" && b["parameters"]["fromCurrent"] == true {
-            require(
-                ["x", "y", "opacity"].contains(&s(&b["parameters"], "property")),
-                "E_NATIVE_PROPERTY",
-            )?;
-        }
         require(
             objects.contains_key(s(b, "componentId")),
             "E_NATIVE_REFERENCE",
         )?;
+        if s(b, "kind") == "animation" {
+            let prop = s(&b["parameters"], "property");
+            let is_mesh3d = s(objects[s(b, "componentId")], "contract") == "native.mesh3d.v1";
+            if ["z", "rx", "ry", "rz", "scaleZ"].contains(&prop) {
+                require(is_mesh3d, "E_NATIVE_PROPERTY")?;
+            }
+            if b["parameters"]["fromCurrent"] == true {
+                let allowed = if is_mesh3d {
+                    ["x", "y", "z", "rx", "ry", "rz", "opacity"].contains(&prop)
+                } else {
+                    ["x", "y", "opacity"].contains(&prop)
+                };
+                require(allowed, "E_NATIVE_PROPERTY")?;
+            }
+        }
         if s(b, "kind") == "erase-mask" {
             require(
                 ["native.image.v1", "native.rectangle.v1"]
@@ -625,7 +634,11 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                                 && s(other, "componentId") == s(owner, "id")
                         })
                         .count()
-                        == 1,
+                        == 1
+                    && !behaviors.values().any(|other| {
+                        s(other, "kind") == "orbit-3d"
+                            && s(other, "componentId") == s(owner, "id")
+                    }),
                 "E_NATIVE_PHYSICS",
             )?;
             let min_p = b["parameters"]
@@ -666,6 +679,43 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     )?;
                 }
             }
+        }
+        if s(b, "kind") == "orbit-3d" {
+            let owner = objects[s(b, "componentId")];
+            require(
+                s(owner, "contract") == "native.stage3d.v1"
+                    && behaviors
+                        .values()
+                        .filter(|other| {
+                            s(other, "kind") == "orbit-3d"
+                                && s(other, "componentId") == s(owner, "id")
+                        })
+                        .count()
+                        == 1
+                    && !behaviors.values().any(|other| {
+                        s(other, "kind") == "fps-controller-3d"
+                            && s(other, "componentId") == s(owner, "id")
+                    }),
+                "E_NATIVE_PHYSICS",
+            )?;
+            let min_p = b["parameters"]
+                .get("minPitch")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(-1.35);
+            let max_p = b["parameters"]
+                .get("maxPitch")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.35);
+            require(min_p <= max_p, "E_NATIVE_PROPERTY")?;
+            let min_d = b["parameters"]
+                .get("minDistance")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(3.0);
+            let max_d = b["parameters"]
+                .get("maxDistance")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(16.0);
+            require(min_d <= max_d, "E_NATIVE_PROPERTY")?;
         }
         if ["steer-3d", "animate-3d"].contains(&s(b, "kind")) {
             require(
