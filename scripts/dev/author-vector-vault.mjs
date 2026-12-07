@@ -328,7 +328,6 @@ async function authorVectorVault() {
       damping: 18,
       dragThresholdPx: 6,
       autoRotateSpeed: 0,
-      keyboardStep: 0.32,
     }),
     behavior('vault.maze', 'vault.stage', 'cube-maze-3d', {
       gridSize: 10,

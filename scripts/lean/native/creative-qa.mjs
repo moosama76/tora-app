@@ -680,13 +680,13 @@ async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,n
    if(phaseInfo.hasPhaseWin)return {available:false,required:false};
    return {available:false,required:true,reason:'end-card-win-missing'};
   }
-  const play=builtInPlaythrough(current);
-  if(play)return {available:await play(targetPage),required:true,mode:'real-play'};
   const readScene=()=>targetPage.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
   for(let attempt=0;attempt<24;attempt++){
    const scene=await readScene();
    if(win.includes(scene))return {available:true,required:true,mode:'real-play'};
    if(timeout.includes(scene))break;
+   const play=builtInPlaythrough(current,{sceneId:scene,winScenes:win});
+   if(play)return {available:await play(targetPage),required:true,mode:'real-play'};
    const target=await session.getPrimaryTarget(targetPage,true);
    if(!target)break;
    await session.prepareClick(target,targetPage);

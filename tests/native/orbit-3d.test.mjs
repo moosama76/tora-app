@@ -5,6 +5,7 @@ import test from 'node:test';
 import {chromium} from 'playwright';
 import {emptyProject, applyOperations} from '../../scripts/lean/native/document.mjs';
 import {playableHTML} from '../../scripts/lean/native/html.mjs';
+import {builtInPlaythrough} from '../../scripts/lean/native/outcome-playthrough.mjs';
 
 function makeOrbitProject() {
   const base = emptyProject({id: 'orbit-pick-test', name: 'Orbit Pick Test'});
@@ -168,7 +169,7 @@ test('orbit-3d and 3D animation properties enforce schema and semantic constrain
   ]), /E_NATIVE_PROPERTY/);
 });
 
-test('orbit-3d drag, zoom, keyboard orbit, occlusion-safe 3D tap picking, and 3D animation work in Chromium', async () => {
+test('orbit-3d drag, zoom, occlusion-safe 3D tap picking, and 3D animation work in Chromium', async () => {
   const project = makeOrbitProject();
   const runtime3d = await readFile(resolve('crates/packer/trusted/native-3d.js'), 'utf8');
   const html = playableHTML(project, runtime3d);
@@ -229,7 +230,7 @@ test('orbit-3d drag, zoom, keyboard orbit, occlusion-safe 3D tap picking, and 3D
     const afterBackTap = await page.evaluate(() => globalThis.toraRuntime.state());
     assert.equal(afterBackTap.variables['back.tapped'], true);
 
-    // 5. Scroll wheel zoom & keyboard arrow orbit
+    // 5. Scroll wheel zoom
     const distBefore = afterBackTap.physics3d.orbit['stage.3d'].distance;
     await page.mouse.move(195, 422);
     await page.mouse.wheel(0, 120);
@@ -237,11 +238,9 @@ test('orbit-3d drag, zoom, keyboard orbit, occlusion-safe 3D tap picking, and 3D
     const afterWheel = await page.evaluate(() => globalThis.toraRuntime.state());
     assert.ok(afterWheel.physics3d.orbit['stage.3d'].distance > distBefore, 'wheel scroll should zoom camera distance');
 
-    const yawBeforeKey = afterWheel.physics3d.orbit['stage.3d'].yaw;
     await page.keyboard.press('ArrowLeft');
-    await page.waitForTimeout(60);
     const afterKey = await page.evaluate(() => globalThis.toraRuntime.state());
-    assert.ok(afterKey.physics3d.orbit['stage.3d'].yaw > yawBeforeKey + 0.2, 'ArrowLeft should orbit camera yaw');
+    assert.ok(afterKey.physics3d.orbit['stage.3d'].yaw > afterWheel.physics3d.orbit['stage.3d'].yaw + 0.2);
 
     // 6. restart() cleanly resets orbit pose and variables
     await page.evaluate(() => globalThis.toraRuntime.restart());
@@ -311,7 +310,7 @@ function makeCubeMazeProject() {
           yaw: 0, pitch: 0.1, distance: 6.8, landscapeDistance: 6.8,
           minPitch: -1.45, maxPitch: 1.45, minDistance: 5.5, maxDistance: 9,
           dragSensitivity: 0.011, zoomSensitivity: 0.008, damping: 0, dragThresholdPx: 6,
-          autoRotateSpeed: 0, keyboardStep: 0.3,
+          autoRotateSpeed: 0,
         },
       },
     },
@@ -422,7 +421,86 @@ test('cube-maze-3d rejects crossing, diagonal, and deadlocked paths', () => {
   }]), /E_NATIVE_PROPERTY/);
 });
 
-test('cube-maze-3d handles blocked flash, clear release, clip meter, orbitStart, Enter key, and completion in Chromium', async () => {
+test('cuboid maze projects and picks rectangular grids on the front, right, and top faces in Chromium', async () => {
+  const base = makeCubeMazeProject();
+  const maze = base.gameplay.find(behavior => behavior.id === 'maze.puzzle');
+  const orbit = base.gameplay.find(behavior => behavior.id === 'maze.orbit');
+  const runtime = await readFile(resolve('crates/packer/trusted/native-3d.js'), 'utf8');
+  const dimensions = {boxWidth: 1.5, boxHeight: 0.75, boxDepth: 0.5};
+  const grid = {gridSize: 4, gridSizeX: 12, gridSizeY: 8, gridSizeZ: 14};
+  const faces = [
+    {face: 'front', cols: 12, rows: 8, aspect: 2, yaw: 0, pitch: 0},
+    {face: 'right', cols: 14, rows: 8, aspect: 2 / 3, yaw: Math.PI / 2, pitch: 0},
+    {face: 'top', cols: 12, rows: 14, aspect: 3, yaw: 0, pitch: 1.45},
+  ];
+  const browser = await chromium.launch({headless: true});
+  try {
+    for (const {face, cols, rows, aspect, yaw, pitch} of faces) {
+      const paths = [
+        {id: 'upper-left', face, color: '#99ddff', points: [[1, 0], [0, 0]]},
+        {id: 'lower-right', face, color: '#ffaa99', points: [[cols - 1, rows], [cols, rows]]},
+      ];
+      const {project} = applyOperations(base, [
+        {kind: 'putBehavior', behavior: {...maze, parameters: {...grid, ...dimensions, paths, clearedVariableId: 'maze.cleared'}}},
+        {kind: 'putBehavior', behavior: {...orbit, parameters: {...orbit.parameters, yaw, pitch}}},
+      ]);
+      // Match the design size so the reported hit coordinates are CSS pixels.
+      const page = await browser.newPage({viewport: {width: project.base.width, height: project.base.height}});
+      await page.setContent(playableHTML(project, runtime));
+      await page.waitForFunction(() => globalThis.toraRuntime?.state().physics3d.cubeMaze['maze.stage']?.arrows.length === 2);
+      const arrows = await page.evaluate(() => globalThis.toraRuntime.state().physics3d.cubeMaze['maze.stage'].arrows);
+      const upper = arrows.find(arrow => arrow.id === 'upper-left');
+      const lower = arrows.find(arrow => arrow.id === 'lower-right');
+      assert.ok(lower.x > upper.x && lower.y > upper.y, `${face} grid axes point right and down`);
+      const projectedAspect = (lower.x - upper.x) / (lower.y - upper.y);
+      // The top camera is tilted slightly because orbit pitch stops short of a pole.
+      assert.ok(Math.abs(projectedAspect / aspect - 1) < 0.06, `${face} projected aspect ${projectedAspect}, expected near ${aspect}`);
+      await page.mouse.click(upper.x, upper.y);
+      await page.mouse.click(lower.x, lower.y);
+      await page.waitForFunction(() => globalThis.toraRuntime.state().variables['maze.won']);
+      assert.equal(await page.evaluate(() => globalThis.toraRuntime.state().variables['maze.cleared']), 2);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('cube maze QA orbits to an authored face and reaches a custom win scene', async () => {
+  const base = makeCubeMazeProject();
+  const gameScene = 'scene.puzzle';
+  const winScene = 'scene.reward';
+  base.base.startScene = gameScene;
+  base.scenes.find(scene => scene.id === 'scene.play').id = gameScene;
+  for (const component of base.components) component.sceneId = gameScene;
+  const maze = base.gameplay.find(behavior => behavior.id === 'maze.puzzle');
+  const {project} = applyOperations(base, [
+    {kind: 'createScene', scene: {id: winScene, label: 'Reward', role: 'end-card'}},
+    {kind: 'putBehavior', behavior: {...maze, parameters: {
+      gridSize: 4, gridSizeX: 12, gridSizeY: 8, gridSizeZ: 14, boxDepth: 0.65,
+      paths: [{id: 'rear-exit', face: 'back', color: '#99ddff', points: [[10, 7], [12, 7]]}],
+    }}},
+    {kind: 'putBinding', binding: {
+      id: 'bind.reward',
+      event: {kind: 'cubeMazeComplete', componentId: 'maze.stage'},
+      actions: [{kind: 'changeScene', sceneId: winScene, delaySeconds: 0.1}],
+    }},
+  ]);
+  const play = builtInPlaythrough(project, {sceneId: gameScene, winScenes: [winScene]});
+  assert.equal(typeof play, 'function');
+  const runtime = await readFile(resolve('crates/packer/trusted/native-3d.js'), 'utf8');
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({viewport: {width: 844, height: 390}});
+    await page.setContent(playableHTML(project, runtime));
+    assert.equal(await play(page), true);
+    assert.equal(await page.evaluate(() => globalThis.toraRuntime.state().scene), winScene);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('cube-maze-3d handles blocked flash, clear release, clip meter, orbitStart, and completion in Chromium', async () => {
   const project = makeCubeMazeProject();
   const runtime3d = await readFile(resolve('crates/packer/trusted/native-3d.js'), 'utf8');
   const html = playableHTML(project, runtime3d);
@@ -471,8 +549,10 @@ test('cube-maze-3d handles blocked flash, clear release, clip meter, orbitStart,
     assert.equal(st.variables['maze.cleared'], 1);
     assert.equal(st.components['maze.bar.clip']?.parameters?.width, 150);
 
-    // 4. Press Enter -> releases the now-unblocked second path and completes the maze
-    await page.keyboard.press('Enter');
+    // 4. Tap the now-unblocked second path -> completes the maze
+    const second = await arrowScreen('front-blocked');
+    assert.equal(second.blocked, false);
+    await page.mouse.click(second.x, second.y);
     await page.waitForTimeout(100);
     st = await page.evaluate(() => globalThis.toraRuntime.state());
     assert.equal(st.variables['maze.cleared'], 2);

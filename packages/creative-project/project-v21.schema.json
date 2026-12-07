@@ -4940,6 +4940,36 @@
                     "minimum": 4,
                     "maximum": 16
                   },
+                  "gridSizeX": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 16
+                  },
+                  "gridSizeY": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 16
+                  },
+                  "gridSizeZ": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 16
+                  },
+                  "boxWidth": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 1.5
+                  },
+                  "boxHeight": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 1.5
+                  },
+                  "boxDepth": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 1.5
+                  },
                   "chamfer": {
                     "type": "number",
                     "minimum": 0.72,

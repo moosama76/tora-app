@@ -128,7 +128,7 @@ export async function buildToraWebsite(out = resolve(root, 'dist/website')) {
 
   const sizesJson = {
     unit: 'Decimal units: KB = 1,000 bytes; MB = 1,000,000 bytes',
-    measurement: 'Complete standalone Tora-authored Unity Ads playable HTML including all embedded CC0 art, 3D meshes, and compressed MP3 audio; browser companion separate.',
+    measurement: 'Complete single-file Tora-authored Unity Ads playable HTML with embedded assets. The browser companion is measured separately.',
     license: 'Apache-2.0',
     repository: 'https://github.com/moosama76/tora-engine',
     funding: 'https://github.com/sponsors/moosama76',

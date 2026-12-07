@@ -45,8 +45,8 @@
       "id": "asset.halo.win",
       "mime": "image/png",
       "file": "assets/tora-vault/sprites/halo-win.png",
-      "bytes": 23354,
-      "sha256": "sha256:c6d7536650fbe57800417407d862d6d9fc9d986881dd4591c4b370dadfff3204",
+      "bytes": 60724,
+      "sha256": "sha256:789798b4a0a4c495ffa0a83cd9835db52195058c18b97a34c8e34ae64cd9a8ce",
       "sourcePack": "vector-vault-original",
       "processing": {
         "kind": "generated-ui"
@@ -56,8 +56,8 @@
       "id": "asset.halo.loss",
       "mime": "image/png",
       "file": "assets/tora-vault/sprites/halo-loss.png",
-      "bytes": 23662,
-      "sha256": "sha256:11c850573032abfabf2fcfe3ff49b6fac45a3914ef7793a050a7c80beae625c6",
+      "bytes": 55979,
+      "sha256": "sha256:fa9f72fa0d47d05099ffd97997c8d9d3224e331214d6d6dbe7c6c0a9a21b2bc5",
       "sourcePack": "vector-vault-original",
       "processing": {
         "kind": "generated-ui"

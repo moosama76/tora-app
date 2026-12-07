@@ -1,4 +1,4 @@
-/** Pure 3D chamfered cube maze renderer, validator, and solver for `cube-maze-3d`. */
+/** 3D chamfered box renderer and grid puzzle rules for `cube-maze-3d`. */
 
 export const CUBE_FACES = Object.freeze([
  {id:'front',n:[0,0,1],u:[1,0,0],v:[0,-1,0]},
@@ -8,7 +8,6 @@ export const CUBE_FACES = Object.freeze([
  {id:'top',n:[0,1,0],u:[1,0,0],v:[0,0,1]},
  {id:'bottom',n:[0,-1,0],u:[1,0,0],v:[0,0,-1]},
 ]);
-const FACE_BY_ID = new Map(CUBE_FACES.map(face => [face.id, face]));
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
@@ -24,9 +23,15 @@ const avg = points => {
 };
 const cellKey = (x, y) => x + ',' + y;
 
-function buildPathRecord(spec, gridSize) {
- const face = FACE_BY_ID.get(spec.face);
- if (!face) return null;
+function boxGrids(gridSize, {gridSizeX = gridSize, gridSizeY = gridSize, gridSizeZ = gridSize}) {
+ const sizes = [gridSizeX, gridSizeY, gridSizeZ];
+ return new Map(CUBE_FACES.map(({id, u, v}) => [id, {
+  id, width: sizes[u.findIndex(Boolean)], height: sizes[v.findIndex(Boolean)],
+ }]));
+}
+
+function buildPathRecord(spec, surface) {
+ if (!surface) return null;
  const grid = spec.points;
  if (!Array.isArray(grid) || grid.length < 2 || grid.length > 24) return null;
  const occupied = new Set();
@@ -34,7 +39,7 @@ function buildPathRecord(spec, gridSize) {
  for (let i = 0; i < grid.length; i++) {
   const pt = grid[i];
   if (!Array.isArray(pt) || pt.length !== 2 || !Number.isInteger(pt[0]) || !Number.isInteger(pt[1])) return null;
-  if (pt[0] < 0 || pt[0] > gridSize || pt[1] < 0 || pt[1] > gridSize) return null;
+  if (pt[0] < 0 || pt[0] > surface.width || pt[1] < 0 || pt[1] > surface.height) return null;
  }
  for (let i = 0; i < grid.length - 1; i++) {
   const x = grid[i][0], y = grid[i][1], tx = grid[i + 1][0], ty = grid[i + 1][1];
@@ -53,7 +58,7 @@ function buildPathRecord(spec, gridSize) {
  const direction = [Math.sign(head[0] - neck[0]), Math.sign(head[1] - neck[1])];
  return {
   id: spec.id,
-  face,
+  surface,
   grid: grid.map(pt => [pt[0], pt[1]]),
   occupied,
   lengths,
@@ -65,14 +70,15 @@ function buildPathRecord(spec, gridSize) {
  };
 }
 
-function pathBlocked(path, active, gridSize) {
+function pathBlocked(path, active) {
+ const {width, height} = path.surface;
  const head = path.grid[path.grid.length - 1];
  const dx = path.direction[0], dy = path.direction[1];
- for (let x = head[0] + dx, y = head[1] + dy; x >= 0 && x <= gridSize && y >= 0 && y <= gridSize; x += dx, y += dy) {
+ for (let x = head[0] + dx, y = head[1] + dy; x >= 0 && x <= width && y >= 0 && y <= height; x += dx, y += dy) {
   const key = cellKey(x, y);
   for (let i = 0; i < active.length; i++) {
    const other = active[i];
-   if (other !== path && other.face === path.face && other.state === 'ready' && other.occupied.has(key)) {
+   if (other !== path && other.surface === path.surface && other.state === 'ready' && other.occupied.has(key)) {
     return true;
    }
   }
@@ -81,9 +87,12 @@ function pathBlocked(path, active, gridSize) {
 }
 
 /** Validates cube-maze-3d paths for orthogonal geometry, non-crossing faces, and deadlock-free solvability. */
-export function validateCubeMazePaths(rawPaths, gridSize) {
+export function validateCubeMazePaths(rawPaths, gridSize, parameters = {}) {
  if (!Array.isArray(rawPaths) || rawPaths.length < 1 || rawPaths.length > 48) return false;
- if (!Number.isInteger(gridSize) || gridSize < 4 || gridSize > 16) return false;
+ const validSize = size => Number.isInteger(size) && size >= 4 && size <= 16;
+ if (!validSize(gridSize)) return false;
+ const grids = boxGrids(gridSize, parameters);
+ if ([...grids.values()].some(({width, height}) => !validSize(width) || !validSize(height))) return false;
  const ids = new Set();
  const built = [];
  const byFace = new Map();
@@ -91,7 +100,7 @@ export function validateCubeMazePaths(rawPaths, gridSize) {
   const spec = rawPaths[i];
   if (!spec || typeof spec !== 'object' || ids.has(spec.id)) return false;
   ids.add(spec.id);
-  const record = buildPathRecord(spec, gridSize);
+  const record = buildPathRecord(spec, grids.get(spec.face));
   if (!record) return false;
   let faceCells = byFace.get(spec.face);
   if (!faceCells) {
@@ -106,7 +115,7 @@ export function validateCubeMazePaths(rawPaths, gridSize) {
  }
  const remaining = built.slice();
  while (remaining.length) {
-  const next = remaining.findIndex(path => !pathBlocked(path, remaining, gridSize));
+  const next = remaining.findIndex(path => !pathBlocked(path, remaining));
   if (next < 0) return false;
   remaining.splice(next, 1);
  }
@@ -223,10 +232,13 @@ function drawPolyline(ctx, points) {
 /** Creates runtime state for a `cube-maze-3d` behavior on a `native.stage3d.v1` component. */
 export function createCubeMazeState(behavior) {
  const params = behavior.parameters;
- const gridSize = params.gridSize ?? 10;
+ const grids = boxGrids(params.gridSize ?? 10, params);
+ const dimensions = [params.boxWidth ?? 1, params.boxHeight ?? 1, params.boxDepth ?? 1];
+ const fitScale = Math.max(1, ...dimensions);
+ const scale = dimensions.map(size => size / fitScale);
+ const boxPoint = ([x, y, z]) => [x * scale[0], y * scale[1], z * scale[2]];
  const chamfer = params.chamfer ?? 0.915;
  const domain = params.domain ?? 0.778;
- const interval = (2 * domain) / gridSize;
  const travelSeconds = params.travelSeconds ?? 0.54;
  const flashSeconds = params.flashSeconds ?? 0.43;
  const highlightPathId = params.highlightPathId || '';
@@ -236,8 +248,12 @@ export function createCubeMazeState(behavior) {
  const haloColor = params.haloColor ?? '#6462ab69';
  const ringColor = params.ringColor ?? '#a49ee744';
  const showDialRings = params.showDialRings !== false;
- const panels = buildPanels(chamfer);
- const paths = params.paths.map(spec => buildPathRecord(spec, gridSize)).filter(Boolean);
+ const panels = buildPanels(chamfer).map(panel => {
+  // Scale the panel normals by the inverse of the vertex transform.
+  const normal = panel.n.map((value, axis) => value / dimensions[axis]);
+  return {...panel, n: mul(normal, Math.hypot(...panel.n) / Math.hypot(...normal)), center: boxPoint(avg(panel.points))};
+ });
+ const paths = params.paths.map(spec => buildPathRecord(spec, grids.get(spec.face))).filter(Boolean);
 
  let removed = 0;
  let interacted = false;
@@ -299,7 +315,7 @@ export function createCubeMazeState(behavior) {
   const threshold = clamp(lastWorldScale * 0.15, 9, 18);
   for (let i = 0; i < hitRects.length; i++) {
    const hit = hitRects[i];
-   if (visibleFace && hit.path.face !== visibleFace) continue;
+   if (visibleFace && hit.path.surface.id !== visibleFace.id) continue;
    const headDist = Math.hypot(x - hit.x, y - hit.y);
    let trailDist = Infinity;
    for (let j = 1; j < hit.points.length; j++) {
@@ -318,7 +334,7 @@ export function createCubeMazeState(behavior) {
  function releasePath(path, x, y, now, reducedMotion) {
   if (!path || path.state !== 'ready') return null;
   interacted = true;
-  if (pathBlocked(path, paths, gridSize)) {
+  if (pathBlocked(path, paths)) {
    path.hit = now;
    burst(x, y, '#fa8c96', 9, now, reducedMotion);
    return {kind: 'blocked', pathId: path.id, removed, total: paths.length, complete: false};
@@ -334,16 +350,6 @@ export function createCubeMazeState(behavior) {
   const hit = pick(x, y);
   if (!hit) return null;
   return releasePath(hit.path, x, y, now, reducedMotion);
- }
-
- function tapFirstClear(now, reducedMotion) {
-  for (let i = 0; i < hitRects.length; i++) {
-   const hit = hitRects[i];
-   if (hit.path.state === 'ready' && !pathBlocked(hit.path, paths, gridSize)) {
-    return releasePath(hit.path, hit.x, hit.y, now, reducedMotion);
-   }
-  }
-  return null;
  }
 
  function render(ctx, w, h, pose, opts) {
@@ -364,11 +370,12 @@ export function createCubeMazeState(behavior) {
    return [nx, cp * y - sp * nz, sp * y + cp * nz];
   };
   const project = point => {
-   const r = rotate(point);
+   const r = rotate(boxPoint(point));
    const perspective = 6.8 / (6.8 - r[2]);
    return [w / 2 + r[0] * worldScale * perspective, h / 2 - r[1] * worldScale * perspective, r[2]];
   };
-  const projectGrid = (face, gx, gy, depth) => project(onFace(face, -domain + gx * interval, -domain + gy * interval, depth === undefined ? 1.004 : depth));
+  const projectGrid = (face, surface, gx, gy, depth) => project(onFace(face,
+   -domain + gx * (2 * domain / surface.width), -domain + gy * (2 * domain / surface.height), depth));
 
   // Optional radial halo and 72-tick concentric orbital dial rings
   if (showDialRings) {
@@ -407,7 +414,7 @@ export function createCubeMazeState(behavior) {
   for (let i = 0; i < panels.length; i++) {
    const panel = panels[i];
    const normal = rotate(panel.n);
-   const center = rotate(avg(panel.points));
+   const center = rotate(panel.center);
    if (dot(normal, [-center[0], -center[1], 6.8 - center[2]]) <= 0) continue;
    frameFaces.push({panel, normal, center, points: panel.points.map(project)});
   }
@@ -427,6 +434,7 @@ export function createCubeMazeState(behavior) {
   }
 
   const drawFaceMaterial = (face, normal) => {
+   const surface = grids.get(face.id);
    const lighting = clamp(dot(normal, [-0.31, 0.67, 0.65]), -0.36, 0.95);
    const d = Math.round(10 * lighting);
    const grad = ctx.createLinearGradient?.(0, h * 0.12, w * 0.88, h * 0.92);
@@ -461,9 +469,9 @@ export function createCubeMazeState(behavior) {
     }
    }
    ctx.fillStyle = dotColor;
-   for (let i = 0; i <= gridSize; i++) {
-    for (let j = 0; j <= gridSize; j++) {
-     const p = projectGrid(face, i, j, 1.004);
+   for (let i = 0; i <= surface.width; i++) {
+    for (let j = 0; j <= surface.height; j++) {
+     const p = projectGrid(face, surface, i, j, 1.004);
      ctx.beginPath();
      ctx.arc(p[0], p[1], 0.7, 0, Math.PI * 2);
      ctx.fill();
@@ -471,7 +479,7 @@ export function createCubeMazeState(behavior) {
    }
   };
 
-  const drawPath = (path, normal) => {
+  const drawPath = (path, face, normal) => {
    const traveling = path.state === 'travel';
    const elapsed = Math.max(0, now - path.started);
    const duration = reducedMotion ? Math.min(0.22, travelSeconds) : travelSeconds;
@@ -488,29 +496,36 @@ export function createCubeMazeState(behavior) {
    const dx = path.direction[0], dy = path.direction[1];
    const grid = pathCoordinates(path, shift);
    const depth = traveling ? 1.009 + Math.min(0.15, t * t * 0.16) : 1.006;
-   const map = (gx, gy) => projectGrid(path.face, gx + nudge * dx, gy + nudge * dy, depth);
+   const map = (gx, gy) => projectGrid(face, path.surface, gx + nudge * dx, gy + nudge * dy, depth);
    const points = grid.map(pt => map(pt[0], pt[1]));
-   const head = grid[grid.length - 1];
-   const x = head[0], y = head[1];
-   const arrow = [
-    [x + dx * 0.29, y + dy * 0.29],
-    [x - dx * 0.40 - dy * 0.28, y - dy * 0.40 + dx * 0.28],
-    [x - dx * 0.32, y - dy * 0.32],
-    [x - dx * 0.40 + dy * 0.28, y - dy * 0.40 - dx * 0.28],
-   ].map(pt => map(pt[0], pt[1]));
-   const color = flashing ? blockedColor : path.color;
    const width = clamp(worldScale * 0.047 * Math.sqrt(clamp(normal[2], 0.15, 1)), 1.5, 5.8);
+   const tip = points[points.length - 1], previous = points[points.length - 2];
+   const length = Math.hypot(tip[0] - previous[0], tip[1] - previous[1]);
+   const ux = (tip[0] - previous[0]) / (length || 1), uy = (tip[1] - previous[1]) / (length || 1);
+   // Match the head to the projected shaft width, including on foreshortened faces.
+   const endPoint = (along, across = 0) => [tip[0] + ux * along - uy * across, tip[1] + uy * along + ux * across];
+   const base = -Math.min(length / 2, width);
+   const halfHead = width * 0.72 + 1.3;
+   const arrow = [endPoint(width * 0.72), endPoint(base, halfHead), endPoint(base, -halfHead)];
+   const shaft = [...points.slice(0, -1), endPoint(base + 1)];
+   const color = flashing ? blockedColor : path.color;
    const focus = !edit && !interacted && highlightPathId && path.id === highlightPathId;
    const pulse = reducedMotion ? 0 : (Math.sin(now * 5) + 1) / 2;
 
    ctx.save();
    ctx.globalAlpha *= traveling ? 1 - clamp((t - 0.52) / 0.48, 0, 1) : 1;
-   ctx.lineCap = 'round';
+   ctx.lineCap = 'butt';
    ctx.lineJoin = 'round';
-   drawPolyline(ctx, points);
+   drawPolyline(ctx, shaft);
    ctx.lineWidth = width + 2.6;
    ctx.strokeStyle = outlineColor;
    ctx.stroke();
+   drawPolygon(ctx, arrow);
+   ctx.lineWidth = 1.8;
+   ctx.stroke();
+
+   // Paint the color over the join so the arrow reads as one shape.
+   drawPolyline(ctx, shaft);
    ctx.strokeStyle = color;
    ctx.lineWidth = width;
    if (focus || flashing || traveling) {
@@ -519,20 +534,11 @@ export function createCubeMazeState(behavior) {
    }
    ctx.stroke();
    drawPolygon(ctx, arrow);
-   ctx.strokeStyle = outlineColor;
-   ctx.lineWidth = 1.8;
-   ctx.stroke();
    ctx.fillStyle = color;
-   ctx.fill();
-   ctx.shadowBlur = 0;
-   ctx.fillStyle = color;
-   ctx.beginPath();
-   ctx.arc(points[0][0], points[0][1], Math.max(1.05, width * 0.44), 0, Math.PI * 2);
    ctx.fill();
    ctx.restore();
 
    if (!traveling && normal[2] > 0.16) {
-    const tip = points[points.length - 1];
     hitRects.push({path, points, x: tip[0], y: tip[1], z: tip[2]});
    }
   };
@@ -544,7 +550,7 @@ export function createCubeMazeState(behavior) {
     drawFaceMaterial(entry.panel.face, entry.normal);
     for (let j = 0; j < paths.length; j++) {
      const path = paths[j];
-     if (path.face === entry.panel.face && path.state === 'ready') drawPath(path, entry.normal);
+     if (path.surface.id === entry.panel.face.id && path.state === 'ready') drawPath(path, entry.panel.face, entry.normal);
     }
    } else {
     const light = clamp(Math.round(38 + 18 * entry.normal[1] + 23 * entry.normal[2] - 8 * entry.normal[0]), 19, 95);
@@ -560,7 +566,7 @@ export function createCubeMazeState(behavior) {
    if (!entry.panel.face) continue;
    for (let j = 0; j < paths.length; j++) {
     const path = paths[j];
-    if (path.face === entry.panel.face && path.state === 'travel') drawPath(path, entry.normal);
+    if (path.surface.id === entry.panel.face.id && path.state === 'travel') drawPath(path, entry.panel.face, entry.normal);
    }
   }
 
@@ -587,8 +593,8 @@ export function createCubeMazeState(behavior) {
    const stagePt = toStagePoint ? toStagePoint(hit.x, hit.y) : {x: hit.x, y: hit.y};
    arrows.push({
     id: hit.path.id,
-    face: hit.path.face.id,
-    blocked: pathBlocked(hit.path, paths, gridSize),
+    face: hit.path.surface.id,
+    blocked: pathBlocked(hit.path, paths),
     x: stagePt.x,
     y: stagePt.y,
    });
@@ -619,7 +625,6 @@ export function createCubeMazeState(behavior) {
   render,
   pick,
   tap,
-  tapFirstClear,
   snapshot,
   reset,
  };

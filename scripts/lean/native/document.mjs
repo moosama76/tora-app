@@ -78,7 +78,7 @@ export function validateDocument(p){
   if(b.kind==='cube-maze-3d'){
    const owner=g.byId.get(b.componentId);
    check(owner.contract==='native.stage3d.v1'&&p.gameplay.filter(other=>other.kind==='cube-maze-3d'&&other.componentId===owner.id).length===1,'E_NATIVE_PHYSICS',{...bctx,reason:'cube_maze_requires_unique_stage3d'});
-   check(validateCubeMazePaths(b.parameters.paths,b.parameters.gridSize),'E_NATIVE_PROPERTY',{...bctx,key:'paths',reason:'invalid_or_deadlocked_cube_maze_paths'});
+   check(validateCubeMazePaths(b.parameters.paths,b.parameters.gridSize,b.parameters),'E_NATIVE_PROPERTY',{...bctx,key:'paths',reason:'invalid_or_deadlocked_cube_maze_paths'});
    for(const key of ['clearedVariableId','totalVariableId'])if(b.parameters[key])check(vars.get(b.parameters[key])?.type==='number','E_NATIVE_REFERENCE',{...bctx,variableId:b.parameters[key]});
    if(b.parameters.highlightPathId)check(b.parameters.paths.some(path=>path.id===b.parameters.highlightPathId),'E_NATIVE_REFERENCE',{...bctx,highlightPathId:b.parameters.highlightPathId});
   }

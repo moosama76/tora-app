@@ -53,14 +53,15 @@ try {
       ['halo-loss.png', 'dial-loss.png', true],
     ]) {
       {
-        const {c, ctx} = mk(128, 128);
-        const cx = 64, cy = 64, radius = 128 * 0.455;
+        const size = 256;
+        const {c, ctx} = mk(size, size);
+        const cx = size / 2, cy = size / 2, radius = size * 0.455;
         const halo = ctx.createRadialGradient(cx, cy, radius * 0.32, cx, cy, radius * 1.11);
         halo.addColorStop(0, isLoss ? '#9146605c' : '#6462ab69');
         halo.addColorStop(0.66, isLoss ? '#612f4824' : '#4a48a227');
         halo.addColorStop(1, '#4a48a200');
         ctx.fillStyle = halo;
-        ctx.fillRect(0, 0, 128, 128);
+        ctx.fillRect(0, 0, size, size);
         results[haloName] = toPngB64(c);
       }
       {

@@ -1,3 +1,5 @@
+import {CUBE_FACES} from './cube-maze.mjs';
+
 // Trusted browser inputs for built-in demos whose mechanics require a specific gesture.
 async function reachedScene(page,scene,timeout){
  return Boolean(await page.waitForFunction(id=>globalThis.toraRuntime?.state?.()?.scene===id,scene,{timeout}).catch(()=>null));
@@ -149,97 +151,90 @@ async function playVectorVault(page,orbitBehavior){
  return reachedScene(page,'scene.win',2500);
 }
 
-async function playCubeMaze(page,orbitBehavior,mazeBehavior){
- const stageId=mazeBehavior.componentId;
- const sens=orbitBehavior?.parameters.dragSensitivity??.011;
- const getDragOrigin=async()=>page.evaluate(id=>{
-  const st=globalThis.toraRuntime?.state?.();
-  const canvas=globalThis.document.querySelector('canvas');
-  if(!st||!canvas)return null;
-  const rect=canvas.getBoundingClientRect();
-  const scale=Math.min(rect.width/st.viewport.width,rect.height/st.viewport.height);
-  const ox=(rect.width-st.viewport.width*scale)/2,oy=(rect.height-st.viewport.height*scale)/2;
-  const arrows=st.physics3d?.cubeMaze?.[id]?.arrows??[];
-  if(arrows.length){
-   const ax=arrows.reduce((s,a)=>s+a.x,0)/arrows.length,ay=arrows.reduce((s,a)=>s+a.y,0)/arrows.length;
-   return {cx:rect.left+ox+ax*scale,cy:rect.top+oy+ay*scale,scale,rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height}};
-  }
-  return {cx:rect.left+rect.width*(st.viewport.landscape?.3:.5),cy:rect.top+rect.height*.5,scale,rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height}};
+async function playCubeMaze(page,maze,orbit,sceneId,winScenes,winTimeout){
+ const stageId=maze.componentId,paths=maze.parameters.paths,op=orbit?.parameters;
+ const read=()=>page.evaluate(id=>{
+  const runtime=globalThis.toraRuntime,state=runtime.state(),maze=state.physics3d?.cubeMaze?.[id];
+  if(!maze)return {scene:state.scene};
+  const rect=globalThis.document.querySelector('canvas').getBoundingClientRect();
+  const scale=Math.min(rect.width/state.viewport.width,rect.height/state.viewport.height);
+  const ox=rect.left+(rect.width-state.viewport.width*scale)/2,oy=rect.top+(rect.height-state.viewport.height*scale)/2;
+  const arrows=maze.arrows.filter(arrow=>!arrow.blocked).map(arrow=>({x:ox+arrow.x*scale,y:oy+arrow.y*scale}));
+  return {scene:state.scene,removed:maze.removed,total:maze.total,arrows,orbit:state.physics3d.orbit[id],scale};
  },stageId);
- const orbitTo=async(targetYaw,targetPitch)=>{
-  if(!orbitBehavior)return;
-  for(let step=0;step<5;step++){
-   const info=await page.evaluate(id=>{
-    const st=globalThis.toraRuntime?.state?.();
-    const o=st?.physics3d?.orbit?.[id];
-    const canvas=globalThis.document.querySelector('canvas');
-    if(!o||!canvas)return null;
-    const rect=canvas.getBoundingClientRect();
-    const scale=Math.min(rect.width/st.viewport.width,rect.height/st.viewport.height);
-    return {yaw:o.targetYaw,pitch:o.targetPitch,scale};
-   },stageId);
-   if(!info)return;
-   const dyaw=targetYaw-info.yaw,dpitch=targetPitch-info.pitch;
-   if(Math.abs(dyaw)<.16&&Math.abs(dpitch)<.16)break;
-   const origin=await getDragOrigin();
-   if(!origin)return;
-   const maxDx=Math.max(40,Math.min(origin.cx-origin.rect.left-12,origin.rect.left+origin.rect.width-origin.cx-12));
-   const maxDy=Math.max(40,Math.min(origin.cy-origin.rect.top-12,origin.rect.top+origin.rect.height-origin.cy-12));
-   const dx=Math.max(-maxDx,Math.min(maxDx,-dyaw*info.scale/sens));
-   const dy=Math.max(-maxDy,Math.min(maxDy,dpitch*info.scale/sens));
-   await page.mouse.move(origin.cx,origin.cy);
-   await page.mouse.down();
-   await page.mouse.move(origin.cx+dx,origin.cy+dy,{steps:6});
-   await page.mouse.up();
-   await page.waitForTimeout(140);
+ const drain=async()=>{
+  // A successful tap must advance the puzzle. Re-read projected hit points after each input.
+  let frame=await read();
+  for(let i=0;i<paths.length&&frame.scene===sceneId&&frame.arrows?.length;i++){
+   const arrow=frame.arrows[0],previous=frame.removed;
+   await page.mouse.click(arrow.x,arrow.y);
+   frame=await read();
+   if(frame.removed===previous)break;
   }
+  return frame;
  };
- const poses=[
-  {yaw:0,pitch:0},
-  {yaw:1.57,pitch:0},
-  {yaw:3.14,pitch:0},
-  {yaw:-1.57,pitch:0},
-  {yaw:0,pitch:1.42},
-  {yaw:0,pitch:-1.42},
- ];
- for(let pass=0;pass<2;pass++){
-  for(const pose of poses){
-   const curScene=await page.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
-   if(curScene==='scene.win')return true;
-   if(curScene!=='scene.play')return false;
-   await orbitTo(pose.yaw,pose.pitch);
-   for(let guard=0;guard<16;guard++){
-    const next=await page.evaluate(id=>{
-     const st=globalThis.toraRuntime?.state?.();
-     if(!st||st.scene!=='scene.play')return {done:st?.scene==='scene.win'};
-     const maze=st.physics3d?.cubeMaze?.[id];
-     const arrow=maze?.arrows?.find(item=>!item.blocked);
-     if(!arrow)return {none:true,removed:maze?.removed??0,total:maze?.total??0};
-     const canvas=globalThis.document.querySelector('canvas');
-     const rect=canvas.getBoundingClientRect();
-     const scale=Math.min(rect.width/st.viewport.width,rect.height/st.viewport.height);
-     const ox=(rect.width-st.viewport.width*scale)/2,oy=(rect.height-st.viewport.height*scale)/2;
-     return {x:rect.left+ox+arrow.x*scale,y:rect.top+oy+arrow.y*scale};
-    },stageId);
-    if(next?.done)return true;
-    if(!next||next.none)break;
-    await page.mouse.click(next.x,next.y);
-    await page.waitForTimeout(65);
+ let frame=await drain();
+ if(op&&frame.scene===sceneId&&frame.removed<paths.length){
+  // Use the rendered stage center even when no face is pickable.
+  const drag=await page.evaluate(id=>{
+   const {viewport,physics3d}=globalThis.toraRuntime.state();
+   const center=physics3d?.cubeMaze?.[id]?.center;
+   if(!center)return null;
+   const rect=globalThis.document.querySelector('canvas').getBoundingClientRect();
+   const scale=Math.min(rect.width/viewport.width,rect.height/viewport.height);
+   const x=rect.left+(rect.width-viewport.width*scale)/2+center.x*scale;
+   const y=rect.top+(rect.height-viewport.height*scale)/2+center.y*scale;
+   return {x,y,left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom};
+  },stageId);
+  if(!drag)return false;
+  const faces=new Set(paths.map(path=>path.face));
+  for(const face of CUBE_FACES.filter(face=>faces.has(face.id))){
+   const [nx,ny,nz]=face.n;
+   const targetPitch=Math.max(op.minPitch??-1.35,Math.min(op.maxPitch??1.35,Math.asin(ny)));
+   // A vertical normal has no preferred yaw. Other yaw targets wrap to the shortest gesture.
+   const targetYaw=nx||nz?Math.atan2(nx,nz):frame.orbit?.targetYaw;
+   for(let gesture=0;gesture<32&&frame.orbit;gesture++){
+    const angle=targetYaw-frame.orbit.targetYaw;
+    const yaw=Math.atan2(Math.sin(angle),Math.cos(angle)),pitch=targetPitch-frame.orbit.targetPitch;
+    const pixels=frame.scale/(op.dragSensitivity??.0085);
+    const dx=Math.max(drag.left+1-drag.x,Math.min(drag.right-1-drag.x,-yaw*pixels));
+    const dy=Math.max(drag.top+1-drag.y,Math.min(drag.bottom-1-drag.y,pitch*pixels));
+    if(Math.hypot(dx,dy)<(op.dragThresholdPx??7)*frame.scale||Math.max(Math.abs(yaw),Math.abs(pitch))<.025)break;
+    await page.mouse.move(drag.x,drag.y);
+    await page.mouse.down();
+    await page.mouse.move(drag.x+dx,drag.y+dy,{steps:4});
+    await page.mouse.up();
+    const previous=frame;
+    frame=await read();
+    if(frame.scene!==sceneId||frame.orbit?.targetYaw===previous.orbit.targetYaw&&frame.orbit?.targetPitch===previous.orbit.targetPitch)break;
    }
+   if(frame.scene!==sceneId)break;
+   if(op.damping!==0){
+    await page.waitForFunction(id=>{
+     const camera=globalThis.toraRuntime.state().physics3d?.orbit[id];
+     return !camera||Math.abs(camera.targetYaw-camera.yaw)+Math.abs(camera.targetPitch-camera.pitch)<.1;
+    },stageId,{timeout:1000}).catch(()=>null);
+   }
+   frame=await drain();
+   if(frame.scene!==sceneId||frame.removed===paths.length)break;
   }
  }
- return reachedScene(page,'scene.win',2500);
+ if(winScenes.includes(frame.scene))return true;
+ if(frame.scene!==sceneId||frame.removed!==paths.length)return false;
+ return Boolean(await page.waitForFunction(ids=>ids.includes(globalThis.toraRuntime.state().scene),winScenes,{timeout:winTimeout}).catch(()=>null));
 }
 
-export function builtInPlaythrough(project){
+export function builtInPlaythrough(project,{sceneId=project.base.startScene,winScenes=[]}={}){
  const has=id=>project.gameplay.some(behavior=>behavior.id===id);
  if(has('ball.aim')&&has('h2.gate.osc')&&has('h3.ball.aim'))return page=>playMiniGolf(page);
  const controller=project.gameplay.find(behavior=>behavior.id==='fps.controller'&&behavior.kind==='fps-controller-3d');
  if(controller&&has('fps.drone.1.state')&&has('fps.drone.6.state'))return page=>playSkyBlaster(page,project,controller);
- const cubeMaze=project.gameplay.find(behavior=>behavior.kind==='cube-maze-3d');
- if(cubeMaze){
+ const cubeMaze=project.gameplay.find(behavior=>behavior.kind==='cube-maze-3d'&&project.components.some(c=>c.id===behavior.componentId&&c.sceneId===sceneId));
+ if(cubeMaze&&winScenes.length){
   const orbit=project.gameplay.find(behavior=>behavior.kind==='orbit-3d'&&behavior.componentId===cubeMaze.componentId);
-  return page=>playCubeMaze(page,orbit,cubeMaze);
+  const winDelays=project.eventBindings.flatMap(binding=>binding.actions.filter(a=>a.kind==='changeScene'&&winScenes.includes(a.sceneId)).map(a=>a.delaySeconds??0));
+  const timeout=Math.max(2500,Math.max(0,...winDelays)*1200+300);
+  return page=>playCubeMaze(page,cubeMaze,orbit,sceneId,winScenes,timeout);
  }
  const orbit=project.gameplay.find(behavior=>behavior.id==='vault.orbit'&&behavior.kind==='orbit-3d');
  if(orbit&&has('arrow.f.r.slide')&&has('arrow.d.l.slide'))return page=>playVectorVault(page,orbit);

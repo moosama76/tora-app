@@ -1012,7 +1012,7 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
    cubeMaze:Object.fromEntries([...cubeMazes].filter(([id])=>byId.get(id)?.sceneId===scene).map(([id,maze])=>{
     const r=maze.lastStageRect;
     const toStage=r?.fullBleed?(x,y)=>({x:r.x+x,y:r.y+y}):r?.m?(x,y)=>point(r.m,x,y):(x,y)=>({x,y});
-    return [id,maze.snapshot(toStage)];
+    return [id,{...maze.snapshot(toStage),...(r?{center:toStage(r.w/2,r.h/2)}:{})}];
    })),
   };
  }
@@ -2165,17 +2165,8 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   render();
  };
  const onKeyDown=e=>{
-  if(!stage3dMgr||edit||paused||document.hidden||!networkReady||!networkVisible||closed)return;
+  if(!stage3dMgr||!running())return;
   const orbitBeh=project.gameplay.find(b=>b.kind==='orbit-3d'&&byId.get(b.componentId)?.sceneId===scene);
-  const mazeBeh=project.gameplay.find(b=>b.kind==='cube-maze-3d'&&byId.get(b.componentId)?.sceneId===scene);
-  if(mazeBeh&&(e.key==='Enter'||e.key===' ')){
-   e.preventDefault?.();
-   started=true;ensureAudio(true);
-   const stageComp=byId.get(mazeBeh.componentId),maze=ensureCubeMaze(mazeBeh);
-   frameEvents=frameActions=0;halted=false;
-   applyCubeMazeResult(stageComp,maze,maze.tapFirstClear(ambientTime,reducedMotion?.matches));
-   process();render();return;
-  }
   const step=orbitBeh?.parameters.keyboardStep??.28;
   if(!orbitBeh||step<=0)return;
   const st=ensureOrbitState(orbitBeh),op=orbitBeh.parameters,minP=op.minPitch??-1.35,maxP=op.maxPitch??1.35;
@@ -2185,9 +2176,6 @@ export function mountNative(project,canvas,{edit=false,sceneId=project.base.star
   else if(e.key==='ArrowDown')st.targetPitch=Math.max(minP,Math.min(maxP,st.targetPitch-step));
   else return;
   e.preventDefault?.();
-  started=true;ensureAudio(true);
-  cubeMazes.get(orbitBeh.componentId)?.markInteracted();
-  frameEvents=frameActions=0;halted=false;emit({kind:'orbitStart',componentId:orbitBeh.componentId});process();
   if((op.damping??12)<=0||reducedMotion?.matches){st.yaw=st.targetYaw;st.pitch=st.targetPitch;}
   render();
  };

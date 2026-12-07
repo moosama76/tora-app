@@ -731,8 +731,16 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                         == 1,
                 "E_NATIVE_PHYSICS",
             )?;
-            let grid_size = b["parameters"]["gridSize"].as_i64().unwrap_or(-1);
-            require((4..=16).contains(&grid_size), "E_NATIVE_PROPERTY")?;
+            // The schema constrains these counts to integers in 4..=16.
+            let params = &b["parameters"];
+            let grid_size = params["gridSize"].as_f64().unwrap() as i64;
+            let axis_grid = |key: &str| params[key].as_f64().map_or(grid_size, |n| n as i64);
+            let (gx, gy, gz) = (axis_grid("gridSizeX"), axis_grid("gridSizeY"), axis_grid("gridSizeZ"));
+            let face_grid = |face: &str| match face {
+                "left" | "right" => (gz, gy),
+                "top" | "bottom" => (gx, gz),
+                _ => (gx, gy),
+            };
             let paths = b["parameters"]["paths"]
                 .as_array()
                 .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube maze paths"))?;
@@ -753,15 +761,16 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube path points"))?;
                 require((2..=24).contains(&pts.len()), "E_NATIVE_PROPERTY")?;
                 let mut coords: Vec<(i64, i64)> = Vec::with_capacity(pts.len());
+                let (cols, rows) = face_grid(face);
                 for pt in pts {
                     let pair = pt
                         .as_array()
                         .ok_or_else(|| fail("E_NATIVE_PROPERTY", "cube point pair"))?;
                     require(pair.len() == 2, "E_NATIVE_PROPERTY")?;
-                    let x = pair[0].as_i64().unwrap_or(-1);
-                    let y = pair[1].as_i64().unwrap_or(-1);
+                    let x = pair[0].as_f64().unwrap() as i64;
+                    let y = pair[1].as_f64().unwrap() as i64;
                     require(
-                        (0..=grid_size).contains(&x) && (0..=grid_size).contains(&y),
+                        (0..=cols).contains(&x) && (0..=rows).contains(&y),
                         "E_NATIVE_PROPERTY",
                     )?;
                     coords.push((x, y));
@@ -803,7 +812,8 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     let mut blocked = false;
                     let mut x = head.0 + dir.0;
                     let mut y = head.1 + dir.1;
-                    while (0..=grid_size).contains(&x) && (0..=grid_size).contains(&y) {
+                    let (cols, rows) = face_grid(face);
+                    while (0..=cols).contains(&x) && (0..=rows).contains(&y) {
                         if parsed.iter().enumerate().any(|(j, other)| {
                             j != idx
                                 && active[j]
@@ -1843,6 +1853,31 @@ mod tests {
             serde_json::json!({"id":"a3d.anchor","componentId":"a3d.ring","kind":"ui-anchor-3d","parameters":{"targetId":"a3d.carrot","offsetY":-20,"fitToProjectedBounds":true,"showHighlight":true}}),
         );
         accept(&anchored);
+
+        let mut cuboid = anchored.clone();
+        cuboid["gameplay"].as_array_mut().unwrap().push(serde_json::json!({
+            "id": "a3d.maze", "componentId": "a3d.stage", "kind": "cube-maze-3d",
+            "parameters": {
+                "boxWidth": 1.5, "boxHeight": 0.5, "boxDepth": 1.0,
+                "gridSize": 4, "gridSizeX": 12, "gridSizeY": 6, "gridSizeZ": 8,
+                "paths": [
+                    {"id":"f", "face":"front", "color":"#ffaa00", "points":[[11,6],[12,6]]},
+                    {"id":"r", "face":"right", "color":"#ffaa00", "points":[[7,6],[8,6]]},
+                    {"id":"t", "face":"top", "color":"#ffaa00", "points":[[11,8],[12,8]]}
+                ]
+            }
+        }));
+        accept(&cuboid);
+        let params = &mut cuboid["gameplay"].as_array_mut().unwrap().last_mut().unwrap()["parameters"];
+        // Both heads are beyond the fallback grid. Each blocks the other's exit.
+        params["paths"] = serde_json::json!([
+            {"id":"a", "face":"front", "color":"#ffaa00", "points":[[5,6],[6,6]]},
+            {"id":"b", "face":"front", "color":"#ffaa00", "points":[[10,6],[9,6]]}
+        ]);
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&cuboid).unwrap()).unwrap_err().code,
+            "E_NATIVE_PROPERTY"
+        );
 
         let mut bad_anchor_target = anchored.clone();
         bad_anchor_target["gameplay"]
