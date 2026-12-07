@@ -677,10 +677,10 @@ export async function openReview(projectId, initialMetadata) {
           </figure>
         </div>
       </section>
-      <aside class="review-side tora-chat-side" aria-label="Studio controls">
+      <aside class="review-side tora-chat-side" aria-label="Studio chat">
         <div class="tora-chat-head">
           <div class="tora-side-tabs" role="tablist" aria-label="Editor mode">
-            <button type="button" role="tab" id="review-tab-chat" aria-selected="true" aria-controls="review-chat-pane" class="tora-side-tab">Review notes</button>
+            <button type="button" role="tab" id="review-tab-chat" aria-selected="true" aria-controls="review-chat-pane" class="tora-side-tab">Chat</button>
             <button type="button" role="tab" id="review-tab-quick" aria-selected="false" aria-controls="review-quick-edit-pane" class="tora-side-tab">Quick Edit</button>
           </div>
           <button type="button" class="tora-target-btn" id="review-note-toggle" aria-expanded="false" aria-controls="review-attachment" disabled>🎯 Target</button>
@@ -692,7 +692,7 @@ export async function openReview(projectId, initialMetadata) {
           <div class="tora-chat-scroll" id="review-thread" aria-live="polite">
             <div class="tora-bubble tora-bubble-assistant" id="review-welcome">
               <div class="tora-bubble-meta"><strong>Tora</strong><span>Ready</span></div>
-              <p>Write visual review notes and choose the native records your connected AI client may change. Submitting creates a handoff only; it never runs a model.</p>
+              <p>Describe what to build or change, and choose the native records your connected MCP client may edit. Sending saves a chat handoff only; it never runs a model or stores an API key.</p>
               <div class="tora-starter-row" id="review-quick-chips"></div>
               <details id="review-win-sound" hidden>
                 <summary>Win sound</summary>
@@ -750,12 +750,12 @@ export async function openReview(projectId, initialMetadata) {
                     <button type="button" role="menuitem" id="rev-menu-queue"><strong>Queue multiple notes</strong><span>Bundle current message and write another</span></button>
                   </div>
                 </div>
-                <textarea id="review-note-text" aria-label="Revision note" rows="1" maxlength="2000" placeholder="Describe your changes" disabled></textarea>
+                <textarea id="review-note-text" aria-label="Chat message" rows="1" maxlength="2000" placeholder="Describe what to build or change" disabled></textarea>
                 <button type="submit" class="review-primary tora-send-btn" id="review-submit" disabled aria-label="Send">Send ↑</button>
               </div>
 
               <div class="tora-composer-foot">
-                <span id="review-route-hint">External client required to propose changes</span>
+                <span id="review-route-hint">External MCP client required to propose changes</span>
               </div>
               <input type="file" id="review-asset-picker" accept=".png,.jpg,.jpeg,.wav,.mp3,.ogg,.m4a" hidden>
               <input type="file" id="review-ref-picker" accept=".png,.jpg,.jpeg,.webp,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden>
@@ -989,7 +989,7 @@ export async function openReview(projectId, initialMetadata) {
   void populateDemosMenu($('review-demos'), $('review-demo-list'), projectId);
 
   function updateRouteHint() {
-    $('review-route-hint').textContent = 'Notes are handed to your external AI client; no model runs in Tora.';
+    $('review-route-hint').textContent = 'Chat messages are handed to your external MCP client; no model runs in Tora.';
   }
 
   function showError(error) {
@@ -2073,7 +2073,7 @@ export async function openReview(projectId, initialMetadata) {
     const notes = notesOf(request);
     const userBubble = reviewElement('div', '', 'tora-bubble tora-bubble-user');
     const userMeta = reviewElement('div', '', 'tora-bubble-meta');
-    userMeta.append(reviewElement('strong', request.readOnly ? 'Historical review' : 'Review notes'));
+    userMeta.append(reviewElement('strong', request.readOnly ? 'Historical chat' : 'You'));
     userBubble.append(userMeta);
     const list = reviewElement('ul', '', 'review-note-items');
     for (const note of notes) {
@@ -2190,13 +2190,13 @@ export async function openReview(projectId, initialMetadata) {
   });
 
   function setSideTab(tab) {
-    activeSideTab = isHosted || tab === 'quick' ? 'quick' : 'chat';
+    activeSideTab = tab === 'quick' ? 'quick' : 'chat';
     const isQuick = activeSideTab === 'quick';
     $('review-tab-chat').setAttribute('aria-selected', String(!isQuick));
     $('review-tab-quick').setAttribute('aria-selected', String(isQuick));
-    $('review-chat-pane').hidden = isHosted || isQuick;
+    $('review-chat-pane').hidden = isQuick;
     $('review-quick-edit-pane').hidden = !isQuick;
-    $('review-note-toggle').hidden = isHosted || isQuick || !metadata.scopes.length;
+    $('review-note-toggle').hidden = isQuick || !metadata.scopes.length;
     if (isQuick) {
       toggleAttachment(false);
       quickEditCtrl.render();
@@ -2448,6 +2448,7 @@ export async function openReview(projectId, initialMetadata) {
   new ResizeObserver(paintOutline).observe(before.picker);
 
   function noteLabel(note) {
+    if (note.allowCreates && note.scope?.length === 1 && note.scope[0] === '$project.base') return 'New playable brief';
     if (note.scope?.length) return note.scope.map(id => friendlyScopeLabel(metadata.scopes.find(scope => scope.id === id)) || id).join(', ');
     return metadata.targets.find(item => item.id === note.target)?.label
       ?? metadata.moments.find(item => item.id === note.moment)?.label
@@ -2458,7 +2459,7 @@ export async function openReview(projectId, initialMetadata) {
     const stale = [queuedExpected, draftExpected].some(expected => expected && expected.revisionId !== metadata.expected.revisionId);
     const hasText = Boolean(draftText.value.trim());
     const unavailable = Boolean(candidateId);
-    $('review-note-toggle').hidden = isHosted || activeSideTab === 'quick' || !metadata.scopes.length;
+    $('review-note-toggle').hidden = activeSideTab === 'quick' || !metadata.scopes.length;
     $('review-note-toggle').disabled = unavailable;
     draftText.disabled = unavailable;
     $('review-queued').hidden = queuedNotes.length === 0;
@@ -2915,10 +2916,6 @@ export async function openReview(projectId, initialMetadata) {
     if (isHosted) {
       $('tora-sandbox-banner').hidden = false;
       $('review-qa-menu').hidden = true;
-      $('review-tab-chat').hidden = true;
-      $('review-chat-pane').hidden = true;
-      $('review-note-toggle').hidden = true;
-      $('review-note').hidden = true;
       $('review-export-matrix').hidden = true;
       winSoundPanel.hidden = true;
       setSideTab('quick');

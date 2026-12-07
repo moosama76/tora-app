@@ -17,7 +17,7 @@ Use `tora_upload_assets` with a one-item `items` array for single-asset upload. 
 
 Provider connection/model routes, browser intake lifecycle and asset routes, free-pack/from-chat composition, automatic translation, and legacy composition routes were removed without aliases. They return the normal unknown-route response.
 
-The browser launcher no longer accepts creation chat or runs background builds. Translations are supplied by your external client through `tora_variants` or the variants HTTP endpoint.
+The browser launcher accepts creation chat only as a saved handoff for an external MCP client; it runs no model and no background builds. The handoff creates an editable project plus a scoped review request that your client claims with `tora_review_claim` and fills with `tora_review_propose`. Translations are supplied by your external client through `tora_variants` or the variants HTTP endpoint.
 
 ## Review migration
 

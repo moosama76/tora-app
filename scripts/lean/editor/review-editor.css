@@ -634,6 +634,18 @@
   display:grid;
   gap:16px;
 }
+.tora-launcher-chat-card{gap:12px}
+.tora-launcher-chat-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 14px}
+.tora-launcher-chat-head p{font-size:13px;font-weight:600;color:var(--muted);margin-top:4px;max-width:64ch}
+.tora-launcher-chat-card .tora-chat-thread{
+  max-height:320px;
+  background:var(--cream-card);
+  border:2px solid var(--border);
+  border-radius:12px;
+  box-shadow:3px 3px 0 var(--border);
+  padding:12px;
+}
+.tora-launcher-chat-card .tora-chat-thread:empty{display:none}
 .tora-asset-policy-banner{
   display:flex;
   flex-wrap:wrap;

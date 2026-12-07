@@ -1,4 +1,4 @@
-/* global location */
+/* global crypto, location */
 import {errorLabels,reviewElement,reviewRequest,reviewShell} from './review-editor.js';
 
 export async function openLauncher() {
@@ -19,6 +19,30 @@ export async function openLauncher() {
       </nav>
     </header>
     <main class="tora-creator-wrap">
+      <section class="tora-creator-card tora-launcher-chat-card" aria-label="Creation chat">
+        <div class="tora-launcher-chat-head">
+          <div>
+            <h2>Start with a chat brief</h2>
+            <p>Describe the playable you want. Tora saves it as a scoped chat handoff for your connected MCP client — no model call and no stored API key.</p>
+          </div>
+          <span class="tora-pill tora-pill-mint">External agent</span>
+        </div>
+        <div class="tora-chat-thread" id="launcher-chat-thread" role="log" aria-live="polite">
+          <div class="tora-bubble tora-bubble-assistant" id="launcher-chat-welcome">
+            <div class="tora-bubble-meta"><strong>Tora</strong><span>Ready</span></div>
+            <p>Tell me what to build. I will create an editable project and a handoff your MCP client can claim with tora_review_claim, then fill with tora_review_propose.</p>
+          </div>
+        </div>
+        <form class="tora-composer" id="launcher-chat-form">
+          <div class="tora-composer-bar">
+            <textarea id="launcher-chat-text" rows="2" maxlength="2000" aria-label="Describe a playable" placeholder="e.g. A 15-second cooking playable: stack burgers, sunny kitchen art, clear win card and Store CTA"></textarea>
+            <button type="submit" class="review-primary tora-send-btn" id="launcher-chat-submit" aria-label="Send brief">Send ↑</button>
+          </div>
+          <div class="tora-composer-foot">
+            <span id="launcher-chat-status">Saved locally as a chat handoff · no model call</span>
+          </div>
+        </form>
+      </section>
       <section class="tora-creator-card">
         <h2>Start locally, edit deterministically</h2>
         <p>Open a saved project, import an editable bundle, or create a draft from a tested starter.</p>
@@ -47,6 +71,57 @@ export async function openLauncher() {
     try { await task(); } catch (failure) {
       error.textContent = errorLabels[failure.message] ?? failure.message;
       button.disabled = false;
+    }
+  };
+
+  const chatThread = $('launcher-chat-thread');
+  const chatText = $('launcher-chat-text');
+  const chatSubmit = $('launcher-chat-submit');
+  const chatStatus = $('launcher-chat-status');
+  const hosted = Boolean(globalThis.toraHostedReview);
+  const addChatBubble = (role, text, label) => {
+    const bubble = reviewElement('div', '', 'tora-bubble tora-bubble-' + role);
+    const meta = reviewElement('div', '', 'tora-bubble-meta');
+    meta.append(reviewElement('strong', role === 'user' ? 'You' : 'Tora'));
+    meta.append(reviewElement('span', label ?? (role === 'user' ? 'Brief' : 'Handoff'), 'tora-pill'));
+    bubble.append(meta, reviewElement('p', text));
+    chatThread.append(bubble);
+    chatThread.scrollTop = chatThread.scrollHeight;
+    return bubble;
+  };
+  $('launcher-chat-form').onsubmit = async event => {
+    event.preventDefault();
+    const text = chatText.value.trim();
+    if (!text) return;
+    addChatBubble('user', text);
+    chatText.value = '';
+    error.textContent = '';
+    if (hosted) {
+      addChatBubble('assistant', 'Creation chat handoffs run in local Tora Studio, where your MCP client can read the project. Run `npx @tora-editor/tora editor`, then describe the playable there.');
+      chatStatus.textContent = 'Local Tora Studio required for chat creation';
+      return;
+    }
+    chatSubmit.disabled = true;
+    chatStatus.textContent = 'Creating project and chat handoff…';
+    try {
+      const id = 'chat-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      const name = text.replace(/\s+/g, ' ').trim();
+      const shortName = name.length <= 52 ? name : name.slice(0, 51).replace(/\s+\S*$/, '') + '…';
+      await reviewRequest('/api/projects', {id, name: shortName, kind: 'native-scene'});
+      const review = await reviewRequest(`/api/projects/${id}/review`);
+      await reviewRequest(`/api/projects/${id}/review`, {
+        action: 'request',
+        requestId: crypto.randomUUID(),
+        baseline: review.expected,
+        notes: [{noteId: crypto.randomUUID(), text, scope: ['$project.base'], allowCreates: true}],
+      });
+      addChatBubble('assistant', 'Project created and the brief is saved in the chat handoff. Opening the editor — ask your MCP client to claim the request and build it.');
+      chatStatus.textContent = 'Chat handoff saved';
+      location.href = '?project=' + encodeURIComponent(id);
+    } catch (failure) {
+      addChatBubble('assistant', 'I could not create the chat handoff: ' + (errorLabels[failure.message] ?? failure.message));
+      chatStatus.textContent = 'Handoff failed';
+      chatSubmit.disabled = false;
     }
   };
   $('launcher-import').onclick = () => $('launcher-import-picker').click();

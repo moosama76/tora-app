@@ -177,7 +177,14 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
   // Verify hosted interactive sandbox: Banner visible, Quick Edit active by default, live Budget works, Quick Edit + Undo/Redo, and visual Variants work 100% client-side!
   assert.equal(await page.locator('#tora-sandbox-banner').isVisible(), true);
   assert.equal(await page.locator('#review-tab-quick').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#review-tab-chat').isVisible(), true);
   assert.equal(await page.locator('#review-note').isHidden(), true);
+  await page.click('#review-tab-chat');
+  assert.equal(await page.locator('#review-tab-chat').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#review-chat-pane').isVisible(), true);
+  assert.equal(await page.locator('#review-note').isVisible(), true);
+  await page.click('#review-tab-quick');
+  assert.equal(await page.locator('#review-tab-quick').getAttribute('aria-selected'), 'true');
   await page.waitForFunction(() => /Estimated ·/.test(document.getElementById('review-budget-summary')?.textContent ?? ''));
 
   const firstTextInput = page.locator('#review-quick-edit-pane .tora-qe-card input[type="text"]').first();

@@ -1,4 +1,4 @@
-/* global document */
+/* global document, URL */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
@@ -244,6 +244,58 @@ test('non-technical Playwright E2E: 1-click template, Quick Edit, device/safe-ar
   await firstInput.fill('RACE TODAY');
   await page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first().click();
   await page.waitForFunction(() => document.getElementById('review-qa-summary')?.textContent === 'Check QA');
+
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('creation chat saves an external MCP handoff without BYOK or model calls', async t => {
+  const root = await mkdtemp(resolve('reports/creation-chat-'));
+  const shotDir = resolve('reports/creation-chat-visual');
+  await mkdir(shotDir, {recursive: true});
+  t.after(() => rm(root, {recursive: true, force: true}));
+
+  const server = await createEditorServer({store: new ProjectStore(root), port: 0});
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(done => server.close(done));
+  });
+
+  const browser = await chromium.launch({headless: true});
+  t.after(() => browser.close());
+  const errors = [];
+  const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const page = await context.newPage();
+  page.on('pageerror', err => errors.push(err.message));
+
+  const brief = 'Build a 15-second burger stacking playable with sunny kitchen art, a clear win card, and a Store CTA.';
+  await page.goto(origin + '/?view=new', {waitUntil: 'networkidle'});
+  await page.waitForSelector('#launcher-chat-form');
+  assert.equal(await page.locator('#launcher-chat-welcome').isVisible(), true);
+  await page.fill('#launcher-chat-text', brief);
+  await page.screenshot({path: resolve(shotDir, '01-creation-chat.png'), fullPage: true});
+  await page.click('#launcher-chat-submit');
+  await page.waitForURL(/\?project=chat-/);
+
+  const projectId = new URL(page.url()).searchParams.get('project');
+  const review = await globalThis.fetch(`${origin}/api/projects/${projectId}/review`).then(r => r.json());
+  assert.equal(review.requests.length, 1);
+  assert.equal(review.requests[0].status, 'waiting');
+  assert.equal(review.requests[0].notes[0].text, brief);
+  assert.deepEqual(review.requests[0].notes[0].scope, ['$project.base']);
+  assert.equal(review.requests[0].notes[0].allowCreates, true);
+
+  await page.waitForSelector('#review-chat-pane');
+  assert.equal(await page.locator('#review-tab-chat').isVisible(), true);
+  assert.equal(await page.locator('#review-chat-pane').isVisible(), true);
+  await page.waitForFunction(text => document.querySelector('#review-thread')?.textContent.includes(text), brief);
+  assert.match(await page.locator('#review-thread').textContent(), /Build a 15-second burger stacking/);
+  assert.equal(await page.locator('#review-route-hint').textContent(), 'Chat messages are handed to your external MCP client; no model runs in Tora.');
+  await page.screenshot({path: resolve(shotDir, '02-chat-handoff.png'), fullPage: true});
+
+  const connection = await globalThis.fetch(`${origin}/api/review/connection`);
+  assert.equal(connection.status, 404);
 
   await context.close();
   assert.deepEqual(errors, []);
