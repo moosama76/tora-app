@@ -63,7 +63,7 @@ const definitions = {
     art: target3dSources,
     artPack: 'kenney-food-kit',
     artMime: 'model/gltf-binary',
-    audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'arcade-pop/win.wav', loss: 'arcade-pop/loss.wav'},
+    audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'casual-warm/win.wav', loss: 'arcade-pop/loss.wav'},
   },
 };
 
@@ -161,11 +161,11 @@ const play = name => ({kind:'playAudio',behaviorId:`starter.audio.${name}`});
 const eq = (variableId,value) => ({variableId,op:'eq',value});
 const timer = behaviorId => ({kind:'timer',behaviorId});
 
-function button(make,id,scene,x,y,w,h,copy,palette,{landscapeX,landscapeY,cta=false}){
+function button(make,id,scene,x,y,w,h,copy,palette,{landscapeX,landscapeY,radius=18,presentation='flat'}){
   const parentId = make.placed(id,scene,x,y,w,h,[landscapeX,landscapeY],30);
   make.component(id,scene,'button',0,0,w,h,{
-    radius:18, fill:palette.accent, hoverFill:palette.accent, pressedFill:palette.surface,
-    stroke:palette.ink, strokeWidth:2, presentation:cta?'shiny-cta':'flat',
+    radius, fill:palette.accent, hoverFill:palette.accent, pressedFill:palette.surface,
+    stroke:palette.ink, strokeWidth:2, presentation,
   }, {parentId});
   make.label(id+'.label',scene,0,0,w,h,copy,26,palette.ink,id);
   make.behavior(id+'.press',id,'press-feedback',{scaleDown:.94,springBackSeconds:.17,liftShadow:true});
@@ -215,42 +215,30 @@ function completeStep(index,count,palette,winHoldSeconds){
   ];
 }
 
-function outcome(make,scene,copy,ctaLabel,palette,addShowcase){
+function beginOutcome(make,scene,palette){
   make.append({kind:'createScene',scene:{id:scene,label:scene===win?'Win':'Timeout',role:'end-card'}});
   backdrop(make,scene,palette);
-  addShowcase();
-  const title = scene+'.title';
-  make.component(title,scene,'group',40,88,310,90,{}, {order:20});
-  make.landscape(title,374,105);
-  make.label(title+'.text',scene,0,0,310,90,copy,39,palette.surface,title);
+  make.bind(scene+'.enter',{kind:'sceneEnter',sceneId:scene},[play(scene===win?'win':'loss')]);
+}
+
+function outcomeCta(make,scene,copy,palette,{x,y,width,height,landscapeX,landscapeY,radius,presentation}){
   const cta = scene+'.cta';
-  button(make,cta,scene,58,537,274,70,ctaLabel,palette,{landscapeX:392,landscapeY:208,cta:true});
-  make.behavior(cta+'.pulse',cta,'animation',{
-    property:'scale',from:1,to:1.035,seconds:1.8,loop:true,easing:'ease-in-out',
-  });
-  const enterActions = [{kind:'animate',behaviorId:cta+'.pulse'},play(scene===win?'win':'loss')];
-  if(scene===win){
-    const effect = scene+'.confetti';
-    make.behavior(effect,scene+'.backdrop','emitter',{
-      coverage:'screen',shape:'confetti',color:palette.accent,color2:palette.surface,color3:'#fc7657',
-      count:46,speed:110,lifetime:1.9,gravity:34,spread:280,
-    });
-    enterActions.push({kind:'emit',behaviorId:effect});
-  }
-  make.bind(scene+'.enter',{kind:'sceneEnter',sceneId:scene},enterActions);
+  button(make,cta,scene,x,y,width,height,copy,palette,{landscapeX,landscapeY,radius,presentation});
   make.bind(scene+'.store',{kind:'click',componentId:cta},[{kind:'store'}]);
 }
 
 function kitchen(make,scene,palette,{completed=false,plan}={}){
   const stage = scene+'.kitchen';
-  const parentId = make.placed(stage,scene,0,128,390,402,[34,13,.9],1);
+  const parentId = scene===gameplay
+    ? make.placed(stage,scene,0,128,390,402,[34,13,.9],1)
+    : make.placed(stage,scene,0,44,390,430,[10,1,.89],1);
   make.component(stage,scene,'stage3d',0,0,390,402,{
     skyColor:palette.background, hemiSkyColor:'#fff0d6', hemiGroundColor:'#624032',
     hemiIntensity:1.25,sunColor:'#fff1d2',sunIntensity:3.0,sunX:-4,sunY:8,sunZ:5,
     shadowsEnabled:true,shadowMapSize:'1024',toneMapping:'aces',renderMaxDim:600,
-    cameraX:0,cameraY:1.85,cameraZ:3.25,cameraFov:32,
-    landscapeCameraX:0,landscapeCameraY:1.6,landscapeCameraZ:3.05,landscapeCameraFov:34,
-    lookAtY:.31,introLift:0,
+    cameraX:0,cameraY:1.85,cameraZ:3.25,cameraFov:completed?26:32,
+    landscapeCameraX:0,landscapeCameraY:1.6,landscapeCameraZ:3.05,landscapeCameraFov:completed?27:34,
+    lookAtY:completed?.38:.31,introLift:scene===timeout?.001:0,
   },{parentId});
   const mesh = (id, asset, parameters) =>
     make.component(id,scene,'mesh3d',0,0,0,0,{
@@ -262,13 +250,31 @@ function kitchen(make,scene,palette,{completed=false,plan}={}){
     mesh(stage+'.pot','pot',{x:.73,y:.04,z:-.92,ry:-.25,sx:.5,sy:.5,sz:.5});
   }
   if(completed){
-    mesh(stage+'.burger','burger',{y:.115,sx:1.35,sy:1.35,sz:1.35});
-    make.behavior(stage+'.hero-bob',stage+'.burger','oscillate-3d',{axis:'y',amplitude:.025,angularSpeed:1.35,phase:0});
+    const hero = stage+'.burger';
+    mesh(hero,'burger',{y:.115,ry:.12,sx:1.35,sy:1.35,sz:1.35});
+    make.behavior(hero+'.settle',hero,'animation',{property:'y',from:.225,to:.115,seconds:.43,loop:false,easing:'ease-out'});
+    make.bind(hero+'.present',{kind:'sceneEnter',sceneId:scene},[{kind:'animate',behaviorId:hero+'.settle'}]);
   }else{
     const burgerSize = 1.2;
-    mesh(stage+'.base','burger',{subNode:'bun-bottom',y:.1,sx:burgerSize,sy:burgerSize,sz:burgerSize});
+    const base = stage+'.base';
+    mesh(base,'burger',{subNode:'bun-bottom',y:.1,sx:burgerSize,sy:burgerSize,sz:burgerSize,visible:scene!==timeout});
+    if(scene===timeout){
+      make.bind(base+'.reveal',{kind:'sceneEnter',sceneId:scene},[set(base,'visible',true)],
+        {all:[{variableId:steps,op:'gt',value:0}]});
+    }
     plan?.(mesh);
   }
+}
+
+function orderTicket(make,scene,copy,ctaLabel,palette){
+  const ticket = scene+'.ticket';
+  const parentId = make.placed(ticket,scene,62,440,266,83,[393,109],20);
+  make.component(ticket,scene,'rectangle',0,0,266,83,{fill:palette.surface,radius:7},{parentId});
+  for(let x=12;x<256;x+=16){
+    make.component(ticket+'.perforation.'+x,scene,'rectangle',x,69,8,2,{fill:palette.background+'55'},{parentId,order:1});
+  }
+  make.label(scene+'.title.text',scene,16,7,234,60,copy,38,palette.background,parentId);
+  outcomeCta(make,scene,ctaLabel,palette,{x:62,y:532,width:266,height:65,landscapeX:393,landscapeY:201,radius:7});
 }
 
 function stackAndServe(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}){
@@ -307,15 +313,19 @@ function stackAndServe(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTit
       ],{all:[eq(steps,index),eq(dropFrame,frame)]});
     }
   });
-  outcome(make,win,winTitle,ctaLabel,palette,()=>kitchen(make,win,palette,{completed:true}));
-  outcome(make,timeout,timeoutTitle,ctaLabel,palette,()=>kitchen(make,timeout,palette,{
+  beginOutcome(make,win,palette);
+  kitchen(make,win,palette,{completed:true});
+  orderTicket(make,win,winTitle,ctaLabel,palette);
+  beginOutcome(make,timeout,palette);
+  kitchen(make,timeout,palette,{
     plan:mesh=>layers.forEach((subNode,index)=>{
       const id = `scene.timeout.layer.${index}`;
       mesh(id,'burger',{subNode,y:.1+index*.035,visible:false,sx:1.2,sy:1.2,sz:1.2});
       make.bind(id+'.reveal',{kind:'sceneEnter',sceneId:timeout},[set(id,'visible',true)],
         {all:[{variableId:steps,op:'gt',value:index}]});
     }),
-  }));
+  });
+  orderTicket(make,timeout,timeoutTitle,ctaLabel,palette);
   return layers.length;
 }
 
@@ -328,6 +338,63 @@ function pitScene(make,scene,palette){
     },{parentId,order:-1});
   }
   return parentId;
+}
+
+function pitOutcome(make,scene,title,ctaLabel,palette){
+  beginOutcome(make,scene,palette);
+  const won = scene===win;
+  const track = scene+'.track';
+  const parentId = make.placed(track,scene,28,42,334,468,[42,24,.72],1);
+  make.component(track,scene,'rectangle',0,0,334,468,{
+    fill:palette.ink,stroke:palette.surface+'66',strokeWidth:2,radius:8,
+  },{parentId,order:-2});
+  for(const x of [18,310]){
+    make.component(track+'.edge.'+x,scene,'rectangle',x,10,6,448,{
+      fill:palette.accent,
+    },{parentId,order:-1});
+  }
+  for(let i=0;i<6;i++){
+    make.component(track+'.stripe.'+i,scene,'rectangle',164,18+76*i,6,37,{
+      fill:palette.surface+'60',
+    },{parentId,order:-1});
+  }
+  if(won){
+    for(let i=0;i<14;i++){
+      make.component(track+'.check.'+i,scene,'rectangle',27+i*20,98,20,12,{
+        fill:i%2?palette.surface+'30':palette.surface,
+      },{parentId,order:-1});
+    }
+    const launches = cars.map((color,index)=>{
+      const x = index%2?202:69, y = index<2?27:171;
+      const id = scene+'.hero.'+color;
+      make.art(id,scene,x,y,65,123,`starter.asset.${color}`,parentId);
+      make.behavior(id+'.launch',id,'animation',{
+        property:'y',from:y+132,to:y,seconds:.55+index*.055,easing:'ease-in',loop:false,
+      });
+      return {kind:'animate',behaviorId:id+'.launch'};
+    });
+    make.bind(track+'.release',{kind:'sceneEnter',sceneId:scene},launches);
+  }else{
+    make.component(track+'.waiting-bay',scene,'rectangle',96,141,142,198,{
+      fill:palette.background,stroke:palette.accent,strokeWidth:3,radius:6,
+    },{parentId,order:-1});
+    for(const [index,color] of cars.entries()){
+      const id = scene+'.hero.'+color;
+      make.component(id,scene,'image',128,165,78,149,{fit:'contain',visible:index===0},{
+        parentId,assetSlots:[{slotId:'source',assetId:`starter.asset.${color}`}],
+      });
+      if(index>0){
+        make.bind(id+'.waiting',{kind:'sceneEnter',sceneId:scene},[
+          set(scene+'.hero.'+cars[0],'visible',false),set(id,'visible',true),
+        ],{all:[eq(steps,index)]});
+      }
+    }
+  }
+  const titleId = scene+'.title';
+  const titleGroup = make.placed(titleId,scene,28,516,334,58,[345,115],20);
+  make.label(titleId+'.text',scene,0,0,334,58,title,38,palette.surface,titleGroup);
+  outcomeCta(make,scene,ctaLabel,palette,{x:56,y:590,width:278,height:66,
+    landscapeX:373,landscapeY:196,radius:4});
 }
 
 function tapTargets(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}){
@@ -359,32 +426,25 @@ function tapTargets(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}
   make.landscape(instruction,410,183);
   make.label(instruction+'.text',gameplay,0,0,260,65,'Tap the cars',28,palette.surface,instruction);
   make.bind(instruction+'.hide',{kind:'variableChange',variableId:steps},[set(instruction,'visible',false)]);
-  for(const [scene,copy] of [[win,winTitle],[timeout,timeoutTitle]]){
-    outcome(make,scene,copy,ctaLabel,palette,()=>{
-      const panelId = pitScene(make,scene,palette);
-      cars.forEach((color,index)=>{
-        make.art(`${scene}.hero.${color}`,scene,index%2?190:54,index<2?27:176,95,144,`starter.asset.${color}`,panelId);
-      });
-      const lead = scene+'.hero.blue';
-      make.behavior(lead+'.lift',lead,'animation',{property:'y',from:55,to:27,seconds:.5,loop:false,easing:'ease-out'});
-      make.bind(lead+'.enter',{kind:'sceneEnter',sceneId:scene},[{kind:'animate',behaviorId:lead+'.lift'}]);
-    });
-  }
+  pitOutcome(make,win,winTitle,ctaLabel,palette);
+  pitOutcome(make,timeout,timeoutTitle,ctaLabel,palette);
   return targets.length;
 }
 
 function bistroStage(make,scene,palette,{fullBleed=false,plan}={}){
   const stage = scene+'.counter';
+  const served = scene===win;
+  const height = fullBleed?700:served?480:402;
   const parentId = fullBleed
-    ? make.placed(stage,scene,0,0,390,700,[0,0,700/390,390/700],1)
-    : make.placed(stage,scene,0,128,390,402,[34,13,.9],1);
-  make.component(stage,scene,'stage3d',0,0,390,fullBleed?700:402,{
+    ? make.placed(stage,scene,0,0,390,height,[0,0,700/390,390/700],1)
+    : make.placed(stage,scene,0,served?20:142,390,height,served?[14,12,.75]:[25,28,.88],1);
+  make.component(stage,scene,'stage3d',0,0,390,height,{
     skyColor:palette.background,hemiSkyColor:'#fff3dc',hemiGroundColor:'#355259',
     hemiIntensity:1.35,sunColor:'#fff0cf',sunIntensity:3.0,sunX:-4,sunY:9,sunZ:5,
     shadowsEnabled:true,shadowMapSize:'1024',toneMapping:'aces',renderMaxDim:600,
-    cameraX:0,cameraY:fullBleed?5.35:4.5,cameraZ:fullBleed?5.25:5.2,cameraFov:fullBleed?36:35,
-    landscapeCameraX:0,landscapeCameraY:fullBleed?5.5:4.3,landscapeCameraZ:fullBleed?3.9:4.9,landscapeCameraFov:fullBleed?36:34,
-    lookAtX:0,lookAtY:fullBleed?.04:.06,lookAtZ:fullBleed?.08:0,introLift:fullBleed?.001:0,
+    cameraX:served?.4:0,cameraY:fullBleed?5.35:served?4.8:4.5,cameraZ:fullBleed?5.25:served?5.45:5.2,cameraFov:36,
+    landscapeCameraX:served?.4:0,landscapeCameraY:fullBleed?5.5:4.3,landscapeCameraZ:fullBleed?3.9:4.9,landscapeCameraFov:fullBleed?36:34,
+    lookAtX:0,lookAtY:fullBleed?.04:.06,lookAtZ:fullBleed?.08:0,introLift:.001,
   },{parentId});
   const prop = (id,parameters) =>
     make.component(id,scene,'mesh3d',0,0,0,0,{
@@ -392,13 +452,25 @@ function bistroStage(make,scene,palette,{fullBleed=false,plan}={}){
     },{parentId:stage});
   prop(stage+'.top',{x:0,y:-.14,z:0,sx:2.58,sy:.24,sz:2.54,color:'#734b36'});
   prop(stage+'.trim',{x:0,y:-.28,z:0,sx:2.72,sy:.08,sz:2.68,color:'#d9b892'});
-  prop(stage+'.runner',{x:0,y:-.015,z:0,sx:2.26,sy:.02,sz:2.2,color:'#244852'});
+  prop(stage+'.runner',{x:0,y:-.015,z:0,sx:2.26,sy:.02,sz:2.2,color:served?'#733b42':'#244852'});
   const item = (id,role,parameters) =>
     make.component(id,scene,'mesh3d',0,0,0,0,{
       primitive:'model',materialMode:'lambert',pivotMode:'bottom-center',normalizeSize:.54,
       castShadow:true,receiveShadow:true,...parameters,
     },{parentId:stage,assetSlots:[{slotId:'source',assetId:`starter.asset.${role}`}]});
   plan?.(item,stage);
+  if(served){
+    const pullback = [
+      ['scale',1.22,1],
+      ['x',-43,0],
+      ['y',-53,0],
+    ];
+    for(const [property,from,to] of pullback){
+      make.behavior(stage+'.pullback.'+property,stage,'animation',{property,from,to,seconds:.72,loop:false,easing:'ease-out'});
+    }
+    make.bind(stage+'.serve',{kind:'sceneEnter',sceneId:scene},
+      pullback.map(([property])=>({kind:'animate',behaviorId:stage+'.pullback.'+property})));
+  }
   return stage;
 }
 
@@ -410,6 +482,7 @@ const bistroSpots = [
 ];
 
 function tapTargets3d(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitle}){
+  const servedItem = role => 'starter.served.'+role;
   bistroStage(make,gameplay,palette,{fullBleed:true,plan:item=>{
     for(const spot of bistroSpots){
       const meshId = `starter.item.${spot.role}`;
@@ -424,6 +497,7 @@ function tapTargets3d(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitl
   for(const spot of bistroSpots){
     const meshId = `starter.item.${spot.role}`;
     const btnId = `starter.target.${spot.role}`;
+    make.variable(servedItem(spot.role));
     make.component(btnId,gameplay,'button',0,0,64,64,{
       radius:48,fill:'#00000000',hoverFill:palette.accent+'22',pressedFill:palette.surface+'44',
       stroke:palette.accent,strokeWidth:0,
@@ -439,6 +513,7 @@ function tapTargets3d(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitl
       set(btnId,'enabled',false),
       {kind:'emit',behaviorId:meshId+'.burst'},
       play('step'),
+      {kind:'set',variableId:servedItem(spot.role),value:1},
       {kind:'add',variableId:steps,value:1},
     ]);
   }
@@ -456,18 +531,28 @@ function tapTargets3d(make,{palette,winHoldSeconds,ctaLabel,winTitle,timeoutTitl
       ...(index===bistroSpots.length-1?[{kind:'changeScene',sceneId:win,delaySeconds:winHoldSeconds}]:[]),
     ],{all:[eq(steps,index+1)]});
   }
-  outcome(make,win,winTitle,ctaLabel,palette,()=>bistroStage(make,win,palette,{
+  beginOutcome(make,win,palette);
+  bistroStage(make,win,palette,{
     plan:item=>bistroSpots.forEach(spot=>{
-      const id = `${win}.hero.${spot.role}`;
+      item(`${win}.hero.${spot.role}`,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry,sx:1.11,sy:1.11,sz:1.11});
+    }),
+  });
+  const servedTitle = make.placed(win+'.title',win,30,447,330,68,[341,99],20);
+  make.label(win+'.title.text',win,0,0,330,68,winTitle,46,palette.surface,servedTitle);
+  outcomeCta(make,win,ctaLabel,palette,{x:77,y:526,width:236,height:64,landscapeX:388,landscapeY:179,radius:32});
+
+  beginOutcome(make,timeout,palette);
+  bistroStage(make,timeout,palette,{
+    plan:item=>bistroSpots.forEach(spot=>{
+      const id = `${timeout}.hero.${spot.role}`;
       item(id,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry});
-      make.behavior(id+'.bob',id,'oscillate-3d',{axis:'y',amplitude:.028,angularSpeed:1.6,phase:spot.phase});
+      make.bind(id+'.service',{kind:'sceneEnter',sceneId:timeout},[set(id,'visible',false)],
+        {all:[eq(servedItem(spot.role),1)]});
     }),
-  }));
-  outcome(make,timeout,timeoutTitle,ctaLabel,palette,()=>bistroStage(make,timeout,palette,{
-    plan:item=>bistroSpots.forEach(spot=>{
-      item(`${timeout}.hero.${spot.role}`,spot.role,{x:spot.x,y:spot.y,z:spot.z,ry:spot.ry});
-    }),
-  }));
+  });
+  const waitingTitle = make.placed(timeout+'.title',timeout,30,89,330,62,[342,119],20);
+  make.label(timeout+'.title.text',timeout,0,0,330,62,timeoutTitle,34,palette.surface,waitingTitle);
+  outcomeCta(make,timeout,ctaLabel,palette,{x:85,y:531,width:220,height:62,landscapeX:397,landscapeY:201,radius:31});
   return bistroSpots.length;
 }
 

@@ -338,7 +338,7 @@ function fakePngHeader(width,height){
  return buf.toString('base64');
 }
 
-test('static preflight blocks basic end cards, unshiny or unanimated CTAs, missing/non-fullscreen win confetti, and upscaled low-res end-card art',async()=>{
+test('static preflight accepts localized win effects and steady Store buttons with feedback',async()=>{
  const weak=project();
  weak.scenes.push({id:'scene.win',label:'Win',role:'end-card'});
  weak.assets.push({id:'hero.tiny',mime:'image/png',data:fakePngHeader(32,32),hash:'sha256:'+'1'.repeat(64)});
@@ -358,31 +358,15 @@ test('static preflight blocks basic end cards, unshiny or unanimated CTAs, missi
  );
  const blocked=await runStaticPreflight(weak,{catalog:null});
  assert.equal(blocked.ok,false);
- assert.ok(kinds(blocked).includes('end-card-cta-static'));
- assert.ok(kinds(blocked).includes('end-card-particles-not-fullscreen'));
- assert.ok(kinds(blocked).includes('end-card-too-basic'));
  assert.ok(kinds(blocked).includes('end-card-hero-low-res'));
 
- // Shiny alone without looping animation is still blocked!
- weak.components.find(c=>c.id==='win.cta').parameters.presentation='shiny-cta';
- const shinyOnly=await runStaticPreflight(weak,{catalog:null});
- assert.ok(kinds(shinyOnly).includes('end-card-cta-static'));
-
- // Add looping CTA animation, celebratory hero motion, full-screen confetti, high-res hero art,
- // and a reachable lose/timeout end card with artwork and a shiny animated Store CTA.
- weak.gameplay.push(
-  {id:'win.cta.pulse',componentId:'win.cta',kind:'animation',parameters:{property:'y',from:460,to:466,seconds:1,loop:true}},
-  {id:'win.hero.bob',componentId:'win.hero',kind:'animation',parameters:{property:'y',from:240,to:248,seconds:1.1,loop:true}},
-  {id:'play.deadline',componentId:'play.trigger',kind:'timer',parameters:{seconds:20,repeat:false}},
-  {id:'timeout.cta.pulse',componentId:'timeout.cta',kind:'animation',parameters:{property:'y',from:460,to:466,seconds:1,loop:true}},
- );
- weak.gameplay.find(b=>b.id==='win.burst').parameters={shape:'confetti',coverage:'screen',count:60,color:'#ffd166',speed:140};
+ weak.gameplay.push({id:'play.deadline',componentId:'play.trigger',kind:'timer',parameters:{seconds:20,repeat:false}});
  weak.assets[0].data=fakePngHeader(320,200);
  weak.scenes.push({id:'scene.timeout',label:'Timeout',role:'end-card'});
  weak.components.push(
   {id:'play.trigger',contract:'native.button.v1',sceneId:'scene.play',parameters:{width:180,height:64}},
   {id:'timeout.hero',contract:'native.image.v1',sceneId:'scene.timeout',parameters:{width:220,height:140,smoothing:true},assetSlots:[{slotId:'source',assetId:'hero.tiny'}]},
-  {id:'timeout.cta',contract:'native.button.v1',sceneId:'scene.timeout',parameters:{width:240,height:56,presentation:'shiny-cta'}},
+  {id:'timeout.cta',contract:'native.button.v1',sceneId:'scene.timeout',parameters:{width:240,height:56}},
   {id:'timeout.cta.label',parentId:'timeout.cta',contract:'native.text.v1',sceneId:'scene.timeout',parameters:{width:240,height:56,text:'INSTALL'}},
  );
  weak.events.push(
@@ -397,6 +381,24 @@ test('static preflight blocks basic end cards, unshiny or unanimated CTAs, missi
  );
  const fixed=await runStaticPreflight(weak,{catalog:null});
  assert.equal(fixed.ok,true,JSON.stringify(fixed.blockers));
+
+ const celebration=weak.eventBindings.find(binding=>binding.id==='win.celebrate');
+ celebration.actions=[];
+ assert.ok(kinds(await runStaticPreflight(weak,{catalog:null})).includes('end-card-too-basic'));
+ weak.gameplay.push({id:'win.hero.lift',componentId:'win.hero',kind:'animation',parameters:{property:'y',from:6,to:0,seconds:.5}});
+ celebration.actions=[{kind:'animate',behaviorId:'win.hero.lift'}];
+ assert.equal((await runStaticPreflight(weak,{catalog:null})).ok,true);
+
+ const winButton=weak.components.find(component=>component.id==='win.cta');
+ Object.assign(winButton.parameters,{fill:'#ffd166',hoverFill:'#ffd166',pressedFill:'#ffd166'});
+ assert.ok(kinds(await runStaticPreflight(weak,{catalog:null})).includes('end-card-cta-no-press-feedback'));
+ weak.gameplay.push({id:'win.cta.press',componentId:'win.cta',kind:'press-feedback',parameters:{scaleDown:.92}});
+ assert.equal((await runStaticPreflight(weak,{catalog:null})).ok,true);
+
+ weak.components.push({...winButton,id:'win.second'});
+ weak.events.push({id:'win.second.click',kind:'click',componentId:'win.second'});
+ weak.eventBindings.push({id:'win.second.store',eventId:'win.second.click',actions:[{kind:'store'}]});
+ assert.ok(kinds(await runStaticPreflight(weak,{catalog:null})).includes('end-card-multiple-store-ctas'));
 });
 
 test('static preflight blocks missing lose/timeout scene, missing win scene, unreachable end cards, and end cards missing a Store CTA',async()=>{

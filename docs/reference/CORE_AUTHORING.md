@@ -48,4 +48,4 @@ The sorting compatibility adapter supplies overlay-compatible `shorter-hook`, `e
 
 Discover current numeric limits programmatically. Runtime execution budgets are fixed independently of authored collection caps. Large event/action chains terminate with diagnostics rather than running unbounded. Component, variable, behavior, event, asset, scene, path, and store references must resolve and have compatible types.
 
-Keep touch targets at least 44 CSS px, preserve ad-SDK overlay corners, and test portrait and landscape. Use one clear primary action and concise copy. End cards require a celebratory composition, full-screen success effects, musical feedback, and one shiny animated Store CTA with no visible replay button.
+Keep touch targets at least 44 CSS px, preserve ad-SDK overlay corners, and test portrait and landscape. Provide reachable win and timeout outcomes with concise copy, crisp game-specific artwork, and one legible Store CTA with visible press feedback. Compose win motion and sound around the achievement. Local effects, a world reveal, or full-screen confetti can each support the payoff. Keep replay in host and review tooling.

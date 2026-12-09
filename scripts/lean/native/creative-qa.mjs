@@ -7,6 +7,7 @@ import {Buffer} from 'node:buffer';
 import {setTimeout} from 'node:timers';
 import process from 'node:process';
 import {loadCatalog} from './catalog-cache.mjs';
+import {contracts,behaviors} from './contracts.mjs';
 import {qaAdapterForProject} from './qa-adapters.mjs';
 import {builtInPlaythrough} from './outcome-playthrough.mjs';
 import {isAudioMime,validateGlbHeader} from './media-validate.mjs';
@@ -386,91 +387,78 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
   }
   return null;
  }
- const loopingAnimTargets=new Set((project.gameplay??[]).filter(b=>b.kind==='animation'&&b.parameters?.loop).map(b=>b.componentId));
  const componentsById=new Map(components.map(c=>[c.id,c]));
- const hasLoopingAnimation=comp=>{
-  for(let cur=comp;cur;cur=cur.parentId?componentsById.get(cur.parentId):undefined)if(loopingAnimTargets.has(cur.id))return true;
-  return false;
- };
  const ctaComponentIds=new Set();
- const storeButtonSceneIds=new Set();
+ const checkedCtaIds=new Set();
+ const storeButtonsByScene=new Map();
  const reachableScenes=new Set();
+ const gameplay=project.gameplay??[];
+ const pressFeedbackTargets=new Set(gameplay.filter(behavior=>
+  behavior.kind==='press-feedback'&&(behavior.parameters?.scaleDown??behaviors['press-feedback'].scaleDown.default)<1
+ ).map(behavior=>behavior.componentId));
+ const buttonDefaults=contracts['native.button.v1'].properties;
  for(const binding of project.eventBindings??[]){
   for(const action of binding.actions??[])if(action.kind==='changeScene'&&action.sceneId)reachableScenes.add(action.sceneId);
- }
- if(hasStoreAction){
-  for(const binding of project.eventBindings??[]){
-   if(!binding.actions?.some(action=>action.kind==='store'))continue;
-   const event=eventsById.get(binding.eventId);
-   const cta=event?.componentId?componentsById.get(event.componentId):undefined;
-   if(!cta||cta.contract!=='native.button.v1')continue;
-   if(!cta.prototype&&cta.parameters?.visible!==false)storeButtonSceneIds.add(cta.sceneId);
-   ctaComponentIds.add(cta.id);
-   for(let cur=cta.parentId?componentsById.get(cta.parentId):undefined;cur;cur=cur.parentId?componentsById.get(cur.parentId):undefined){
-    if(cur.contract==='native.group.v1')ctaComponentIds.add(cur.id);
-   }
-   const presentation=cta.parameters?.presentation??'flat';
-   const isShiny=presentation==='shiny-cta'||presentation==='pixel-cta';
-   const isAnimated=hasLoopingAnimation(cta);
-   if(!isShiny||!isAnimated){
-    const missing=[];
-    if(!isShiny)missing.push('shiny presentation ("shiny-cta" or "pixel-cta")');
-    if(!isAnimated)missing.push('looping pulse/float animation');
-    blockers.push(issue('blocker','end-card-cta-static',cta.id,'Make the primary Store CTA button both shiny and animated (presentation: "shiny-cta" or "pixel-cta", plus a looping pulse or float animation).',{detail:`Store CTA button ${cta.id} is missing ${missing.join(' and ')}.`,metrics:{componentId:cta.id,presentation,isShiny,isAnimated}}));
-   }
+  if(!binding.actions?.some(action=>action.kind==='store'))continue;
+  const event=eventsById.get(binding.eventId);
+  const cta=event?.kind==='click'?componentsById.get(event.componentId):undefined;
+  if(cta?.contract!=='native.button.v1')continue;
+  if(!cta.prototype&&cta.parameters?.visible!==false){
+   const buttons=storeButtonsByScene.get(cta.sceneId)??new Set();
+   buttons.add(cta.id);
+   storeButtonsByScene.set(cta.sceneId,buttons);
+  }
+  if(checkedCtaIds.has(cta.id))continue;
+  checkedCtaIds.add(cta.id);
+  let hasPressFeedback=false;
+  for(let current=cta;current;current=componentsById.get(current.parentId)){
+   ctaComponentIds.add(current.id);
+   hasPressFeedback ||= pressFeedbackTargets.has(current.id);
+  }
+  const {presentation='flat',fill=buttonDefaults.fill.default,hoverFill=buttonDefaults.hoverFill.default,
+   pressedFill=buttonDefaults.pressedFill.default}=cta.parameters??{};
+  if(presentation==='flat'&&pressedFill===fill&&pressedFill===hoverFill&&!hasPressFeedback){
+   blockers.push(issue('blocker','end-card-cta-no-press-feedback',cta.id,
+    'Give the Store button a distinct pressed fill or press-feedback scale response.'));
   }
  }
- // Enforce win AND lose/timeout end cards, full-screen celebratory particles, Store CTAs, and visual richness
- const emittersById=new Map((project.gameplay??[]).filter(b=>b.kind==='emitter').map(b=>[b.id,b]));
- const winSceneHasFullscreenConfetti=new Set();
- let hasPayoffTrigger=false,payoffHasFullscreenConfetti=false;
+ for(const [sceneId,buttons] of storeButtonsByScene){
+  if(!endCardSceneIds.has(sceneId)||buttons.size<=1)continue;
+  const relatedComponentIds=[...buttons];
+  blockers.push(issue('blocker','end-card-multiple-store-ctas',relatedComponentIds[0],
+   'Keep one visible Store button on each end card.',{relatedComponentIds,metrics:{sceneId}}));
+ }
+ const emitterIds=new Set(gameplay.filter(behavior=>behavior.kind==='emitter').map(behavior=>behavior.id));
+ const winScenesWithEmitter=new Set();
  for(const binding of project.eventBindings??[]){
   const event=eventsById.get(binding.eventId);
-  const emitActions=(binding.actions??[]).filter(a=>a.kind==='emit'&&emittersById.has(a.behaviorId));
-  const isWinSceneEnter=event?.kind==='sceneEnter'&&winEndCardSceneIds.has(event.sceneId);
-  const isPayoffTrigger=(binding.actions??[]).some(a=>a.kind==='set'&&/phase$/.test(a.variableId)&&a.value==='payoff')||(event?.kind==='variableChange'&&/phase$/.test(event.variableId)&&binding.condition?.op==='eq'&&binding.condition?.value==='payoff');
-  if(!isWinSceneEnter&&!isPayoffTrigger)continue;
-  if(isPayoffTrigger)hasPayoffTrigger=true;
-  const hasFullscreen=emitActions.some(a=>{
-   const p=emittersById.get(a.behaviorId)?.parameters;
-   return p?.coverage==='screen'&&(p.shape==='confetti'||p.shape==='pixel-confetti');
-  });
-  if(isWinSceneEnter&&hasFullscreen)winSceneHasFullscreenConfetti.add(event.sceneId);
-  if(isPayoffTrigger&&hasFullscreen)payoffHasFullscreenConfetti=true;
-  if(emitActions.length&&!hasFullscreen){
-   const firstEmitter=emittersById.get(emitActions[0].behaviorId);
-   blockers.push(issue('blocker','end-card-particles-not-fullscreen',firstEmitter?.componentId??null,'Use full-screen celebratory confetti (coverage: "screen", shape: "confetti" or "pixel-confetti") so win particles cover the entire screen.',{detail:`Win celebration binding ${binding.id} emits localized particles without full-screen coverage.`,metrics:{bindingId:binding.id,emitterId:firstEmitter?.id??null}}));
+  if(event?.kind==='sceneEnter'&&winEndCardSceneIds.has(event.sceneId)
+   &&binding.actions?.some(action=>action.kind==='emit'&&emitterIds.has(action.behaviorId))){
+   winScenesWithEmitter.add(event.sceneId);
   }
  }
  if(enforceEndCards){
   if(!hasStoreAction){
-   blockers.push(issue('blocker','store-cta-missing',null,'Add a shiny, animated primary Store CTA button wired to a { kind: "store" } click action on every end card.',{detail:'Playable has no Store CTA click action bound to { kind: "store" }.'}));
+   blockers.push(issue('blocker','store-cta-missing',null,'Add a clear primary Store CTA button wired to a { kind: "store" } click action on every end card.',{detail:'Playable has no Store CTA click action bound to { kind: "store" }.'}));
   }
   if(winEndCardSceneIds.size===0&&!phaseInfo.hasPhaseWin){
-   blockers.push(issue('blocker','end-card-win-missing',null,'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with celebratory hero motion, full-screen confetti, and a shiny animated Store CTA.',{detail:'Playable does not declare a win end-card scene or phase payoff outcome.'}));
+   blockers.push(issue('blocker','end-card-win-missing',null,'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with an artwork showcase, a visible payoff, and a clear Store CTA.',{detail:'Playable does not declare a win end-card scene or phase payoff outcome.'}));
   }
   if(lossEndCardSceneIds.size===0&&!phaseInfo.phaseTimeoutBinding){
-   blockers.push(issue('blocker','end-card-loss-missing',null,'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a shiny animated Store CTA.',{detail:'Playable does not declare a lose or timeout end-card scene or deadline outcome.'}));
-  }
-  const alreadyBlockedEmitter=blockers.some(b=>b.defectKind==='end-card-particles-not-fullscreen');
-  if(hasPayoffTrigger&&!payoffHasFullscreenConfetti&&!alreadyBlockedEmitter){
-   blockers.push(issue('blocker','end-card-particles-not-fullscreen',null,'Add a full-screen celebratory confetti emitter (coverage: "screen", shape: "confetti" or "pixel-confetti") to the win payoff.',{detail:'Win payoff has no full-screen celebratory confetti emitter.'}));
+   blockers.push(issue('blocker','end-card-loss-missing',null,'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a clear Store CTA.',{detail:'Playable does not declare a lose or timeout end-card scene or deadline outcome.'}));
   }
   const showcaseContracts=new Set(['native.image.v1','native.sprite.v1','native.walk-sprite.v1','native.path.v1','native.ellipse.v1','native.stage3d.v1']);
   for(const sceneId of winEndCardSceneIds){
    if(!reachableScenes.has(sceneId)){
     blockers.push(issue('blocker','end-card-win-unreachable',null,'Bind a gameplay event to { kind: "changeScene", sceneId } so players can reach the win end card.',{detail:`Win end-card scene ${sceneId} has no changeScene transition targeting it.`,metrics:{sceneId}}));
    }
-   if(hasStoreAction&&!storeButtonSceneIds.has(sceneId)){
-    blockers.push(issue('blocker','end-card-win-cta-missing',null,'Add a shiny, animated Store CTA button wired to { kind: "store" } inside the win end-card scene.',{detail:`Win end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
-   }
-   if(!winSceneHasFullscreenConfetti.has(sceneId)&&!alreadyBlockedEmitter){
-    blockers.push(issue('blocker','end-card-particles-not-fullscreen',null,'Add a full-screen celebratory confetti emitter (coverage: "screen", shape: "confetti" or "pixel-confetti") triggered on win end-card sceneEnter.',{detail:`Win end-card scene ${sceneId} has no full-screen celebratory confetti emitter.`,metrics:{sceneId}}));
+   if(hasStoreAction&&!storeButtonsByScene.has(sceneId)){
+    blockers.push(issue('blocker','end-card-win-cta-missing',null,'Add a clear Store CTA button wired to { kind: "store" } inside the win end-card scene.',{detail:`Win end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
    }
    const sceneComps=components.filter(c=>c.sceneId===sceneId&&!c.prototype&&c.parameters?.visible!==false);
    const sceneCompIds=new Set(sceneComps.map(c=>c.id));
    const hasVisualShowcase=sceneComps.some(c=>showcaseContracts.has(c.contract));
-   const hasSceneMotion=sceneComps.some(c=>c.contract==='native.stage3d.v1')||(project.gameplay??[]).some(b=>{
+   const hasSceneMotion=winScenesWithEmitter.has(sceneId)||sceneComps.some(c=>c.contract==='native.stage3d.v1')||gameplay.some(b=>{
     if(!sceneCompIds.has(b.componentId))return false;
     if(b.kind==='path-agent')return true;
     return b.kind==='animation'&&!ctaComponentIds.has(b.componentId);
@@ -478,21 +466,21 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    if(!hasVisualShowcase||!hasSceneMotion){
     const missing=[];
     if(!hasVisualShowcase)missing.push('hero artwork, emblem/stars, or live diorama');
-    if(!hasSceneMotion)missing.push('celebratory animation or live motion beyond the CTA');
-    blockers.push(issue('blocker','end-card-too-basic',null,'Upgrade the win end card with game-specific hero artwork or live diorama plus celebratory animations (stars, sunburst, hero bob, or live world motion) so it feels entertaining rather than a plain text box.',{detail:`Win end-card scene ${sceneId} is too basic (missing ${missing.join(' and ')}).`,metrics:{sceneId,hasVisualShowcase,hasSceneMotion}}));
+    if(!hasSceneMotion)missing.push('a visible payoff beyond the CTA');
+    blockers.push(issue('blocker','end-card-too-basic',null,'Upgrade the win end card with game-specific hero artwork or live diorama and visible payoff motion such as a local burst, a hero animation, or live world motion.',{detail:`Win end-card scene ${sceneId} is too basic (missing ${missing.join(' and ')}).`,metrics:{sceneId,hasVisualShowcase,hasSceneMotion}}));
    }
   }
   for(const sceneId of lossEndCardSceneIds){
    if(!reachableScenes.has(sceneId)){
     blockers.push(issue('blocker','end-card-loss-unreachable',null,'Bind a deadline timer or loss condition to { kind: "changeScene", sceneId } so players can reach the lose/timeout end card.',{detail:`Lose/timeout end-card scene ${sceneId} has no changeScene transition targeting it.`,metrics:{sceneId}}));
    }
-   if(hasStoreAction&&!storeButtonSceneIds.has(sceneId)){
-    blockers.push(issue('blocker','end-card-loss-cta-missing',null,'Add a shiny, animated Store CTA button wired to { kind: "store" } inside the lose/timeout end-card scene.',{detail:`Lose/timeout end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
+   if(hasStoreAction&&!storeButtonsByScene.has(sceneId)){
+    blockers.push(issue('blocker','end-card-loss-cta-missing',null,'Add a clear Store CTA button wired to { kind: "store" } inside the lose/timeout end-card scene.',{detail:`Lose/timeout end-card scene ${sceneId} has no visible button wired to a store action.`,metrics:{sceneId}}));
    }
    const lossComps=components.filter(c=>c.sceneId===sceneId&&!c.prototype&&c.parameters?.visible!==false);
    const hasLossVisual=lossComps.some(c=>showcaseContracts.has(c.contract));
    if(!hasLossVisual){
-    blockers.push(issue('blocker','end-card-too-basic',null,'Add game-specific artwork or a live diorama to the lose/timeout end card alongside brief recovery copy and the shiny animated Store CTA.',{detail:`Lose/timeout end-card scene ${sceneId} is missing visual artwork or a live diorama.`,metrics:{sceneId,hasVisualShowcase:false}}));
+    blockers.push(issue('blocker','end-card-too-basic',null,'Add game-specific artwork or a live diorama to the lose/timeout end card alongside brief recovery copy and the Store CTA.',{detail:`Lose/timeout end-card scene ${sceneId} is missing visual artwork or a live diorama.`,metrics:{sceneId,hasVisualShowcase:false}}));
    }
   }
  }
@@ -1430,7 +1418,7 @@ export async function runBrowserQa(options={}){
     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'unavailable',reason});
     if(discovered.required)blockers.push(issue('blocker',reason,null,
      reason==='end-card-win-missing'
-      ?'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with celebratory hero motion, full-screen confetti, and a shiny animated Store CTA.'
+      ?'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with an artwork showcase, a visible payoff, and a clear Store CTA.'
       :'Make the winning action reach the end card in the packaged playable. Start any reveal delay on the winning action.',
      {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'end-card'}}));
    }else if(discovered?.available){
@@ -1465,7 +1453,7 @@ export async function runBrowserQa(options={}){
      for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'unavailable',reason});
      if(timedOut.required)blockers.push(issue('blocker',reason,null,
       reason==='end-card-loss-missing'
-       ?'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a shiny animated Store CTA.'
+       ?'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a clear Store CTA.'
        :'Make a gameplay deadline timer reach the lose/timeout end card in the packaged playable so idle players and automated QA can verify the lose state across all viewports.',
       {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'timeout'}}));
     }else if(timedOut?.available){
