@@ -25,7 +25,7 @@ const STATIC_COPY_PATHS=[
  'scripts/lean/matrix.mjs',
  ...[
   'agent-cli','agent-tools','api','asset-catalog','asset-lineage','asset-policy','asset-prep','assets','audio-analysis','audio-assets','audio-optimize',
-  'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-staging','compiler','concurrency','contracts','creative-qa','demos','document',
+  'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-staging','compiler','concurrency','contracts','creative-qa','cube-maze','demos','document',
   'export-budget','html','local-bundle','mcp-server','media-validate','native-bin','network-targets','outcome-playthrough','pixel-text',
   'project-bundle','project-index','qa-adapters','quick-edit','remote-cc0-fetcher','review','schema','schema-vocabulary','service','scope',
   'starters','store-path','variant-adapters','variants-core','variants','win-cues','zip',
