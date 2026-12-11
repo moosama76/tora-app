@@ -1,4 +1,5 @@
 /* global crypto, location */
+import {buildMcpHandoffPrompt,createCopyMcpPromptButton} from './chat-handoff.js';
 import {errorLabels,reviewElement,reviewRequest,reviewShell} from './review-editor.js';
 
 export async function openLauncher() {
@@ -109,15 +110,23 @@ export async function openLauncher() {
       const shortName = name.length <= 52 ? name : name.slice(0, 51).replace(/\s+\S*$/, '') + '…';
       await reviewRequest('/api/projects', {id, name: shortName, kind: 'native-scene'});
       const review = await reviewRequest(`/api/projects/${id}/review`);
-      await reviewRequest(`/api/projects/${id}/review`, {
+      const handoff = await reviewRequest(`/api/projects/${id}/review`, {
         action: 'request',
         requestId: crypto.randomUUID(),
         baseline: review.expected,
         notes: [{noteId: crypto.randomUUID(), text, scope: ['$project.base'], allowCreates: true}],
       });
-      addChatBubble('assistant', 'Project created and the brief is saved in the chat handoff. Opening the editor — ask your MCP client to claim the request and build it.');
-      chatStatus.textContent = 'Chat handoff saved';
-      location.href = '?project=' + encodeURIComponent(id);
+      const prompt = buildMcpHandoffPrompt({projectId: id, request: handoff, creation: true});
+      const bubble = addChatBubble('assistant', 'Project created and the brief is saved in the chat handoff. Copy the prompt to your MCP client, or open the editable project while the client works.');
+      const actions = reviewElement('div', '', 'review-actions');
+      actions.append(createCopyMcpPromptButton({prompt, onStatus: message => { chatStatus.textContent = message; }}));
+      const open = reviewElement('button', 'Open editable project', 'review-primary');
+      open.type = 'button';
+      open.onclick = () => { location.href = '?project=' + encodeURIComponent(id); };
+      actions.append(open);
+      bubble.append(actions);
+      chatStatus.textContent = 'Chat handoff ready';
+      chatSubmit.disabled = false;
     } catch (failure) {
       addChatBubble('assistant', 'I could not create the chat handoff: ' + (errorLabels[failure.message] ?? failure.message));
       chatStatus.textContent = 'Handoff failed';

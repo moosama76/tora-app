@@ -5,7 +5,7 @@ Every playable ad authored in Tora must feel like a cohesive, polished, rewardin
 ## 1. Cohesive Art Direction
 - Establish a single visual direction before implementation: theme, palette, materials, lighting, shapes, typography, UI, and effects.
 - **All elements must belong to the same visual world.** UI, buttons, particles, animations, backgrounds, and rewards must match the game's art style and quality.
-- Use real studio uploads or verified commercial-use third-party assets (e.g., CC0 libraries with recorded license, author, source URL, and file hashes). Keep visual assets within one style family; audio may use a separate compatible pack. Never use AI-generated artwork or synthesized placeholder audio.
+- Use studio uploads, custom or generated artwork and audio, or verified commercial-use third-party assets (e.g., CC0 libraries with recorded license, author, source URL, and file hashes). Keep visual assets within one cohesive style family; audio may use a separate compatible pack. Verify commercial-use rights and provenance for every asset, and maintain a consistent standard of craft regardless of how it was created.
 - Avoid generic UI, mismatched assets, default-looking effects, inconsistent rendering quality, and disconnected visual themes.
 - Maintain a consistent standard of polish across gameplay, menus, transitions, and the end card.
 

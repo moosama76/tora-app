@@ -1,4 +1,4 @@
-/* global document,Audio */
+/* global document,Audio,btoa */
 
 function toSixDigitHex(color) {
   if (typeof color !== 'string') return '#ffffff';
@@ -52,6 +52,15 @@ function applyEditsToVariant(variant, edits) {
     }
   }
   return next;
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 export function createQuickEditPanel({
@@ -117,6 +126,69 @@ export function createQuickEditPanel({
       onStatus('');
       onError(error);
       return false;
+    }
+  }
+
+  async function saveFontReplacement(item, assetId, expected = getMetadata().expected) {
+    if (isCandidateActive?.()) {
+      onError('Choose Use this version or Discard before changing fonts.');
+      return false;
+    }
+    const variant = getActiveVariant?.() ?? null;
+    const targetIds = variant ? [item.id] : (item.componentIds ?? [item.id]);
+    const edits = [{kind: 'replaceAsset', componentIds: targetIds, slotId: 'font', assetId}];
+    onError('');
+    onStatus('Applying brand font…');
+    try {
+      if (variant) {
+        await api('/variants', {
+          action: 'upsert',
+          variant: applyEditsToVariant(variant, edits),
+          expectedVariantRevision: getMetadata().variants?.revision,
+        });
+      } else {
+        await api('/quick-edit', {expected, edits});
+      }
+      await onUpdated();
+      onStatus(`Updated ${item.roleLabel} font${variant ? ` in ${variant.label}` : ''}.`);
+      return true;
+    } catch (error) {
+      onStatus('');
+      onError(error);
+      return false;
+    }
+  }
+
+  async function uploadFont(item, file) {
+    if (isCandidateActive?.()) {
+      onError('Choose Use this version or Discard before changing fonts.');
+      return;
+    }
+    if (!/\.woff2$/i.test(file.name)) {
+      onError('Choose a WOFF2 font file.');
+      return;
+    }
+    onError('');
+    onStatus(`Uploading ${file.name}…`);
+    let uploaded;
+    try {
+      const baseId = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z]+/, 'font-').slice(0, 48);
+      const assetId = `${baseId || 'font'}-${Date.now().toString(36).slice(-4)}`;
+      uploaded = await api('/assets', {
+        expected: getMetadata().expected,
+        asset: {
+          id: assetId,
+          mime: 'font/woff2',
+          data: arrayBufferToBase64(await file.arrayBuffer()),
+          rights: 'Creator uploaded a brand font in Tora Studio Quick Edit and confirmed embedding rights.',
+        },
+      });
+      const ok = await saveFontReplacement(item, assetId, {revisionId: uploaded.revisionId, contentHash: uploaded.contentHash});
+      if (!ok) await onUpdated();
+    } catch (error) {
+      if (uploaded) await onUpdated();
+      onStatus('');
+      onError(error);
     }
   }
 
@@ -230,6 +302,50 @@ export function createQuickEditPanel({
 
         row.append(input, colorInput, applyBtn);
         card.append(top, row);
+        if (!isHosted) {
+          const variantFontId = variant
+            ? [item.id, ...(item.componentIds ?? [])].map(cid => variant.assets?.[cid]?.slotId === 'font' ? variant.assets[cid].assetId : null).find(Boolean)
+            : null;
+          const activeFontId = variantFontId ?? item.fontAssetId ?? '';
+          const fontRow = reviewElement('div', '', 'tora-qe-input-row');
+          const fontSelect = reviewElement('select', '', 'tora-qe-font-select');
+          fontSelect.setAttribute('aria-label', `${item.roleLabel} brand font`);
+          const placeholder = reviewElement('option', activeFontId ? 'Choose uploaded font' : 'Default font');
+          placeholder.value = '';
+          if (activeFontId) placeholder.disabled = true;
+          fontSelect.append(placeholder);
+          for (const font of qe.fonts ?? []) {
+            const option = reviewElement('option', font.label);
+            option.value = font.id;
+            fontSelect.append(option);
+          }
+          fontSelect.value = activeFontId;
+          fontSelect.onchange = async () => {
+            if (!fontSelect.value) {
+              fontSelect.value = activeFontId;
+              return;
+            }
+            const ok = await saveFontReplacement(item, fontSelect.value);
+            if (!ok) fontSelect.value = activeFontId;
+          };
+          const fontPicker = reviewElement('input');
+          fontPicker.type = 'file';
+          fontPicker.accept = '.woff2,font/woff2';
+          fontPicker.hidden = true;
+          const fontButton = reviewElement('button', 'Upload font', 'tora-qe-apply');
+          fontButton.type = 'button';
+          fontButton.onclick = () => fontPicker.click();
+          fontPicker.onchange = async event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            fontButton.disabled = true;
+            await uploadFont(item, file);
+            fontButton.disabled = false;
+          };
+          fontRow.append(fontSelect, fontButton, fontPicker);
+          card.append(fontRow);
+        }
         if (item.hasPlaceholder) {
           card.append(reviewElement('span', 'Tip: Keep {{...}} placeholders so live counters keep updating.', 'tora-qe-hint'));
         }
@@ -325,7 +441,14 @@ export function createQuickEditPanel({
     if (swappableMedia.length) {
       const section = makeSection('Images & Audio', isHosted ? 'Preview assets' : 'Click Replace to swap files');
       for (const item of swappableMedia) {
-        const overrideAssetId = variant ? (item.componentIds?.map(cid => variant.assets?.[cid]?.assetId).find(Boolean) ?? null) : null;
+        const overrideAssetId = variant
+          ? (item.componentIds?.map(cid => {
+            const override = variant.assets?.[cid];
+            if (!override?.assetId) return null;
+            const slot = override.slotId ?? 'source';
+            return slot === (item.slotId ?? 'source') ? override.assetId : null;
+          }).find(Boolean) ?? null)
+          : null;
         const currentAssetId = overrideAssetId ?? item.assetId;
         const card = reviewElement('div', '', 'tora-qe-card tora-qe-media-card');
         if (item.componentIds?.length) card.dataset.componentId = item.componentIds[0];

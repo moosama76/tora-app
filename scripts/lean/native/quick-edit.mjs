@@ -33,11 +33,12 @@ function sceneFriendlyLabel(scene){
 
 function storeButtonComponentIds(project){
  const eventsById=new Map((project.events??[]).map(event=>[event.id,event]));
+ const componentsById=new Map((project.components??[]).map(component=>[component.id,component]));
  const ids=new Set();
  for(const binding of project.eventBindings??[]){
   if(!binding.actions?.some(action=>action.kind==='store'))continue;
   const event=eventsById.get(binding.eventId);
-  if(event?.kind==='click'&&event.componentId)ids.add(event.componentId);
+  if(event?.kind==='click'&&event.componentId&&componentsById.get(event.componentId)?.contract==='native.button.v1')ids.add(event.componentId);
  }
  return ids;
 }
@@ -67,6 +68,7 @@ function textRoleLabel(component,scene,storeButtons){
 export function summarizeQuickEdit(project){
  const scenesById=new Map((project.scenes??[]).map(scene=>[scene.id,scene]));
  const storeButtons=storeButtonComponentIds(project);
+ const componentsById=new Map((project.components??[]).map(component=>[component.id,component]));
  const assetsById=new Map((project.assets??[]).map(asset=>[asset.id,asset]));
  const scenes=(project.scenes??[]).map(scene=>({
   id:scene.id,
@@ -105,6 +107,9 @@ export function summarizeQuickEdit(project){
     color:component.parameters?.color??'#ffffff',
     fontSize:component.parameters?.fontSize??24,
     fontFamily:component.parameters?.fontFamily??'sans-serif',
+    fontAssetId:component.assetSlots?.find(slot=>slot.slotId==='font')?.assetId
+     ?? (component.parentId?componentsById.get(component.parentId)?.assetSlots?.find(slot=>slot.slotId==='font')?.assetId:undefined)
+     ?? null,
     isPixelFont:component.parameters?.fontFamily==='pixel',
     hasPlaceholder:/\{\{[^}]+\}\}/.test(text),
     maxLength:isCta?24:120,
@@ -188,7 +193,7 @@ export function summarizeQuickEdit(project){
  for(const component of project.components??[]){
   for(const slot of component.assetSlots??[]){
    const asset=assetsById.get(slot.assetId);
-   if(!asset)continue;
+   if(!asset||slot.slotId==='font'||asset.mime.startsWith('font/'))continue;
    const kind=asset.mime.startsWith('image/')?'image':asset.mime.startsWith('audio/')?'audio':'model3d';
    const audioBehavior=audioBehaviorByComponent.get(component.id);
    const mapKey=`${asset.id}:${slot.slotId}`;
@@ -222,6 +227,7 @@ export function summarizeQuickEdit(project){
   colors,
   timings,
   media:[...mediaByAsset.values()],
+  fonts:(project.assets??[]).filter(asset=>asset.mime==='font/woff2').map(asset=>({id:asset.id,bytes:asset.bytes,label:humanizeId(asset.id)})),
  };
 }
 

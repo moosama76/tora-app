@@ -9,6 +9,53 @@ import {
   EquirectangularReflectionMapping, PMREMGenerator, RepeatWrapping, Euler, Object3D, Box3,
 } from 'three';
 
+/** Creates bounded instanced draw-call batch(es) from single-material meshes in a source hierarchy. */
+export function createInstancedMesh3d(source,maxVisualUnits){
+ if(!source||!Number.isInteger(maxVisualUnits)||maxVisualUnits<1||maxVisualUnits>128)throw Error('E_INSTANCED_SOURCE');
+ source.updateMatrixWorld(true);
+ const children=[];
+ source.traverse(object=>{if(object.isMesh&&!object.isSkinnedMesh&&object.geometry&&object.material&&!Array.isArray(object.material))children.push(object);});
+ if(!children.length)throw Error('E_INSTANCED_SOURCE');
+ const invSource=new Matrix4().copy(source.matrixWorld).invert();
+ const sourceId=source.userData?.toraNodeId??source.userData?.toraRootId;
+ const baseScale=source.scale.toArray();
+ const buildPart=child=>{
+  const relative=new Matrix4().copy(invSource).multiply(child.matrixWorld);
+  const geometry=child.geometry.clone().applyMatrix4(relative);
+  const mesh=new InstancedMesh(geometry,child.material,maxVisualUnits);
+  mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=child.castShadow;mesh.receiveShadow=child.receiveShadow;
+  mesh.name='tora-crowd-swarm-3d';
+  mesh.userData={...source.userData,toraInstancedSourceId:sourceId,toraBaseScale:baseScale,toraSharedMaterial:true};
+  return mesh;
+ };
+ if(children.length===1)return buildPart(children[0]);
+ const group=new Group();
+ group.name='tora-crowd-swarm-3d';
+ const parts=children.map(child=>{const part=buildPart(child);group.add(part);return part;});
+ group.userData={...source.userData,toraInstancedSourceId:sourceId,toraBaseScale:baseScale,toraInstancedParts:parts};
+ Object.defineProperty(group,'count',{get(){return parts[0]?.count??0;}});
+ return group;
+}
+
+/** Uploads runner-relative transforms to an existing InstancedMesh (or multi-mesh crowd group). */
+export function updateInstancedMesh3d(target,poses){
+ const parts=target?.isInstancedMesh?[target]:Array.isArray(target?.userData?.toraInstancedParts)?target.userData.toraInstancedParts:null;
+ if(!parts?.length)throw Error('E_INSTANCED_TARGET');
+ const pose=target.userData.toraPose??new Object3D();target.userData.toraPose=pose;
+ const base=target.userData.toraBaseScale??[1,1,1],count=Math.min(poses.length,parts[0].instanceMatrix.count);
+ for(let index=0;index<count;index++){
+  const item=poses[index],scale=item.scale??1;
+  pose.position.set(item.x??0,item.y??0,item.z??0);
+  pose.rotation.set(item.rx??0,item.rotationY??item.ry??0,item.rz??0);
+  if(typeof scale==='number')pose.scale.set(base[0]*scale,base[1]*scale,base[2]*scale);
+  else pose.scale.set(base[0]*(scale.x??scale[0]??1),base[1]*(scale.y??scale[1]??1),base[2]*(scale.z??scale[2]??1));
+  pose.updateMatrix();
+  for(const mesh of parts)mesh.setMatrixAt(index,pose.matrix);
+ }
+ for(const mesh of parts){mesh.count=count;mesh.instanceMatrix.needsUpdate=true;}
+ return count;
+}
+
 export function contactOrigin3d(component, object, props, bodies){
   const origin = new Vector3();
   const local = new Vector3();
@@ -305,8 +352,9 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
   function disposeTree(root) {
     const geometry = new Set(), materials = new Set();
     root.traverse(obj => {
+      if (obj.isInstancedMesh) obj.dispose();
       if (obj.geometry && !sharedGeometry.has(obj.geometry)) geometry.add(obj.geometry);
-      if (obj.material) for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      if (obj.material && !obj.userData?.toraSharedMaterial) for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
         if (!sharedMaterials.has(mat)) materials.add(mat);
       }
     });
@@ -614,6 +662,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       nodeEntries,
       createMeshObject,
       modelBindings,
+      crowdBatches: new Map(),
       sun,
       wavingFlags,
       confettiSystems,
@@ -937,7 +986,8 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     return prior || particles.length > 0;
   }
 
-  function syncStage(stageComp, {time = 0, ambientTime, propsOf, bodies3d, fpsPose, orbitPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight}) {
+  function syncStage(stageComp, options = {}) {
+    const {time = 0, ambientTime, propsOf, bodies3d, fpsPose, orbitPose, instances3d = [], aimLocked = false, groundFn, worldWidth = 390, worldHeight = 700, designHeight} = options;
     const entry = getStage(stageComp);
     const waveTime = ambientTime ?? time;
     const p = propsOf(stageComp);
@@ -951,6 +1001,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     const liveIds = new Set(instances3d.map(item => item.id));
     for (const [dynId, dynObj] of entry.dynamicNodes) {
       if (!liveIds.has(dynId)) {
+        if (entry.crowdBatches.has(dynId)) removeCrowdSwarm3d(entry.id, dynId);
         dynObj.parent?.remove(dynObj);
         disposeTree(dynObj);
         entry.modelBindings.delete(dynId);
@@ -994,7 +1045,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     let poseParts = '';
     for (const {id, obj, comp} of allNodes) {
       const mp = propsOf(comp);
-      obj.visible = mp.visible !== false && (mp.opacity ?? 1) > 0.001;
+      obj.visible = mp.visible !== false && (mp.opacity ?? 1) > 0.001 && !entry.crowdBatches.has(id);
       if (entry.modelBindings.get(id)?.update(mp)) {
         entry.textureDirty = true;
         entry.compiled = false;
@@ -1010,7 +1061,12 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         }
       }
       const body = bodies3d?.get(id);
-      if (body && body.mode === 'dynamic') {
+      const runnerTargetId = options.runnerPose?.runnerComponentId ?? options.runnerPose?.componentId;
+      if (runnerTargetId === id) {
+        obj.position.set(options.runnerPose.x ?? mp.x ?? 0, options.runnerPose.y ?? mp.y ?? 0, options.runnerPose.z ?? mp.z ?? 0);
+        obj.rotation.set(mp.rx ?? 0, options.runnerPose.rotationY ?? mp.ry ?? 0, mp.rz ?? 0);
+        obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
+      } else if (body && body.mode === 'dynamic') {
         const cap = body.captured ? Math.min(1, (body.captureElapsed ?? 0) / 0.55) : 0;
         const tx = body.captured && body.captureTarget ? body.x + (body.captureTarget.x - body.x) * cap : body.x;
         const ty = body.y - cap * 0.45;
@@ -1075,7 +1131,14 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     // Camera pose: first-person FPS controller or smooth tracking / golf framing
     entry.camera.aspect = camAspect;
     let victorySway = false;
-    if (fpsPose) {
+    if (options.runnerPose?.camera) {
+      entry.lastTime = waveTime;
+      const pose = options.runnerPose.camera;
+      entry.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+      entry.camera.fov = camFov;
+      entry.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+      poseParts += `r:${entry.camera.position.x * 1e2 | 0},${entry.camera.position.y * 1e2 | 0},${entry.camera.position.z * 1e2 | 0},${camFov * 1e2 | 0},${camAspect * 1e3 | 0}`;
+    } else if (fpsPose) {
       entry.lastTime = waveTime;
       entry.camera.rotation.order = 'YXZ';
       entry.camera.position.set(fpsPose.x, fpsPose.y + (fpsPose.bob ?? 0), fpsPose.z);
@@ -1234,6 +1297,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
 
   function reset() {
     for (const entry of stages.values()) {
+      for (const componentId of [...entry.crowdBatches.keys()]) removeCrowdSwarm3d(entry.id, componentId);
       for (const [id, dynObj] of entry.dynamicNodes) {
         dynObj.parent?.remove(dynObj);
         disposeTree(dynObj);
@@ -1329,9 +1393,34 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     }
     return total;
   }
+  function syncCrowdSwarm3d(stageId, componentId, poses, maxVisualUnits = 128) {
+    const entry = stages.get(stageId);
+    if (!entry) throw Error('E_STAGE_NOT_FOUND');
+    let mesh = entry.crowdBatches.get(componentId);
+    if (!mesh) {
+      const source = entry.nodes.get(componentId) ?? entry.dynamicNodes.get(componentId);
+      if (!source) throw Error('E_INSTANCED_SOURCE');
+      mesh = createInstancedMesh3d(source, maxVisualUnits);
+      source.visible = false;
+      entry.scene.add(mesh);
+      entry.crowdBatches.set(componentId, mesh);
+    }
+    updateInstancedMesh3d(mesh, poses);
+    entry.lastPoseSig = '';
+    return mesh;
+  }
+  function removeCrowdSwarm3d(stageId, componentId) {
+    const entry = stages.get(stageId), mesh = entry?.crowdBatches.get(componentId);
+    if (!entry || !mesh) return false;
+    mesh.parent?.remove(mesh);disposeTree(mesh);entry.crowdBatches.delete(componentId);
+    const source = entry.nodes.get(componentId) ?? entry.dynamicNodes.get(componentId);
+    if (source) source.visible = true;
+    entry.lastPoseSig = '';
+    return true;
+  }
   function triggerRecoil(stageId) {
     const entry = stages.get(stageId);
     if (entry) entry.recoil = 1;
   }
-  return {getStage, syncStage, renderStage, reset, dispose, stepAnimations, playModelAnimation, modelBoundsFor, modelStatus, triggerRecoil};
+  return {getStage, syncStage, renderStage, reset, dispose, stepAnimations, playModelAnimation, modelBoundsFor, modelStatus, syncCrowdSwarm3d, removeCrowdSwarm3d, triggerRecoil};
 }

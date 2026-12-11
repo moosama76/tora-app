@@ -1,10 +1,10 @@
 import test from 'node:test';
-import process from 'node:process';
 import assert from 'node:assert/strict';
 import {createPathNetwork} from '../../scripts/lean/native/path-network.mjs';
 import {mountNative} from '../../scripts/lean/native/runtime.mjs';
 import {emptyProject,applyOperations} from '../../scripts/lean/native/document.mjs';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {chromium} from 'playwright';
 import {createTrafficProof} from '../../scripts/dev/author-primitive-proofs.mjs';
 import {compileNative} from '../../scripts/lean/native/compiler.mjs';
@@ -134,13 +134,15 @@ test('iso-4 maps all four isometric diagonal headings [SE, SW, NW, NE] to frames
  assert.deepEqual([se.frame,sw.frame,nw.frame,ne.frame],[0,1,2,3]);
 });
 
-test('isometric Traffic Tycoon exports both targets, passes Creative QA, and builds all 3 road gaps to Market',async()=>{
- const {project,assets}=await createTrafficProof(),output='reports/native-primitives/traffic';await mkdir(output,{recursive:true});
+test('isometric Traffic Tycoon exports both targets, passes Creative QA, and builds all 3 road gaps to Market',async t=>{
+ await mkdir('reports',{recursive:true});
+ const {project,assets}=await createTrafficProof(),output=await mkdtemp(resolve('reports/native-primitives-traffic-'));
+ t.after(()=>rm(output,{recursive:true,force:true}));
  for(const target of ['standalone-browser-draft','unity-ads-ua-playable']){const artifact=await compileNative(project,{assets,target});assert.ok(artifact.manifest.bytes<500_000,`expected lean compressed HTML <500KB, got ${artifact.manifest.bytes}`);await writeFile(`${output}/${target==='standalone-browser-draft'?'standalone':'index'}.html`,artifact.html);if(target==='unity-ads-ua-playable')assert.equal(artifact.manifest.status,'ASSEMBLED_UNVERIFIED');}
  const browser=await chromium.launch({headless:true}),errors=[];
  try{
   const qa=await runCreativeQa({htmlPath:`${output}/standalone.html`,outputDir:`${output}/qa`,browser});assert.equal(qa.ok,true,JSON.stringify(qa.blockers));
-  const page=await browser.newPage({viewport:{width:390,height:844}});page.on('pageerror',error=>errors.push(error.message));await page.goto(`file://${process.cwd()}/${output}/standalone.html`);await page.waitForFunction(()=>globalThis.toraRuntime);
+  const page=await browser.newPage({viewport:{width:390,height:844}});page.on('pageerror',error=>errors.push(error.message));await page.goto(`file://${output}/standalone.html`);await page.waitForFunction(()=>globalThis.toraRuntime);
   await page.waitForTimeout(450);await page.screenshot({path:`${output}/opening.png`});
   const clickButton=async id=>{
    const bounds=await page.evaluate(targetId=>globalThis.toraRuntime.auditSceneLayout().interactive.find(item=>item.id===targetId)?.bounds,id);

@@ -39,7 +39,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "asset-pipeline"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "data-encoding",
  "image",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "creative-project-schema"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -302,11 +302,22 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]
@@ -527,7 +538,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "packer"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "asset-pipeline",
  "crc32fast",
@@ -569,7 +580,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "playable-cli"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "asset-pipeline",
  "packer",
@@ -604,6 +615,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
 name = "quote"
@@ -697,7 +714,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rule-checker"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "creative-project-schema",
  "packer",

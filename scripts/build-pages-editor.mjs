@@ -78,6 +78,10 @@ export async function buildPagesEditor(out = resolve(root, 'dist/pages-editor'),
   await cp(resolve(root, 'scripts/lean/editor/review-editor.js'), resolve(out, 'review-editor.js'));
   await cp(resolve(root, 'scripts/lean/editor/quick-edit-panel.js'), resolve(out, 'quick-edit-panel.js'));
   await cp(resolve(root, 'scripts/lean/editor/project-launcher.js'), resolve(out, 'project-launcher.js'));
+  await cp(resolve(root, 'scripts/lean/editor/chat-handoff.js'), resolve(out, 'chat-handoff.js'));
+  await cp(resolve(root, 'scripts/lean/editor/media-prep.js'), resolve(out, 'media-prep.js'));
+  await cp(resolve(root, 'scripts/lean/editor/preview-stage.js'), resolve(out, 'preview-stage.js'));
+  await cp(resolve(root, 'scripts/lean/editor/qa-and-export-panels.js'), resolve(out, 'qa-and-export-panels.js'));
   await buildSandboxCoreBundle(resolve(out, 'sandbox-core.js'));
   await writeFile(resolve(out, 'review-runtime.js'), await reviewRuntimeBundle());
   await writeFile(resolve(out, 'demos.json'), JSON.stringify(demosManifest, null, 2) + '\n');
@@ -274,16 +278,17 @@ function estimateHostedBudget(targetId, variantId) {
     if (found) proj = materializeVariant(proj, found);
   }
   const used = new Set(references([proj.components, proj.gameplay, proj.events, proj.eventBindings]));
-  let images2dBytes = 0, models3dBytes = 0, audioBytes = 0;
+  let images2dBytes = 0, models3dBytes = 0, audioBytes = 0, fontsBytes = 0;
   const perAsset = (proj.assets ?? []).map(asset => {
     const b = Number(asset.bytes ?? 0);
     if (asset.mime?.startsWith('image/')) images2dBytes += b;
     else if (asset.mime?.startsWith('audio/')) audioBytes += b;
+    else if (asset.mime?.startsWith('font/')) fontsBytes += b;
     else models3dBytes += b;
     return {id: asset.id, rawBytes: b, bytes: b, unused: !used.has(asset.id)};
   });
   const baseOverhead = proj.components.some(c => c.contract === 'native.stage3d.v1') ? 480000 : 120000;
-  const totalBytes = Math.round((images2dBytes + models3dBytes + audioBytes) * 1.34 + baseOverhead);
+  const totalBytes = Math.round((images2dBytes + models3dBytes + audioBytes + fontsBytes) * 1.34 + baseOverhead);
   const status = !acceptsTargetBytes(target, totalBytes) ? 'over' : target.maxBytes !== null && totalBytes >= target.maxBytes * 0.95 ? 'tight' : 'ok';
   return {
     target: target.id,
@@ -295,6 +300,7 @@ function estimateHostedBudget(targetId, variantId) {
     images2dBytes,
     models3dBytes,
     audioBytes,
+    fontsBytes,
     unusedAssetCount: perAsset.filter(a => a.unused).length,
     topAssets: [...perAsset].sort((a, b) => b.rawBytes - a.rawBytes).slice(0, 3),
   };
@@ -477,7 +483,7 @@ if (nav) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0068E6">
 <title>Tora Editor — Live Playable Studio</title>
-<link rel="icon" href="./brand/mark.svg?v=orig-1" type="image/svg+xml">
+<link rel="icon" href="./brand/mark.svg?v=v3" type="image/svg+xml">
 <link rel="stylesheet" href="./review-editor.css?v=${cacheBust}">
 </head>
 <body class="tora-review">

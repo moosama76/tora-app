@@ -299,7 +299,7 @@ test('tap-targets-3d starter delivers a QA-passing 3D multi-target playable and 
   const root = await mkdtemp(resolve('reports/starter-tap-targets-3d-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const store = new ProjectStore(resolve(root, 'store'));
-  const service = new NativeService(store, new EditorState(store, resolve(root, 'state')));
+  const service = new NativeService(store, new EditorState(store, {directory: resolve(root, 'state')}));
   const catalog = new AssetCatalog();
 
   const delivered = await composeStarter({

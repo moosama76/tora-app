@@ -197,17 +197,19 @@ export class NativeService{
  }
  async navigate(id,{expected,action}){const current=await this.read(id);check(expected?.revisionId===current.revisionId&&expected.contentHash===current.contentHash,'E_NATIVE_STALE');check(['undo','redo','save'].includes(action),'E_NATIVE_ARGUMENT');await this.history.commitRevision(id,current.revisionId,async state=>{const index=state.index+(action==='undo'?-1:action==='redo'?1:0);check(state.history[index],'E_NATIVE_HISTORY_BOUNDARY');state.index=index;return {state,value:true};});return this.read(id);}
  async accept(id,{revisionId,contentHash:expected}){const current=await this.read(id,revisionId);check(current.contentHash===expected,'E_NATIVE_STALE');await this.history.commitRevision(id,current.workingRevision,async state=>{state.accepted=[...new Set([...state.accepted,revisionId])];return {state,value:true};});return {revisionId,contentHash:expected,accepted:true};}
- async fitToTarget(id,project,assets,target){
+ async fitToTarget(id,project,assets,target,{fitTargetBudget=true,preferWebp=false}={}){
   const projectRoot=resolve(this.store.root,id),origContentHash=contentHash(project);
-  try{return await compileNative(project,{assets,target,sourceContentHash:origContentHash});}
-  catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+  if(!preferWebp){
+   try{return await compileNative(project,{assets,target,sourceContentHash:origContentHash});}
+   catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+  }
   const used=new Set(references([project.components,project.gameplay,project.events,project.eventBindings]));
-  let workingAssets=assets.filter(a=>used.has(a.id)).map(a=>({...a}));
-  const droppedUnused=assets.filter(a=>!used.has(a.id)).map(a=>a.id);
+  let workingAssets=(fitTargetBudget?assets.filter(a=>used.has(a.id)):assets).map(a=>({...a}));
+  const droppedUnused=fitTargetBudget?assets.filter(a=>!used.has(a.id)).map(a=>a.id):[];
   const steps=[];
   const makeProject=()=>({...project,assets:workingAssets.map(asset=>{const copy={...asset};delete copy.data;return copy;})});
-  const makeReport=()=>({fitTargetBudget:true,policy:'fit-v1',droppedUnused,steps});
-  if(droppedUnused.length){
+  const makeReport=()=>({fitTargetBudget,policy:fitTargetBudget?'fit-v2':'webp-v1',droppedUnused,steps,...(preferWebp?{preferWebp:true}:{})});
+  if(droppedUnused.length&&!preferWebp){
    try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
    catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
   }
@@ -216,7 +218,7 @@ export class NativeService{
   await mkdir(stageRoot,{recursive:true});
   const stage=await mkdtemp(resolve(stageRoot,'.fit-'));
   try{
-   const modelIds=workingAssets.filter(a=>a.mime==='model/gltf-binary').sort((a,b)=>b.bytes-a.bytes||a.id.localeCompare(b.id)).map(a=>a.id);
+   const modelIds=fitTargetBudget?workingAssets.filter(a=>a.mime==='model/gltf-binary').sort((a,b)=>b.bytes-a.bytes||a.id.localeCompare(b.id)).map(a=>a.id):[];
    let stepIndex=0;
    for(const tier of MODEL_FIT_LADDER){
     for(const assetId of modelIds){
@@ -242,12 +244,16 @@ export class NativeService{
      const fittedHash=hash(fitted);
      workingAssets[idx]={...current,data:fitted.toString('base64'),bytes:fitted.length,hash:fittedHash,mime:'model/gltf-binary'};
      steps.push({assetId,kind:'model',source,fromBytes:current.bytes,toBytes:fitted.length,fittedHash,maxTextureSide:tier.maxTextureSide,targetBytes:tier.targetBytes});
-     try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
-     catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+     if(!preferWebp){
+      try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
+      catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+     }
     }
    }
-   const imageIds=workingAssets.filter(a=>(a.mime==='image/png'||a.mime==='image/jpeg')&&a.bytes>32768).sort((a,b)=>b.bytes-a.bytes||a.id.localeCompare(b.id)).map(a=>a.id);
-   for(const maxSide of IMAGE_FIT_SIDES){
+   const minImageBytes=preferWebp?0:32768;
+   const imageIds=workingAssets.filter(a=>['image/png','image/jpeg','image/webp'].includes(a.mime)&&a.bytes>minImageBytes).sort((a,b)=>b.bytes-a.bytes||a.id.localeCompare(b.id)).map(a=>a.id);
+   const imageFitSides=fitTargetBudget?[2048,...IMAGE_FIT_SIDES]:[2048];
+   for(const maxSide of imageFitSides){
     for(const assetId of imageIds){
      const idx=workingAssets.findIndex(a=>a.id===assetId);
      if(idx<0)continue;
@@ -260,19 +266,25 @@ export class NativeService{
        srcMime=entry.originalMime??current.mime;
       }catch(err){if(err.code!=='ENOENT')throw err;}
      }
-     const ext=srcMime==='image/jpeg'?'.jpg':'.png',inName=`img-${stepIndex}${ext}`,prepOutDir=`imgout-${stepIndex}`,optOut=`imgopt-${stepIndex}`;
+     const ext=srcMime==='image/jpeg'?'.jpg':srcMime==='image/webp'?'.webp':'.png',inName=`img-${stepIndex}${ext}`,prepOutDir=`imgout-${stepIndex}`,optOut=`imgopt-${stepIndex}`;
      stepIndex++;
      await writeFile(resolve(stage,inName),sourceBytes);
      const prepTool=requireNativeTool('prep');
      const prepReport=JSON.parse((await runTool(prepTool.command,[...prepTool.prefixArgs,stage,inName,prepOutDir,JSON.stringify({outputPrefix:'fit',maxSide})],{timeout:60000,maxBuffer:1048576})).stdout);
      const preppedRel=`${prepOutDir}/${prepReport.outputs[0].file}`;
      const optTool=requireNativeTool('optimize');
-     const optReport=JSON.parse((await runTool(optTool.command,[...optTool.prefixArgs,stage,preppedRel,optOut,JSON.stringify({mode:'auto',preserveResolution:false})],{timeout:60000,maxBuffer:1048576})).stdout);
+     const optReport=JSON.parse((await runTool(optTool.command,[...optTool.prefixArgs,stage,preppedRel,optOut,JSON.stringify({mode:'auto',preserveResolution:false,allowWebp:true})],{timeout:60000,maxBuffer:1048576})).stdout);
      const fitted=await readFile(resolve(stage,optOut));
      if(fitted.length>=current.bytes)continue;
      const fittedHash=hash(fitted);
      workingAssets[idx]={...current,data:fitted.toString('base64'),bytes:fitted.length,hash:fittedHash,mime:optReport.mime??current.mime};
      steps.push({assetId,kind:'image',source,fromBytes:current.bytes,toBytes:fitted.length,fittedHash,maxSide});
+     if(fitTargetBudget&&(!preferWebp||maxSide<2048)){
+      try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
+      catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+     }
+    }
+    if(fitTargetBudget&&preferWebp&&maxSide===2048){
      try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
      catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
     }
@@ -280,11 +292,12 @@ export class NativeService{
   }finally{await rm(stage,{recursive:true,force:true});}
   return compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});
  }
- async build(id,project,target='standalone-browser-draft',{fitTargetBudget=false,preLoweredAssets}={}){
+ async build(id,project,target='standalone-browser-draft',{fitTargetBudget=false,preferWebp=false,preLoweredAssets}={}){
   const assets=preLoweredAssets??await lowerAssets(resolve(this.store.root,id),project.assets);
   check(Array.isArray(assets)&&assets.length===project.assets.length&&assets.every((asset,index)=>asset.id===project.assets[index].id&&asset.hash===project.assets[index].hash&&asset.bytes===project.assets[index].bytes&&asset.mime===project.assets[index].mime&&typeof asset.data==='string'),'E_NATIVE_ASSET');
-  const runtimeHash=hash(projectUses3d(project)?await runtime3dBundle():await runtimeBundle()),key=buildCacheKey({project,target,runtimeHash,fitPolicyKey:fitTargetBudget?'fit-v1':'standard',deliveredAssetHashes:assets.map(a=>a.hash)});
-  return this.buildCache.getOrBuild(key,()=>fitTargetBudget?this.fitToTarget(id,project,assets,target):compileNative(project,{assets,target}));
+  check(typeof fitTargetBudget==='boolean'&&typeof preferWebp==='boolean','E_NATIVE_ARGUMENT');
+  const runtimeHash=hash(projectUses3d(project)?await runtime3dBundle():await runtimeBundle()),key=buildCacheKey({project,target,runtimeHash,fitPolicyKey:fitTargetBudget?preferWebp?'fit-webp-v1':'fit-v2':preferWebp?'webp-v1':'standard',deliveredAssetHashes:assets.map(a=>a.hash)});
+  return this.buildCache.getOrBuild(key,()=>fitTargetBudget||preferWebp?this.fitToTarget(id,project,assets,target,{fitTargetBudget,preferWebp}):compileNative(project,{assets,target}));
  }
  async render(id,revisionId){check(typeof revisionId==='string','E_NATIVE_ARGUMENT');const {project}=await this.read(id,revisionId),assets=await lowerAssets(resolve(this.store.root,id),project.assets),artifact=await compileNative(project,{assets});return {assets,artifact:artifact.manifest};}
  async upload(id,{expected,asset,provenance},source){
@@ -335,21 +348,21 @@ export class NativeService{
   const committed=await this.transact(id,{...envelope,previewDigest:preview.previewDigest},{registeredAssets:registered});
   return {...committed,assets:registered.map(({optimization,...record})=>({...record,...(optimization?{optimization}:{})}))};
  }
- async runQa(id,{revisionId,target='standalone-browser-draft',outputDir,motionFilmstrip=true,recordVideo=false,artifact:prebuiltArtifact,fitTargetBudget=false,reuseVideoReceipt=false,variantId,project:projectOverride,variant,expectedCopyChecks,preLoweredAssets,confirmReviewed,browserProvider}={}){
+ async runQa(id,{revisionId,target='standalone-browser-draft',outputDir,motionFilmstrip=true,recordVideo=false,artifact:prebuiltArtifact,fitTargetBudget=false,preferWebp=false,reuseVideoReceipt=false,variantId,project:projectOverride,variant,expectedCopyChecks,preLoweredAssets,confirmReviewed,browserProvider}={}){
   assertNetworkTarget(target);const current=await this.read(id,revisionId);let selected;
   if(!projectOverride&&variantId)selected=await this.selectVariant(id,current,variantId);
   const project=projectOverride??selected?.project??current.project;
   variant??=selected?.variant;expectedCopyChecks??=expectedCopyFor(project,variant);
-  const artifact=prebuiltArtifact??await this.build(id,project,target,{fitTargetBudget,preLoweredAssets}),artifactHash=artifact.manifest.artifactHash,packagedCheck=confirmReviewed!==undefined?await this.verifyPackagedArtifact(id,artifact,target,{confirmReviewed}):undefined;
+  const artifact=prebuiltArtifact??await this.build(id,project,target,{fitTargetBudget,preferWebp,preLoweredAssets}),artifactHash=artifact.manifest.artifactHash,packagedCheck=confirmReviewed!==undefined?await this.verifyPackagedArtifact(id,artifact,target,{confirmReviewed}):undefined;
   const isDefaultRunner=this.qaRunner===defaultQaRunner,cacheEnabled=this.useVerifyCache??isDefaultRunner;
   const qaRoot=resolve(this.store.root,id,'qa'),byArtifactRoot=resolve(qaRoot,'by-artifact');await mkdir(byArtifactRoot,{recursive:true});
   let browserVersion,receiptKey,scenarioHash;
-  const scenario=qaScenarioTag({motionFilmstrip,recordVideo})+(fitTargetBudget?';fit=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):'');
+  const scenario=qaScenarioTag({motionFilmstrip,recordVideo})+(fitTargetBudget?';fit=1':'')+(preferWebp?';webp=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):'');
   if(cacheEnabled)browserVersion=await getPlaywrightBrowserVersion();
   const checkerVersion=`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion??'not-loaded'}`;
   scenarioHash=hash(canonical({artifactHash,target,checkerVersion,scenario}));
   const immutableDir=resolve(byArtifactRoot,`${artifactHash.slice(7,23)}-${scenarioHash.slice(7,19)}`),resolvedOut=resolve(outputDir??immutableDir);
-  const keyFor=video=>this.verifyCache.receiptKey({artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,scenario:qaScenarioTag({motionFilmstrip,recordVideo:video})+(fitTargetBudget?';fit=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):''),qaTier:'full'});
+  const keyFor=video=>this.verifyCache.receiptKey({artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,scenario:qaScenarioTag({motionFilmstrip,recordVideo:video})+(fitTargetBudget?';fit=1':'')+(preferWebp?';webp=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):''),qaTier:'full'});
   if(cacheEnabled){
    receiptKey=keyFor(recordVideo);
    for(const key of [receiptKey,...(reuseVideoReceipt&&!recordVideo?[keyFor(true)]:[])]){
@@ -434,31 +447,31 @@ export class NativeService{
   const variant=useModulePreset?{id:base.id,label:base.label,preset:base.preset,...overlay}:{...base,...overlay};
   return this.upsertVariant(id,variant,{expectedVariantRevision});
  }
- async estimateBudget(id,{target='standalone-browser-draft',variantId,revisionId,fitTargetBudget=false}={}){
-  const networkTarget=assertNetworkTarget(target),current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId),project=selected.project,assets=await lowerAssets(resolve(this.store.root,id),project.assets),runtime=projectUses3d(project)?await runtime3dBundle():await runtimeBundle(),runtimeHash=hash(runtime),key=buildCacheKey({project,target,runtimeHash,fitPolicyKey:fitTargetBudget?'fit-v1':'standard',deliveredAssetHashes:assets.map(asset=>asset.hash)}),cached=this.buildCache.peek(key);
+ async estimateBudget(id,{target='standalone-browser-draft',variantId,revisionId,fitTargetBudget=false,preferWebp=false}={}){
+  const networkTarget=assertNetworkTarget(target),current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId),project=selected.project,assets=await lowerAssets(resolve(this.store.root,id),project.assets),runtime=projectUses3d(project)?await runtime3dBundle():await runtimeBundle(),runtimeHash=hash(runtime),key=buildCacheKey({project,target,runtimeHash,fitPolicyKey:fitTargetBudget?preferWebp?'fit-webp-v1':'fit-v2':preferWebp?'webp-v1':'standard',deliveredAssetHashes:assets.map(asset=>asset.hash)}),cached=this.buildCache.peek(key);
   const measured=cached?.manifest?.budget,html=measured?null:playableHTML({...project,assets},runtime,target==='standalone-browser-draft'?{}:{network:target}),budget=measured??exportBudget(project,assets,runtime,networkTarget,Buffer.byteLength(html),Buffer.byteLength(html)),status=!acceptsTargetBytes(networkTarget,budget.totalBytes)?'over':networkTarget.maxBytes!==null&&budget.totalBytes>=networkTarget.maxBytes*.95?'tight':'ok';
-  return {...budget,target,variantId:variantId??'base',fitTargetBudget,measurement:measured?'measured':'estimated',...(measured||networkTarget.packaging!=='zip'?{}:{estimateBasis:'uncompressed-html'}),status,unusedAssetCount:budget.perAsset.filter(asset=>asset.unused).length,topAssets:[...budget.perAsset].sort((a,b)=>b.rawBytes-a.rawBytes||a.id.localeCompare(b.id)).slice(0,3)};
+  return {...budget,target,variantId:variantId??'base',fitTargetBudget,preferWebp,measurement:measured?'measured':'estimated',...(measured||networkTarget.packaging!=='zip'?{}:{estimateBasis:'uncompressed-html'}),status,unusedAssetCount:budget.perAsset.filter(asset=>asset.unused).length,topAssets:[...budget.perAsset].sort((a,b)=>b.rawBytes-a.rawBytes||a.id.localeCompare(b.id)).slice(0,3)};
  }
- async verifyExportEntry(id,current,project,target,{fitTargetBudget=false,confirmReviewed,preLoweredAssets,variant,expectedCopyChecks,browserProvider}={}){
-  const artifact=await this.build(id,project,target,{fitTargetBudget,preLoweredAssets}),[artifactCheck,creativeQaResult]=await Promise.all([this.verifyPackagedArtifact(id,artifact,target,{confirmReviewed}),this.runQa(id,{revisionId:current.revisionId,target,artifact,fitTargetBudget,reuseVideoReceipt:true,project,variant,preLoweredAssets,expectedCopyChecks,browserProvider})]),creativeQa=requireCreativeQa(creativeQaResult);
+ async verifyExportEntry(id,current,project,target,{fitTargetBudget=false,preferWebp=false,confirmReviewed,preLoweredAssets,variant,expectedCopyChecks,browserProvider}={}){
+  const artifact=await this.build(id,project,target,{fitTargetBudget,preferWebp,preLoweredAssets}),[artifactCheck,creativeQaResult]=await Promise.all([this.verifyPackagedArtifact(id,artifact,target,{confirmReviewed}),this.runQa(id,{revisionId:current.revisionId,target,artifact,fitTargetBudget,preferWebp,reuseVideoReceipt:true,project,variant,preLoweredAssets,expectedCopyChecks,browserProvider})]),creativeQa=requireCreativeQa(creativeQaResult);
   check(creativeQa.artifactHash===artifact.manifest.artifactHash,'E_CREATIVE_QA_HASH_MISMATCH');
   const checks=[...artifact.manifest.checks,'creative-qa',...(target==='standalone-browser-draft'?[]:['rust-artifact-check'])];
   return {target,artifact,creativeQa,artifactCheck,manifest:{...artifact.manifest,...(variant?{variantId:variant.id}:{}),accepted:current.accepted,creativeQa:{format:CREATIVE_QA_FORMAT,ok:true,blockers:0,warnings:creativeQa.warnings.length,artifactHash:creativeQa.artifactHash,evidencePath:creativeQa.immutableOutputDir},artifactCheck:{technicalStatus:artifactCheck.report?.technicalStatus??'PASS',ruleReviewStatus:artifactCheck.ruleReviewStatus,ruleVerificationStatus:artifactCheck.ruleVerificationStatus,artifactHash:artifact.manifest.artifactHash},checks}};
  }
- async export(id,{revisionId,target,fitTargetBudget=false,variantId,confirmReviewed}){
-  check(typeof revisionId==='string','E_NATIVE_ARGUMENT');assertNetworkTarget(target);const current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId),verified=await this.verifyExportEntry(id,current,selected.project,target,{fitTargetBudget,confirmReviewed,variant:selected.variant});return {...verified.artifact,creativeQa:verified.creativeQa,artifactCheck:verified.artifactCheck,manifest:verified.manifest};
+ async export(id,{revisionId,target,fitTargetBudget=false,preferWebp=false,variantId,confirmReviewed}){
+  check(typeof revisionId==='string','E_NATIVE_ARGUMENT');assertNetworkTarget(target);const current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId),verified=await this.verifyExportEntry(id,current,selected.project,target,{fitTargetBudget,preferWebp,confirmReviewed,variant:selected.variant});return {...verified.artifact,creativeQa:verified.creativeQa,artifactCheck:verified.artifactCheck,manifest:verified.manifest};
  }
- async exportBatch(id,{revisionId,targets,outputDir,fitTargetBudget=false,confirmReviewed,variantId}){
+ async exportBatch(id,{revisionId,targets,outputDir,fitTargetBudget=false,preferWebp=false,confirmReviewed,variantId}){
   check(Array.isArray(targets)&&targets.length>=1&&targets.length<=8&&new Set(targets).size===targets.length,'E_NATIVE_ARGUMENT');check(typeof outputDir==='string'&&outputDir.length>0,'E_AGENT_OUTPUT');for(const target of targets)assertNetworkTarget(target);
   const current=await this.read(id,revisionId),selected=await this.selectVariant(id,current,variantId),preLoweredAssets=await lowerAssets(resolve(this.store.root,id),current.project.assets),resolvedDir=resolve(outputDir),browserProvider=this.browserProvider??getSharedBrowser;
   if(!this.browserProvider)sharedBatchJobs++;
   try{
-   const verified=await mapWithConcurrency(targets,defaultQaConcurrency(),target=>this.verifyExportEntry(id,current,selected.project,target,{fitTargetBudget,confirmReviewed,preLoweredAssets,variant:selected.variant,browserProvider}));
+   const verified=await mapWithConcurrency(targets,defaultQaConcurrency(),target=>this.verifyExportEntry(id,current,selected.project,target,{fitTargetBudget,preferWebp,confirmReviewed,preLoweredAssets,variant:selected.variant,browserProvider}));
    const exports=[];for(const row of verified){const filename=deliveryFilename(id,row.artifact,row.target),output=resolve(resolvedDir,row.target,filename);await writeAtomic(output,row.artifact.archiveBytes??row.artifact.html);exports.push({target:row.target,output,artifactHash:row.artifact.manifest.artifactHash,bytes:row.artifact.manifest.bytes,packaging:row.artifact.manifest.packaging,cacheHit:Boolean(row.creativeQa.cacheHit),artifactCheck:{technicalStatus:row.artifactCheck.report?.technicalStatus??'PASS',ruleReviewStatus:row.artifactCheck.ruleReviewStatus},evidencePath:row.creativeQa.immutableOutputDir});}
    return {status:'EXPORTED',projectId:id,variantId:variantId??'base',expected:{revisionId:current.revisionId,contentHash:current.contentHash},outputDir:resolvedDir,exports};
   }finally{if(!this.browserProvider&&--sharedBatchJobs===0)await closeSharedBrowser();}
  }
- async exportVariantMatrix(id,{revisionId,variants,targets,outputDir,fitTargetBudget=false,confirmReviewed,onProgress,expectedCopyChecks}={}){
+ async exportVariantMatrix(id,{revisionId,variants,targets,outputDir,fitTargetBudget=false,preferWebp=false,confirmReviewed,onProgress,expectedCopyChecks}={}){
   check(Array.isArray(variants)&&variants.length>=1&&variants.length<=128&&new Set(variants).size===variants.length&&Array.isArray(targets)&&targets.length>=1&&targets.length<=8&&new Set(targets).size===targets.length,'E_NATIVE_ARGUMENT');check(typeof outputDir==='string'&&outputDir.length>0,'E_AGENT_OUTPUT');for(const target of targets)assertNetworkTarget(target);
   const current=await this.read(id,revisionId),store=await readVariants(resolve(this.store.root,id),current.project),validation=validateVariantStore(store,current.project,{failOnOrphans:false,failOnIncomplete:false});check(validation.valid,'E_NATIVE_VARIANT',validation);
   const resolvedIds=[];
@@ -474,7 +487,7 @@ export class NativeService{
   }),preLoweredAssets=await lowerAssets(resolve(this.store.root,id),current.project.assets),jobs=materializedVariants.flatMap(({variantId,variant,project})=>targets.map(target=>({variantId,variant,project,target}))),resolvedDir=resolve(outputDir),browserProvider=this.browserProvider??getSharedBrowser;
   if(!this.browserProvider)sharedBatchJobs++;
   try{
-  const entries=await mapWithConcurrency(jobs,defaultQaConcurrency(),async job=>{onProgress?.({status:'started',variantId:job.variantId,target:job.target});try{const verified=await this.verifyExportEntry(id,current,job.project,job.target,{fitTargetBudget,confirmReviewed,preLoweredAssets,variant:job.variant,expectedCopyChecks:expectedCopyChecks?.[job.variantId],browserProvider});onProgress?.({status:'passed',variantId:job.variantId,target:job.target});return {...job,status:'PASS',...verified};}catch(error){onProgress?.({status:'failed',variantId:job.variantId,target:job.target,error:error.message});return {...job,status:'FAIL',error:error.message,creativeQa:error.creativeQa,artifactCheck:error.artifactCheck};}});
+  const entries=await mapWithConcurrency(jobs,defaultQaConcurrency(),async job=>{onProgress?.({status:'started',variantId:job.variantId,target:job.target});try{const verified=await this.verifyExportEntry(id,current,job.project,job.target,{fitTargetBudget,preferWebp,confirmReviewed,preLoweredAssets,variant:job.variant,expectedCopyChecks:expectedCopyChecks?.[job.variantId],browserProvider});onProgress?.({status:'passed',variantId:job.variantId,target:job.target});return {...job,status:'PASS',...verified};}catch(error){onProgress?.({status:'failed',variantId:job.variantId,target:job.target,error:error.message});return {...job,status:'FAIL',error:error.message,creativeQa:error.creativeQa,artifactCheck:error.artifactCheck};}});
   const passing=entries.filter(entry=>entry.status==='PASS'),exports=[];for(const entry of passing){const folder=resolve(resolvedDir,entry.variantId,entry.target),filename=deliveryFilename(id,entry.artifact,entry.target),output=resolve(folder,filename);await writeAtomic(output,entry.artifact.archiveBytes??entry.artifact.html);exports.push({variantId:entry.variantId,target:entry.target,output,artifactHash:entry.artifact.manifest.artifactHash,bytes:entry.artifact.manifest.bytes,evidencePath:entry.creativeQa.immutableOutputDir,artifactCheck:{technicalStatus:entry.artifactCheck.report?.technicalStatus??'PASS',ruleReviewStatus:entry.artifactCheck.ruleReviewStatus}});}
   const failures=entries.filter(entry=>entry.status==='FAIL').map(entry=>({variantId:entry.variantId,target:entry.target,error:entry.error,blockers:entry.creativeQa?.blockers??entry.artifactCheck?.findings??[]})),summary={format:'tora-variant-matrix-1',status:failures.length?'FAILED':'EXPORTED',projectId:id,...pinned,outputDir:resolvedDir,exports,failures,entries:entries.map(entry=>({variantId:entry.variantId,target:entry.target,status:entry.status,artifactHash:entry.artifact?.manifest.artifactHash,error:entry.error}))};await writeAtomic(resolve(resolvedDir,'matrix-summary.json'),JSON.stringify(summary));return summary;
   }finally{if(!this.browserProvider&&--sharedBatchJobs===0)await closeSharedBrowser();}

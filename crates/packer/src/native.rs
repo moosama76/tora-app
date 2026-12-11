@@ -295,16 +295,23 @@ pub fn inspect_for_profile(bytes: &[u8], profile_id: &str) -> Result<ArtifactFac
     } else if let Some(stripped) = mounted.strip_suffix(&middle) {
         (stripped, false)
     } else {
-        let actual = &mounted[mounted.len().saturating_sub(middle.len())..];
+        let mounted_bytes = mounted.as_bytes();
+        let actual = &mounted_bytes[mounted_bytes.len().saturating_sub(middle.len())..];
         return Err(error(
             "E_ARTIFACT_TRUSTED_STRUCTURE",
             format!(
                 "Native runtime differs: actual {} expected {}",
-                asset_pipeline::hash(actual.as_bytes()),
+                asset_pipeline::hash(actual),
                 asset_pipeline::hash(middle.as_bytes())
             ),
         ));
     };
+    if raw.contains('<') {
+        return Err(error(
+            "E_ARTIFACT_TRUSTED_STRUCTURE",
+            "Unescaped HTML markup inside embedded native project JSON",
+        ));
+    }
     let (mut value, encoded) = payload(raw)?;
     let assets = value["assets"]
         .as_array_mut()
@@ -365,6 +372,11 @@ pub fn inspect_for_profile(bytes: &[u8], profile_id: &str) -> Result<ArtifactFac
                 decoded_bytes += u64::from(w) * u64::from(h) * 4;
                 referenced_images += 1;
             }
+            "image/webp" => {
+                let (w, h) = asset_pipeline::validate_embedded_webp(&bytes)?;
+                decoded_bytes += u64::from(w) * u64::from(h) * 4;
+                referenced_images += 1;
+            }
             "audio/wav" => {
                 if bytes.len() < 44 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
                     return Err(error("E_ARTIFACT_RESOURCE", "Invalid embedded WAV"));
@@ -383,10 +395,18 @@ pub fn inspect_for_profile(bytes: &[u8], profile_id: &str) -> Result<ArtifactFac
                 decoded_bytes += facts.decoded_texture_bytes + facts.geometry_buffer_bytes;
                 referenced_images += facts.texture_count as usize;
             }
+            "font/woff2" => {
+                let facts = asset_pipeline::validate_embedded_woff2(&bytes)
+                    .map_err(|e| error("E_ARTIFACT_RESOURCE", e))?;
+                decoded_bytes += u64::from(facts.sfnt_bytes);
+            }
             _ => return Err(error("E_ARTIFACT_RESOURCE", "Unsupported native asset")),
         }
         if decoded_bytes > 48 * 1024 * 1024 {
-            return Err(error("E_ARTIFACT_RESOURCE", "Decoded textures and geometry exceed 48 MiB"));
+            return Err(error(
+                "E_ARTIFACT_RESOURCE",
+                "Decoded textures, geometry and fonts exceed 48 MiB",
+            ));
         }
         asset.as_object_mut().unwrap().remove("data");
     }
@@ -565,5 +585,33 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "E_ARTIFACT_RESOURCE");
+    }
+    #[test]
+    fn native_webp_and_woff2_are_validated_and_counted() {
+        let png = include_bytes!("../../../fixtures/native/ding-dang-assets/cat_0.png");
+        let pixels = asset_pipeline::decode_embedded_png(png).unwrap();
+        let webp_bytes = asset_pipeline::encode_lossless_webp(&pixels).unwrap();
+        let mut font = vec![0u8; 52];
+        font[..4].copy_from_slice(b"wOF2");
+        font[4..8].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        font[8..12].copy_from_slice(&52u32.to_be_bytes());
+        font[12..14].copy_from_slice(&1u16.to_be_bytes());
+        font[16..20].copy_from_slice(&44u32.to_be_bytes());
+        font[20..24].copy_from_slice(&2u32.to_be_bytes());
+        font[48] = 1;
+        font[49] = 16;
+        font[50] = 1;
+        let mut value = project();
+        value["assets"] = json!([
+            {"id":"cat","hash":format!("sha256:{}",asset_pipeline::hash(&webp_bytes)),"mime":"image/webp","bytes":webp_bytes.len(),"rights":"fixture","provenance":"fixture","data":BASE64.encode(&webp_bytes)},
+            {"id":"brand","hash":format!("sha256:{}",asset_pipeline::hash(&font)),"mime":"font/woff2","bytes":font.len(),"rights":"fixture","provenance":"fixture","data":BASE64.encode(&font)}
+        ]);
+        let facts = inspect(artifact(value.clone()).as_bytes()).unwrap();
+        assert_eq!(facts.referenced_images, 1);
+        assert!(facts.decoded_bytes >= 44);
+        value["assets"][1]["data"] = BASE64.encode(&font[..47]).into();
+        value["assets"][1]["bytes"] = 47.into();
+        value["assets"][1]["hash"] = format!("sha256:{}", asset_pipeline::hash(&font[..47])).into();
+        assert!(inspect(artifact(value).as_bytes()).is_err());
     }
 }

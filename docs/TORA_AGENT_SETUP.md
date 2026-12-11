@@ -12,7 +12,7 @@ npx @tora-editor/tora init --client codex
 npx @tora-editor/tora doctor
 ```
 
-Other supported setup choices include `claude-code`, `claude-desktop`, `gemini`, `all`, and `print`. Use `--dry-run` to preview configuration changes. Setup resolves the SHA-256-verified native binary, installs Playwright Chromium when needed, and preserves unrelated MCP configuration with a `.bak` backup.
+Other supported setup choices include `claude-code`, `cursor`, `opencode`, `gemini`, `all`, and `print`. Use `--dry-run` to preview configuration changes. Setup resolves the SHA-256-verified native binary, installs Playwright Chromium when needed, and preserves unrelated MCP configuration with a `.bak` backup. Cursor uses `.cursor/mcp.json`; OpenCode uses `opencode.json` in the workspace. `tora doctor` reports both configuration paths and whether each file is present.
 
 For generic `mcpServers` configuration:
 
@@ -44,12 +44,14 @@ The complete 20-tool contract and review protocol are in [`TORA_CREATION_API.md`
 
 ## Browser launcher and review handoff
 
-Run `npx @tora-editor/tora editor` and open `http://127.0.0.1:8001/?view=new`. The launcher opens/imports projects, creates either starter, and lists available showcase demos. It has no chat, provider connection, model picker, or background build queue.
+Run `npx @tora-editor/tora editor` and open `http://127.0.0.1:8001/?view=new`. The launcher opens/imports projects, creates any of six starters, and lists available showcase demos. Its creation chat saves the brief as a scoped MCP handoff for your external client; it makes no model call, stores no provider key, and runs no background model queue. Local project revisions and review candidates arrive through SSE live updates, with polling as a fallback; hosted static editing does not provide the local event stream.
 
 Within a project, visual review notes require explicit native record scopes. Copy the handoff containing project and request IDs to your external client. The client claims and proposes through MCP; Tora verifies the candidate and the creator explicitly accepts or discards it. Translations arrive through the ordinary variants interface.
 
-Lean npm installs omit showcase fixtures and large asset packs and hide unavailable demos. Source checkouts and the hosted showcase preserve all four demos. Hosted editing exposes only capabilities available in that static environment.
+Lean npm installs omit showcase fixtures and large asset packs and hide unavailable demos. Source checkouts and the hosted showcase preserve all five demos. Hosted editing exposes only capabilities available in that static environment.
 
 ## Verification boundary
 
 Automated checks establish engineering behavior only. Inspect real exported screenshots and footage, and keep human visual approval, physical-device testing, and official network acceptance as separate gates.
+
+`network-rules/mintegral-appgrowth-single-html.json` is retained solely as a `rule-checker` fixture for `BlockedUnverifiedRules` and rejected-alias coverage. It is not an enabled Mintegral single-HTML exporter; the supported Mintegral target is the deterministic ZIP package.

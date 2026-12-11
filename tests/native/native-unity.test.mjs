@@ -1,7 +1,7 @@
 /* global window, toraRuntime, __mraidTest */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {build} from 'esbuild';
 import {spawnSync} from 'node:child_process';
@@ -32,8 +32,10 @@ async function open(browser,file,unity){
 }
 async function complete(page){for(let i=0;i<3;i++)await page.touchscreen.tap(195,365);await page.waitForFunction(()=>toraRuntime.state().scene==='scene.success');}
 
-test('native Unity compiler output passes the closed-format static artifact checker',async()=>{
+test('native Unity compiler output passes the closed-format static artifact checker',async t=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/native-unity-static-')),file=await artifact(root,'unity-ads-ua-playable');
+ t.after(()=>rm(root,{recursive:true,force:true}));
  const profile=JSON.parse(await readFile('network-rules/unity-ads-ua-playable.json','utf8'));
  const checked=spawnSync('cargo',['run','-q','-p','playable-cli','--','artifact','check',file,'--network','unity-ads-ua-playable','--confirm-reviewed',profile.reviewedAt,'--json'],{encoding:'utf8'});
  assert.equal(checked.status,0,checked.stderr||checked.stdout);
@@ -44,8 +46,10 @@ test('native Unity compiler output passes the closed-format static artifact chec
  assert.equal(report.physicalDevices,'not yet verified');
 });
 
-test('native Unity export waits for its host and first interaction, pauses, replays and opens only its CTA',async()=>{
+test('native Unity export waits for its host and first interaction, pauses, replays and opens only its CTA',async t=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/native-unity-')),file=await artifact(root,'unity-ads-ua-playable'),browser=await chromium.launch();
+ t.after(()=>rm(root,{recursive:true,force:true}));
  try{
   const {context,page,errors,requests}=await open(browser,file,true);
   const snapshot=()=>page.evaluate(()=>({runtime:toraRuntime.state(),host:__mraidTest.snapshot()}));
@@ -82,8 +86,10 @@ test('native Unity export waits for its host and first interaction, pauses, repl
  }finally{await browser.close();}
 });
 
-test('standalone export retains its navigation behavior without an MRAID host',async()=>{
+test('standalone export retains its navigation behavior without an MRAID host',async t=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/native-standalone-')),file=await artifact(root,'standalone-browser-draft'),browser=await chromium.launch();
+ t.after(()=>rm(root,{recursive:true,force:true}));
  try{
   const {context,page,errors,requests}=await open(browser,file,false);
   await page.waitForFunction(()=>toraRuntime.state().network.started);

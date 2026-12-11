@@ -15,6 +15,10 @@ const assets = new Map([
   ['/review-editor.js', ['review-editor.js', 'text/javascript']],
   ['/quick-edit-panel.js', ['quick-edit-panel.js', 'text/javascript']],
   ['/project-launcher.js', ['project-launcher.js', 'text/javascript']],
+  ['/chat-handoff.js', ['chat-handoff.js', 'text/javascript']],
+  ['/media-prep.js', ['media-prep.js', 'text/javascript']],
+  ['/preview-stage.js', ['preview-stage.js', 'text/javascript']],
+  ['/qa-and-export-panels.js', ['qa-and-export-panels.js', 'text/javascript']],
   ['/review-editor.css', ['review-editor.css', 'text/css']],
   ['/brand/manrope.ttf', ['brand/manrope.ttf', 'font/ttf']],
   ['/brand/mark.svg', ['brand/mark.svg', 'image/svg+xml']],
@@ -38,11 +42,15 @@ export async function createEditorServer({store = new ProjectStore(), port = 0} 
       res.setHeader('Content-Type', asset[1]);
       res.end(await readFile(resolve(import.meta.dirname, 'editor', asset[0])));
     } catch (error) {
-      res.writeHead(500, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify({error: error.message || 'E_EDITOR_SERVER'}));
+      if (!res.headersSent) {
+        res.writeHead(500, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: error.message || 'E_EDITOR_SERVER'}));
+      } else if (!res.writableEnded && !res.destroyed) {
+        try {res.end();} catch {/* ignore */}
+      }
     }
   });
-  server.once('close', () => {void closeSharedBrowser();});
+  server.once('close', () => {native.close?.(); void closeSharedBrowser();});
   await new Promise((done, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', done);

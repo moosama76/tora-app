@@ -19,6 +19,7 @@ const checks=[
   'batch-assets-and-edit','qa-cache-and-sheets','distribution-cli','mcp-cc0-and-prep','motion-filmstrip-qa',
   'outcome-qa-browser','asset-optimization','network-packages','native-unity','native-applovin',
   'native-vendor-networks','remote-cc0-fetcher','remote-cc0-3d','browser',
+  'bundle-budget','custom-fonts','lane-runner-3d','merge-grid-and-sequences','runtime-custom-fonts','runtime-deferred-features',
  ].map(name=>['node',[`tests/native/${name}.test.mjs`]]),
 ];
 for(const [command,args] of checks){

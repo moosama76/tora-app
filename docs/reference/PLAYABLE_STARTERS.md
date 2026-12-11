@@ -1,6 +1,6 @@
 # Start an editable Tora playable
 
-Call `tora_brief`, then `tora_starters` to see the play styles. For a simple cooking brief, one call builds a complete editable draft with licensed burger models and audio, a win reveal, a timeout, and a Store CTA.
+Call `tora_brief`, then `tora_starters` to see the play styles. Pass a fresh project ID and starter ID to `tora_compose_starter`:
 
 ```json
 {
@@ -11,10 +11,29 @@ Call `tora_brief`, then `tora_starters` to see the play styles. For a simple coo
 }
 ```
 
-Pass that object to `tora_compose_starter`. For a 2D tap-and-collect challenge, use `tap-targets` to start with four toy race cars arriving in different pit boxes. For a 3D direct-tap playable with multiple tappable 3D objects, projected `ui-anchor-3d` touch rings, and portrait/landscape camera framing, use `tap-targets-3d` (`art` roles `target1`–`target4` accept any valid CC0 GLB models, normalized automatically onto the counter). Choose a fresh ID for each project.
+All six starters include gameplay, a reachable win, a deadline or loss outcome, game-specific end-card artwork, responsive portrait/landscape layouts, audio-visual feedback, and one Store CTA.
+
+| Starter | Display name | Play style | Art roles |
+|---|---|---|---|
+| `stack-and-serve` | Stack & Serve | Drop five 3D burger ingredients onto a plate. | `burger`, `plate`, `frying-pan`, `pot` |
+| `tap-targets` | Pit Stop Dash | Tap four cars as they reach their pit boxes. | `blue`, `red`, `yellow`, `green` |
+| `tap-targets-3d` | Bistro Rush | Tap four projected 3D dishes on a counter. | `target1`–`target4` |
+| `drag-sort` | Crate Sort | Drag three produce crates into matching drop zones. | `crate`, `carrot`, `corn`, `tomato` |
+| `match-three` | Harvest Match | Complete three swaps on a deterministic crop board with cascading rewards. | `crate`, `carrot`, `corn`, `tomato`, `eggplant`, `pumpkin` |
+| `lane-rush-3d` | Squad Gate 3D | Steer a crowd through three paired arithmetic gates and finish with 20 runners. | `runner` |
+
+Crate Sort uses `drag`, `drop-zone`, `tutorial-hand`, and `animation-sequence`. Harvest Match uses `match-board`, `match-tile`, `emitter`, and escalating audio pitch. Squad Gate 3D uses `lane-runner-3d`, `crowd-swarm-3d`, `gate-3d`, and `ui-anchor-3d`; its finish requires all three gates and at least 20 squad members, while the normal starter deadline remains the fallback outcome.
+
+## Customize a starter
 
 The starter can use a different palette (`background`, `surface`, `ink`, `accent` as six-digit hex colors), win or timeout title, or CTA label. Pass `durationSeconds` from 10 to 60 and `winHoldSeconds` from 0.25 to 3 to tune the timing. The win hold begins when the last goal is completed. Titles and CTA labels are up to three words and 24 characters. Headline and button text require a contrast ratio of at least 4.5:1 against their respective backgrounds.
 
-The `art` and `audio` options accept asset IDs from Tora's verified CC0 local catalog or remote cache. Keep art in a single style family. The burger model must have the named nodes `bun-bottom`, `patty`, `cheese`, `salad`, `tomato`, and `bun-top`. The audio roles are `music`, `step`, `win`, and `loss`. Add the real Store URL via `androidUrl` when supplied with the brief.
+The `art` and `audio` options accept asset IDs from Tora's verified CC0 local catalog or remote cache. Only roles belonging to the selected starter are accepted, and art remains in a single style family. The audio roles are `music`, `step`, `win`, and `loss`. Add the real Store URL via `androidUrl` when supplied with the brief.
 
-With `deliver: true`, Tora saves the HTML, editable project bundle, and packaged QA evidence together in a new folder named after the project with a `-draft` suffix. Open the draft and review its gameplay, sound, and end cards. If you make further edits, run `tora_qa` with `recordVideo: true` and use `tora_export` to update your deliverables.
+The burger model for Stack & Serve must have the named nodes `bun-bottom`, `patty`, `cheese`, `salad`, `tomato`, and `bun-top`. Bistro Rush and Squad Gate 3D normalize valid GLB models automatically; Tiny Farm sprites are rendered with pixel smoothing disabled for crisp puzzle and end-card art.
+
+## Delivery and review
+
+With `deliver: true`, Tora uses the same composition flow for every starter and saves the HTML, editable project bundle, and packaged QA evidence together in a new folder named after the project with a `-draft` suffix. Open the draft and review its gameplay, sound, win, and timeout end cards at 320×568, 390×844, 768×1024, and 844×390.
+
+If you make further edits, run `tora_qa` with `recordVideo: true`, inspect the full-size screenshots and playback, and use `tora_export` to update your deliverables. Engineering checks, visual approval, physical-device testing, and official network acceptance are separate verification steps.

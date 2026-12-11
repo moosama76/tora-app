@@ -11,8 +11,10 @@ import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {authorGame} from '../../scripts/dev/author-games.mjs';
 async function history(client,read,action){await client.request('/api/projects/rescue-proof/history',{expected:client.expected(),action});client.current=await read();}
 async function pixel(page,x,y){return page.evaluate(({x,y})=>{const c=document.querySelector('canvas'),s=Math.min(c.width/390,c.height/700),ox=(c.width-390*s)/2,oy=(c.height-700*s)/2;return [...c.getContext('2d').getImageData(Math.floor(ox+x*s),Math.floor(oy+y*s),1,1).data];},{x,y});}
-test('HTTP-only authoring, manual edits, shared history, offline gameplay and second-mechanic parity',async()=>{
+test('HTTP-only authoring, manual edits, shared history, offline gameplay and second-mechanic parity',async testCtx=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/native-e2e-'));
+ testCtx.after(()=>rm(root,{recursive:true,force:true}));
  const evidence=process.env.UPDATE_EVIDENCE==='1'?resolve('docs/evidence/native-authoring'):resolve(root,'evidence');
  await rm(resolve(evidence,'video'),{recursive:true,force:true});
  await mkdir(resolve(evidence,'video'),{recursive:true});

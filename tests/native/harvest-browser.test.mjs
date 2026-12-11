@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {chromium} from 'playwright';
 import {fixtureProject} from '../helpers/native-fixture.mjs';
 import {compileNative,runtimeBundle} from '../../scripts/lean/native/compiler.mjs';
 import {playableHTML} from '../../scripts/lean/native/html.mjs';
 
-async function artifact(){
+async function artifact(t){
  const {project,assets}=await fixtureProject('tiny-harvest','harvest-browser');
  const compiled=await compileNative(project,{assets});
+ await mkdir('reports',{recursive:true});
  const folder=await mkdtemp(resolve('reports/harvest-browser-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
  const file=resolve(folder,'playable.html');
  await writeFile(file,compiled.html);
  return {file,project};
@@ -38,6 +40,7 @@ test('essential Harvest UI fits common iOS and Android viewport sizes',async t=>
  for(const id of ['harvest.board.lock','harvest.reward.title','harvest.reward.detail','harvest.cta'])
   project.components.find(component=>component.id===id).parameters.visible=true;
  const html=playableHTML({...project,assets},await runtimeBundle(),{edit:true});
+ await mkdir('reports',{recursive:true});
  const folder=await mkdtemp(resolve('reports/harvest-viewports-')),file=resolve(folder,'index.html');
  t.after(()=>rm(folder,{recursive:true,force:true}));
  await writeFile(file,html);
@@ -64,8 +67,8 @@ test('essential Harvest UI fits common iOS and Android viewport sizes',async t=>
  }finally{await browser.close();}
 });
 
-test('swipes resolve crops and automatically restore the persistent farm through rotation and replay',async()=>{
- const {file}=await artifact();
+test('swipes resolve crops and automatically restore the persistent farm through rotation and replay',async t=>{
+ const {file}=await artifact(t);
  const browser=await chromium.launch();
  try{
   const page=await browser.newPage({viewport:{width:390,height:700}}),errors=[];
@@ -121,8 +124,8 @@ test('swipes resolve crops and automatically restore the persistent farm through
  }finally{await browser.close();}
 });
 
-test('idle harvest reaches CTA with the original farm and zero invented rewards',async()=>{
- const {file}=await artifact();
+test('idle harvest reaches CTA with the original farm and zero invented rewards',async t=>{
+ const {file}=await artifact(t);
  const browser=await chromium.launch();
  try{
   const page=await browser.newPage({viewport:{width:390,height:700}});

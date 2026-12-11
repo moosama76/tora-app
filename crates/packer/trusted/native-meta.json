@@ -13,7 +13,8 @@
     "version": "5.9.3",
     "target": "es5",
     "module": "esnext",
-    "downlevelIteration": true
+    "downlevelIteration": true,
+    "importHelpers": true
   },
   "flags": {
     "bundle": true,
@@ -30,6 +31,7 @@
     "globalName": "ToraNative"
   },
   "inputs": [
+    "tora-tslib:tslib",
     "scripts/lean/matrix.mjs",
     "scripts/lean/native/match-board.mjs",
     "scripts/lean/native/interaction-gestures.mjs",
@@ -48,9 +50,16 @@
     "packages/adapters/src/google.ts",
     "packages/adapters/src/mintegral.ts",
     "packages/adapters/src/tiktok.ts",
+    "scripts/lean/native/runtime/text-layout.mjs",
+    "scripts/lean/native/runtime/audio-engine.mjs",
+    "scripts/lean/native/runtime/action-executor.mjs",
+    "scripts/lean/native/runtime/input-router.mjs",
+    "scripts/lean/native/runtime/renderer-2d.mjs",
+    "scripts/lean/native/merge-grid.mjs",
+    "scripts/lean/native/runtime/grid-and-sequences.mjs",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 206596,
-  "sha256": "sha256:546b771df7c51452f0d8c553dd8d169ca1b1868b85d38b13956526ed1c3c9991",
+  "javascriptBytes": 209305,
+  "sha256": "sha256:da156c4a1b44cafc4230b0771be349e196055b0cca19a86136ecd32ee0df8d62",
   "externalImports": []
 }

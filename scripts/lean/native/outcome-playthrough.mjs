@@ -5,6 +5,67 @@ async function reachedScene(page,scene,timeout){
  return Boolean(await page.waitForFunction(id=>globalThis.toraRuntime?.state?.()?.scene===id,scene,{timeout}).catch(()=>null));
 }
 
+async function componentScreenPoints(page,project,ids){
+ return page.evaluate(({project,ids})=>{
+  const state=globalThis.toraRuntime?.state?.(),canvas=globalThis.document.querySelector('canvas');
+  if(!state||!canvas)return {};
+  const components=new Map(project.components.map(component=>[component.id,component])),layouts=new Map(project.gameplay.filter(behavior=>behavior.kind==='responsive-layout').map(behavior=>[behavior.componentId,behavior.parameters]));
+  const multiply=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const local=component=>{
+   const result=[...(state.components[component.id]?.transform??component.transform)],layout=layouts.get(component.id);
+   if(layout&&state.viewport.landscape){
+    result[4]+=layout.x-component.transform[4];result[5]+=layout.y-component.transform[5];
+    result[0]*=layout.scaleX;result[1]*=layout.scaleX;result[2]*=layout.scaleY;result[3]*=layout.scaleY;
+   }
+   return result;
+  };
+  const world=component=>component.parentId?multiply(world(components.get(component.parentId)),local(component)):local(component);
+  const rect=canvas.getBoundingClientRect(),scale=Math.min(rect.width/state.viewport.width,rect.height/state.viewport.height),ox=rect.left+(rect.width-state.viewport.width*scale)/2,oy=rect.top+(rect.height-state.viewport.height*scale)/2;
+  return Object.fromEntries(ids.map(id=>{
+   const component=components.get(id);if(!component)return [id,null];
+   const visible=(state.components[id]?.parameters?.visible??component.parameters.visible)!==false;
+   if(!visible)return [id,null];
+   const matrix=world(component),width=state.components[id]?.parameters?.width??component.parameters.width,height=state.components[id]?.parameters?.height??component.parameters.height;
+   return [id,{x:ox+(matrix[0]*width/2+matrix[2]*height/2+matrix[4])*scale,y:oy+(matrix[1]*width/2+matrix[3]*height/2+matrix[5])*scale}];
+  }));
+ },{project,ids});
+}
+
+async function playMatchBoard(page,project,behavior,{sceneId=project.base.startScene,winScenes=[],timeout=30000}={}){
+ const boardId=behavior.componentId,deadline=Date.now()+timeout;
+ while(Date.now()<deadline){
+  const frame=await page.evaluate(id=>{
+   const state=globalThis.toraRuntime?.state?.(),board=state?.match?.boards?.[id];
+   return {scene:state?.scene,busy:board?.busy,move:board?.legalMoves?.[0]};
+  },boardId);
+  if(winScenes.includes(frame.scene))return true;
+  if(frame.scene!==sceneId)return false;
+  if(frame.busy||!frame.move){await page.waitForTimeout(100);continue;}
+  const points=await componentScreenPoints(page,project,[frame.move.from,frame.move.to]);
+  const from=points[frame.move.from],to=points[frame.move.to];if(!from||!to)return false;
+  await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);
+  await page.waitForTimeout(180);
+ }
+ return false;
+}
+
+async function playTaggedDragDrop(page,project,{sceneId=project.base.startScene,winScenes=[],timeout=30000}={}){
+ const deadline=Date.now()+timeout;
+ const drags=project.gameplay.filter(behavior=>behavior.kind==='drag'&&behavior.parameters.tag&&project.components.some(component=>component.id===behavior.componentId&&component.sceneId===sceneId));
+ const zones=project.gameplay.filter(behavior=>behavior.kind==='drop-zone'&&project.components.some(component=>component.id===behavior.componentId&&component.sceneId===sceneId));
+ for(const drag of drags){
+  const zone=zones.find(candidate=>candidate.parameters.acceptTags.includes(drag.parameters.tag));if(!zone)continue;
+  const points=await componentScreenPoints(page,project,[drag.componentId,zone.componentId]),from=points[drag.componentId],to=points[zone.componentId];
+  if(!from||!to)continue;
+  await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:8});await page.mouse.up();
+  await page.waitForTimeout(320);
+  const scene=await page.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
+  if(winScenes.includes(scene))return true;
+  if(scene!==sceneId||Date.now()>=deadline)return false;
+ }
+ return winScenes.length?reachedScene(page,winScenes[0],Math.min(3400,Math.max(1,deadline-Date.now()))):false;
+}
+
 async function playMiniGolf(page){
  // The first shot banks off the rail, the second crosses the moving gate,
  // and the third climbs the short ramp.
@@ -224,8 +285,60 @@ async function playCubeMaze(page,maze,orbit,sceneId,winScenes,winTimeout){
  return Boolean(await page.waitForFunction(ids=>ids.includes(globalThis.toraRuntime.state().scene),winScenes,{timeout:winTimeout}).catch(()=>null));
 }
 
+export async function playLaneRunner3d(page,project,runner,{sceneId=project.base.startScene,winScenes=[],timeout=30000}={}){
+ const stageId=runner.componentId,p=runner.parameters;
+ const gates=project.gameplay.filter(behavior=>behavior.kind==='gate-3d').map(behavior=>({behavior,component:project.components.find(component=>component.id===behavior.componentId)})).filter(item=>item.component?.sceneId===sceneId);
+ const deadline=Date.now()+timeout;
+ let pointerDown=false;
+ const pointer={x:page.viewportSize().width/2,y:page.viewportSize().height*.72};
+ try{
+  while(Date.now()<deadline){
+   const frame=await page.evaluate(id=>{
+    const state=globalThis.toraRuntime?.state?.(),pose=state?.physics3d?.laneRunner?.[id];
+    if(!state||!pose)return {scene:state?.scene};
+    return {scene:state.scene,pose,variables:state.variables,viewport:state.viewport,gateStates:state.physics3d?.gates??{}};
+   },stageId);
+   if(winScenes.includes(frame.scene))return true;
+   if(frame.scene!==sceneId||!frame.pose)return false;
+   if(frame.pose.finished&&!winScenes.length)return true;
+   const upcoming=gates.filter(({component})=>component.parameters.z<frame.pose.z&&frame.gateStates[component.id]?.enabled!==false&&Math.abs(component.parameters.z-frame.pose.z)<Math.max(30,p.speed*3));
+   upcoming.sort((a,b)=>b.component.parameters.z-a.component.parameters.z);
+   const plane=upcoming[0]?.component.parameters.z;
+   const choices=upcoming.filter(item=>Math.abs(item.component.parameters.z-plane)<.001).map(item=>{
+    const gp=item.behavior.parameters,current=Number(frame.variables[gp.targetVariableId]??0);
+    let after=gp.op==='add'?current+gp.value:gp.op==='sub'?current-gp.value:gp.op==='mul'?current*gp.value:current/gp.value;
+    after=Math.max(gp.minResult??-Infinity,after);
+    return {...item,after};
+   }).sort((a,b)=>b.after-a.after||a.component.id.localeCompare(b.component.id));
+   const target=choices[0],desiredX=target?.component.parameters.x??0;
+   if(p.controlMode==='swipe-lanes'){
+    const count=p.laneCount,desiredLane=count===1?0:Math.round((desiredX+p.trackHalfWidth)/(2*p.trackHalfWidth)*(count-1));
+    const delta=Math.max(-1,Math.min(1,desiredLane-frame.pose.lane));
+    if(delta){
+     await page.mouse.move(pointer.x,pointer.y);await page.mouse.down();
+     await page.mouse.move(pointer.x+delta*70,pointer.y,{steps:4});await page.mouse.up();
+    }
+   }else{
+    if(!pointerDown){await page.mouse.move(pointer.x,pointer.y);await page.mouse.down();pointerDown=true;}
+    const scale=Math.min(page.viewportSize().width/frame.viewport.width,page.viewportSize().height/frame.viewport.height);
+    const dx=(desiredX-frame.pose.x)/(p.dragSensitivity??.01)*scale;
+    pointer.x=Math.max(4,Math.min(page.viewportSize().width-4,pointer.x+dx));
+    await page.mouse.move(pointer.x,pointer.y,{steps:2});
+   }
+   await page.waitForTimeout(60);
+  }
+  return winScenes.length?reachedScene(page,winScenes[0],250):false;
+ }finally{if(pointerDown)await page.mouse.up();}
+}
+
 export function builtInPlaythrough(project,{sceneId=project.base.startScene,winScenes=[]}={}){
  const has=id=>project.gameplay.some(behavior=>behavior.id===id);
+ const matchBoard=project.gameplay.find(behavior=>behavior.kind==='match-board'&&project.components.some(component=>component.id===behavior.componentId&&component.sceneId===sceneId));
+ if(matchBoard)return page=>playMatchBoard(page,project,matchBoard,{sceneId,winScenes});
+ const taggedDrag=project.gameplay.some(behavior=>behavior.kind==='drag'&&behavior.parameters.tag&&project.components.some(component=>component.id===behavior.componentId&&component.sceneId===sceneId)&&project.gameplay.some(zone=>zone.kind==='drop-zone'&&zone.parameters.acceptTags.includes(behavior.parameters.tag)&&project.components.some(component=>component.id===zone.componentId&&component.sceneId===sceneId)));
+ if(taggedDrag)return page=>playTaggedDragDrop(page,project,{sceneId,winScenes});
+ const laneRunner=project.gameplay.find(behavior=>behavior.kind==='lane-runner-3d'&&project.components.some(component=>component.id===behavior.componentId&&component.sceneId===sceneId));
+ if(laneRunner)return page=>playLaneRunner3d(page,project,laneRunner,{sceneId,winScenes});
  if(has('ball.aim')&&has('h2.gate.osc')&&has('h3.ball.aim'))return page=>playMiniGolf(page);
  const controller=project.gameplay.find(behavior=>behavior.id==='fps.controller'&&behavior.kind==='fps-controller-3d');
  if(controller&&has('fps.drone.1.state')&&has('fps.drone.6.state'))return page=>playSkyBlaster(page,project,controller);

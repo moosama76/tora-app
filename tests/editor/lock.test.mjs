@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import process from 'node:process';
@@ -9,6 +9,7 @@ import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
 
 test('EditorState cross-platform lockfile serializes separate processes without flock on PATH',async t=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/lock-proc-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const store=new ProjectStore(root);
@@ -54,6 +55,7 @@ test('EditorState cross-platform lockfile serializes separate processes without 
 });
 
 test('EditorState reclaims stale locks and times out on live lock contention',async t=>{
+ await mkdir('reports',{recursive:true});
  const root=await mkdtemp(resolve('reports/lock-stale-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const store=new ProjectStore(root);
@@ -79,4 +81,27 @@ test('EditorState reclaims stale locks and times out on live lock contention',as
  await writeFile(lockPath,JSON.stringify({pid:999_999_999,acquiredAt:Date.now()-500,token:'dead-holder'}));
  const deadReclaimed=await history.commitRevision('stale-test',created.revisionId,async state=>({state,value:'dead-reclaimed'}));
  assert.equal(deadReclaimed,'dead-reclaimed');
+});
+
+test('EditorState isolates non-default stores from workspace .tora/editor-state',async t=>{
+ await mkdir('reports',{recursive:true});
+ const root=await mkdtemp(resolve('reports/lock-isolate-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const isolatedStore=new ProjectStore(root);
+ const isolatedHistory=new EditorState(isolatedStore);
+ assert.equal(isolatedHistory.directory,resolve(root,'.editor-state'));
+ const defaultStore=new ProjectStore(undefined,{workspaceRoot:root});
+ const defaultHistory=new EditorState(defaultStore);
+ assert.equal(defaultHistory.directory,resolve(root,'.tora/editor-state'));
+ const previousEnv=process.env.TORA_PROJECT_STORE;
+ process.env.TORA_PROJECT_STORE=resolve(root,'.tora/custom-store');
+ try{
+  const envStore=new ProjectStore(undefined,{workspaceRoot:root});
+  const explicitStore=new ProjectStore(resolve(root,'.tora/custom-store'),{workspaceRoot:root});
+  assert.equal(new EditorState(envStore).directory,resolve(root,'.tora/custom-store/.editor-state'));
+  assert.equal(new EditorState(explicitStore).directory,resolve(root,'.tora/custom-store/.editor-state'));
+ }finally{
+  if(previousEnv===undefined)delete process.env.TORA_PROJECT_STORE;
+  else process.env.TORA_PROJECT_STORE=previousEnv;
+ }
 });

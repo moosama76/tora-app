@@ -9,9 +9,14 @@ const CLIENT_SNIPPETS = {
   studio: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora editor`,
-  'claude-desktop': `mkdir my-playable
+  cursor: `mkdir my-playable
 cd my-playable
-npx @tora-editor/tora init --client claude-desktop`,
+npx @tora-editor/tora init --client cursor
+npx @tora-editor/tora doctor`,
+  opencode: `mkdir my-playable
+cd my-playable
+npx @tora-editor/tora init --client opencode
+npx @tora-editor/tora doctor`,
   claude: `mkdir my-playable
 cd my-playable
 npx @tora-editor/tora init --client claude-code

@@ -7,7 +7,7 @@ import {Buffer} from 'node:buffer';
 import process from 'node:process';
 import {check,exact,identifier} from './document.mjs';
 import {hash} from './compiler.mjs';
-import {validateMp3,validateToraMesh} from './media-validate.mjs';
+import {validateMp3,validateToraMesh,validateWoff2} from './media-validate.mjs';
 import {optimizeAudio,validateWav} from './audio-optimize.mjs';
 import {mapWithConcurrency} from './concurrency.mjs';
 import {requireNativeTool} from './native-bin.mjs';
@@ -39,8 +39,40 @@ async function inspectImage(stage,file,mime){let decoded;try{const tool=requireN
 const PNG_SIG=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
 const isPngBytes=b=>b.length>=24&&PNG_SIG.every((v,i)=>b[i]===v);
 const isJpegBytes=b=>b.length>=4&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff;
+const isWebpBytes=b=>b.length>=12&&String.fromCharCode(...b.subarray(0,4))==='RIFF'&&String.fromCharCode(...b.subarray(8,12))==='WEBP';
+function webpDimensions(bytes){
+ if(!isWebpBytes(bytes)||bytes.length<26)throw Error('E_NATIVE_ASSET_DECODE');
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ check(view.getUint32(4,true)+8===bytes.length,'E_NATIVE_ASSET_DECODE');
+ let offset=12,image=null,extended=null;
+ while(offset<bytes.length){
+  check(offset+8<=bytes.length,'E_NATIVE_ASSET_DECODE');
+  const kind=String.fromCharCode(...bytes.subarray(offset,offset+4)),size=view.getUint32(offset+4,true),start=offset+8,end=start+size,padded=end+(size&1);
+  check(end>=start&&padded>=end&&padded<=bytes.length&&(size%2===0||bytes[end]===0),'E_NATIVE_ASSET_DECODE');
+  check(kind!=='ANIM'&&kind!=='ANMF','E_NATIVE_ASSET_MIME');
+  check(kind!=='ICCP','E_NATIVE_ASSET_COLOR_PROFILE');
+  if(kind==='VP8X'){
+   check(offset===12&&size===10&&!extended,'E_NATIVE_ASSET_DECODE');
+   const flags=bytes[start];check((flags&0x02)===0,'E_NATIVE_ASSET_MIME');check((flags&0x20)===0,'E_NATIVE_ASSET_COLOR_PROFILE');check((flags&0xc1)===0&&bytes[start+1]===0&&bytes[start+2]===0&&bytes[start+3]===0,'E_NATIVE_ASSET_DECODE');
+   extended={width:1+bytes[start+4]+(bytes[start+5]<<8)+(bytes[start+6]<<16),height:1+bytes[start+7]+(bytes[start+8]<<8)+(bytes[start+9]<<16)};
+  }else if(kind==='VP8 '||kind==='VP8L'){
+   check(!image,'E_NATIVE_ASSET_DECODE');
+   if(kind==='VP8L'){
+    check(size>=5&&bytes[start]===0x2f&&(bytes[start+4]>>5)===0,'E_NATIVE_ASSET_DECODE');
+    image={width:1+bytes[start+1]+((bytes[start+2]&0x3f)<<8),height:1+(bytes[start+2]>>6)+(bytes[start+3]<<2)+((bytes[start+4]&0x0f)<<10)};
+   }else{
+    check(size>=10&&bytes[start+3]===0x9d&&bytes[start+4]===0x01&&bytes[start+5]===0x2a,'E_NATIVE_ASSET_DECODE');
+    image={width:view.getUint16(start+6,true)&0x3fff,height:view.getUint16(start+8,true)&0x3fff};
+   }
+  }
+  offset=padded;
+ }
+ check(image&&(!extended||image.width===extended.width&&image.height===extended.height),'E_NATIVE_ASSET_DECODE');
+ check(image.width>0&&image.height>0&&image.width<=16384&&image.height<=16384,'E_NATIVE_ASSET_DECODE');
+ return image;
+}
 export function verifyImageSignature(bytes,mime){
- check(mime==='image/png'||mime==='image/jpeg','E_NATIVE_ASSET_MIME');
+ check(mime==='image/png'||mime==='image/jpeg'||mime==='image/webp','E_NATIVE_ASSET_MIME');
  check(bytes&&bytes.length>=24,'E_NATIVE_ASSET_DECODE');
  if(mime==='image/png'){
   if(!isPngBytes(bytes))throw Error(isJpegBytes(bytes)?'E_NATIVE_ASSET_MIME':'E_NATIVE_ASSET_DECODE');
@@ -50,7 +82,11 @@ export function verifyImageSignature(bytes,mime){
   check(width>0&&height>0&&width<=16384&&height<=16384,'E_NATIVE_ASSET_DECODE');
   return {source_mime:'image/png',width,height};
  }
- if(!isJpegBytes(bytes))throw Error(isPngBytes(bytes)?'E_NATIVE_ASSET_MIME':'E_NATIVE_ASSET_DECODE');
+ if(mime==='image/webp'){
+  if(!isWebpBytes(bytes))throw Error(isPngBytes(bytes)||isJpegBytes(bytes)?'E_NATIVE_ASSET_MIME':'E_NATIVE_ASSET_DECODE');
+  return {source_mime:'image/webp',...webpDimensions(bytes)};
+ }
+ if(!isJpegBytes(bytes))throw Error(isPngBytes(bytes)||isWebpBytes(bytes)?'E_NATIVE_ASSET_MIME':'E_NATIVE_ASSET_DECODE');
  let i=2;
  while(i+3<bytes.length){
   if(bytes[i]!==0xff){throw Error('E_NATIVE_ASSET_DECODE');}
@@ -84,7 +120,7 @@ async function runModelTool(kind,stage,args){
 export async function registerSourceFromFile(root,workspaceRoot,filePath,input,options={}){
  const extension=modelSourceTypes.get(input.mime);
  if(extension)check(extname(filePath).toLowerCase()===extension,'E_NATIVE_ASSET_MIME');
- const bytes=await readUploadFile(workspaceRoot,filePath,extension?modelSourceLimit:8_000_000);
+ const bytes=await readUploadFile(workspaceRoot,filePath,extension?modelSourceLimit:input.mime==='font/woff2'?2_000_000:8_000_000);
  const prepared=await options.preparedProvenance?.(workspaceRoot,filePath,bytes);
  const rights=prepared?.rights&&!prepared.provenance.includes('"studio-original"')?prepared.rights:input.rights;
  return registerSourceBytes(root,{...input,rights},bytes,{...options,...(prepared?{provenance:prepared.provenance,master:prepared.master}: {})});
@@ -97,17 +133,19 @@ export async function registerSource(root,input,options={}){
  return registerSourceBytes(root,metadata,bytes,options);
 }
 export async function registerSourceBytes(root,input,raw,options={}){
- check(exact(input,['id','mime','rights','optimize','preserveResolution','maxTextureSide','preserveGeometry','targetTriangles'])&&identifier(input.id)&&typeof input.rights==='string'&&input.rights.trim().length>0&&input.rights.length<=2048,'E_NATIVE_ASSET');
+ check(exact(input,['id','mime','rights','optimize','preserveResolution','preferWebp','maxTextureSide','preserveGeometry','targetTriangles'])&&identifier(input.id)&&typeof input.rights==='string'&&input.rights.trim().length>0&&input.rights.length<=2048,'E_NATIVE_ASSET');
  const provenanceText=options.provenance!==undefined?options.provenance:'Public API upload; content hash and decoded media verified by Tora.';
  check(typeof provenanceText==='string'&&provenanceText.length>0&&provenanceText.length<=2048,'E_NATIVE_ASSET');
  const optimize=input.optimize??'auto',preserveResolution=input.preserveResolution??false;
  check(['auto','lossless','none'].includes(optimize)&&typeof preserveResolution==='boolean','E_NATIVE_ASSET');
+ check(input.preferWebp===undefined||input.preferWebp===true||input.preferWebp===false,'E_NATIVE_ASSET');
+ check(input.preferWebp===undefined||['image/png','image/jpeg','image/webp'].includes(input.mime),'E_NATIVE_ASSET');
  const modelExt=modelSourceTypes.get(input.mime);
  check(modelExt||input.maxTextureSide===undefined&&input.preserveGeometry===undefined&&input.targetTriangles===undefined,'E_NATIVE_ASSET');
- const optimizable=Boolean(modelExt)||['image/png','image/jpeg','audio/wav','audio/mpeg'].includes(input.mime);
+ const optimizable=Boolean(modelExt)||['image/png','image/jpeg','image/webp','audio/wav','audio/mpeg'].includes(input.mime);
  const original=options.master?.bytes??raw;
  const originalMime=options.master?'model/gltf-binary':input.mime;
- check(Buffer.isBuffer(original)&&original.length>0&&original.length<=(modelExt?modelSourceLimit:optimizable?8_000_000:700_000),'E_NATIVE_ASSET_SIZE');
+ check(Buffer.isBuffer(original)&&original.length>0&&original.length<=(modelExt?modelSourceLimit:input.mime==='font/woff2'?2_000_000:optimizable?8_000_000:700_000),'E_NATIVE_ASSET_SIZE');
  const originalHash=hash(original),folder=resolve(root,'sources/assets'),originals=resolve(folder,'originals');
  if(options.master?.sha256)check(originalHash===options.master.sha256,'E_NATIVE_ASSET_HASH');
  await noLinks(folder);await mkdir(originals,{recursive:true});const stage=await mkdtemp(resolve(folder,'.decode-'));
@@ -147,21 +185,23 @@ export async function registerSourceBytes(root,input,raw,options={}){
    }else{
     const sourceFile=originalHash.slice(7),outputFile='optimized';await writeFile(resolve(stage,sourceFile),original,{flag:'wx'});
     let result;
-    try{const tool=requireNativeTool('optimize');result=JSON.parse((await run(tool.command,[...tool.prefixArgs,stage,sourceFile,outputFile,JSON.stringify({mode:optimize,preserveResolution})],{timeout:60000,maxBuffer:1048576})).stdout);}catch(error){const code=error.stderr?.match(/E_[A-Z_]+/)?.[0],normalized=code==='E_NATIVE_ASSET_SIZE'||code==='E_ASSET_TOO_LARGE'?'E_NATIVE_ASSET_SIZE':'E_NATIVE_ASSET_DECODE';throw Error(normalized,{cause:error});}
+    try{const tool=requireNativeTool('optimize');result=JSON.parse((await run(tool.command,[...tool.prefixArgs,stage,sourceFile,outputFile,JSON.stringify({mode:optimize,preserveResolution,...(input.preferWebp||input.mime==='image/webp'?{allowWebp:true}:{})})],{timeout:60000,maxBuffer:1048576})).stdout);}catch(error){const code=error.stderr?.match(/E_[A-Z_]+/)?.[0],normalized=code==='E_NATIVE_ASSET_SIZE'||code==='E_ASSET_TOO_LARGE'?'E_NATIVE_ASSET_SIZE':'E_NATIVE_ASSET_DECODE';throw Error(normalized,{cause:error});}
     bytes=await readFile(resolve(stage,outputFile));mime=result.mime;
     check(typeof mime==='string'&&result.originalWidth>0&&result.originalHeight>0,'E_NATIVE_ASSET_DECODE');
     if(optimize!=='none')imageOptimized=true;
     optimization={mode:optimize,originalHash,originalMime:input.mime,originalBytes:original.length,savedBytes:original.length-bytes.length,savedPercent:Number(((original.length-bytes.length)*100/original.length).toFixed(1)),operations:result.operations,width:result.width,height:result.height,originalWidth:result.originalWidth,originalHeight:result.originalHeight};
    }
   }
-  check(bytes.length>0&&bytes.length<=700000,'E_NATIVE_ASSET_SIZE');
+  const deliveryLimit=mime==='font/woff2'?256_000:700_000;
+  check(bytes.length>0&&bytes.length<=deliveryLimit,'E_NATIVE_ASSET_SIZE');
   const digest=hash(bytes),file=digest.slice(7);await writeContent(resolve(stage,file),bytes);
   if(mime==='audio/wav')validateWav(bytes);
   else if(mime==='audio/mpeg')validateMp3(bytes,'E_NATIVE_ASSET_DECODE');
   else if(mime==='model/tora-mesh')validateToraMesh(bytes,'E_NATIVE_ASSET_DECODE');
   else if(mime==='model/gltf-binary')check(Boolean(optimization),'E_NATIVE_ASSET_DECODE');
+  else if(mime==='font/woff2')validateWoff2(bytes,'E_NATIVE_ASSET_DECODE');
   else{
-   check(['image/png','image/jpeg'].includes(mime),'E_NATIVE_ASSET_MIME');
+   check(['image/png','image/jpeg','image/webp'].includes(mime),'E_NATIVE_ASSET_MIME');
    if(imageOptimized){
     const verified=verifyImageSignature(bytes,mime);
     if(optimization?.width&&optimization?.height)check(verified.width===optimization.width&&verified.height===optimization.height,'E_NATIVE_ASSET_DECODE');
@@ -185,7 +225,7 @@ export async function lowerAssets(root,assets){
 }
 
 export async function storeVerifiedDeliveryAsset(root,{mime,bytes,expectedHash}){
- check(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=700000,'E_NATIVE_ASSET_SIZE');
+ check(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=(mime==='font/woff2'?256_000:700_000),'E_NATIVE_ASSET_SIZE');
  check(hash(bytes)===expectedHash,'E_NATIVE_ASSET_HASH');
  const folder=resolve(root,'sources/assets');
  await noLinks(folder);await mkdir(folder,{recursive:true});
@@ -194,12 +234,13 @@ export async function storeVerifiedDeliveryAsset(root,{mime,bytes,expectedHash})
   if(mime==='model/tora-mesh')validateToraMesh(bytes,'E_NATIVE_ASSET_DECODE');
   else if(mime==='audio/mpeg')validateMp3(bytes,'E_NATIVE_ASSET_DECODE');
   else if(mime==='audio/wav')validateWav(bytes);
+  else if(mime==='font/woff2')validateWoff2(bytes,'E_NATIVE_ASSET_DECODE');
   else{
    const name=mime==='model/gltf-binary'?'delivery.glb':'delivery';
    await writeFile(resolve(stage,name),bytes);
    if(mime==='model/gltf-binary')await runModelTool('inspect-3d',stage,[name]);
    else{
-    check(mime==='image/jpeg'||mime==='image/png','E_NATIVE_ASSET_MIME');
+    check(mime==='image/jpeg'||mime==='image/png'||mime==='image/webp','E_NATIVE_ASSET_MIME');
     await inspectImage(stage,name,mime);
    }
   }

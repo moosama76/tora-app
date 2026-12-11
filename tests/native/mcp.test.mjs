@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {Buffer} from 'node:buffer';
 import process from 'node:process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import assert from 'node:assert/strict';
@@ -12,6 +13,7 @@ import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
 import {NativeReview} from '../../scripts/lean/native/review.mjs';
+import {createMcpServer} from '../../scripts/lean/native/mcp-server.mjs';
 
 async function client(t,{isolatedWorkspace=false}={}){
  await mkdir('reports',{recursive:true});const root=await mkdtemp(resolve('reports/tora-mcp-test-'));
@@ -30,13 +32,35 @@ async function client(t,{isolatedWorkspace=false}={}){
  const blocked=await call('tora_create',{id:'before-brief',name:'Must be rejected'});assert.equal(blocked.result.isError,true);assert.match(JSON.stringify(blocked.result),/E_MCP_READ_BRIEF_FIRST/);
  const removed=await call('tora_compose',{id:'compose-before-brief',concept:{}});assert.equal(removed.result.isError,true);assert.match(JSON.stringify(removed.result),/E_MCP_UNKNOWN_TOOL/);
  const loaded=await call('tora_brief');assert.notEqual(loaded.result.isError,true,JSON.stringify(loaded));
- return {root,brief,request,call,value};
+ return {root,brief,request,call,value,initialize:init};
+}
+
+async function directClient(t){
+ await mkdir('reports',{recursive:true});const root=await mkdtemp(resolve('reports/tora-mcp-direct-'));
+ const server=createMcpServer({workspaceRoot:root});t.after(async()=>{await server.close();await rm(root,{recursive:true,force:true});});
+ let serial=0;
+ const request=(method,params={})=>server.dispatch({jsonrpc:'2.0',id:++serial,method,params});
+ const initialized=await request('initialize',{protocolVersion:'2025-11-25'});
+ await server.dispatch({jsonrpc:'2.0',method:'notifications/initialized'});
+ const call=(name,args={})=>request('tools/call',{name,arguments:args});
+ const value=response=>{assert.equal(response.error,undefined,JSON.stringify(response));assert.notEqual(response.result?.isError,true,JSON.stringify(response));return JSON.parse(response.result.content.find(item=>item.type==='text').text);};
+ value(await call('tora_brief'));
+ return {root,server,request,call,value,initialized};
 }
 
 test('MCP exposes current briefs and discoverable native tools from any working directory',async t=>{
  const c=await client(t),listed=await c.request('tools/list');assert.equal(listed.error,undefined);
  const names=listed.result.tools.map(x=>x.name);assert.equal(names.length,20);for(const name of ['tora_brief','tora_capabilities','tora_create','tora_inspect','tora_edit','tora_upload_assets','tora_render','tora_qa','tora_export','tora_history','tora_review_claim','tora_review_propose','tora_review_needs_scope'])assert.ok(names.includes(name),name);for(const removed of ['tora_compose','tora_upload_asset','tora_review_resolve','tora_intake_read','tora_intake_claim','tora_intake_build'])assert.ok(!names.includes(removed),removed);
- const brief=await c.call('tora_brief');assert.notEqual(brief.result.isError,true);const text=JSON.stringify(brief.result);assert.ok(text.includes('preserve rewarding feedback'));assert.ok(text.includes('Mandatory visual-method selection'));
+ assert.deepEqual(c.initialize.result.capabilities,{tools:{},resources:{},prompts:{}});
+ const qaSchema=listed.result.tools.find(tool=>tool.name==='tora_qa').inputSchema;
+ assert.equal(qaSchema.properties.includeImages.type,'boolean');assert.ok(!qaSchema.required.includes('includeImages'));
+ assert.equal(qaSchema.properties.preferWebp.type,'boolean');
+ assert.equal(listed.result.tools.find(tool=>tool.name==='tora_export').inputSchema.properties.preferWebp.type,'boolean');
+ const uploadSchema=listed.result.tools.find(tool=>tool.name==='tora_upload_assets').inputSchema;
+ assert.equal(uploadSchema.properties.preferWebp.type,'boolean');
+ assert.ok(uploadSchema.properties.items.items.properties.asset.properties.mime.enum.includes('image/webp'));
+ assert.ok(uploadSchema.properties.items.items.properties.asset.properties.mime.enum.includes('font/woff2'));
+ const brief=await c.call('tora_brief');assert.notEqual(brief.result.isError,true);const text=JSON.stringify(brief.result);assert.ok(text.includes('preserve rewarding feedback'));assert.ok(text.includes('Mandatory visual-method selection'));assert.ok(text.includes('generated/custom assets'));assert.ok(!text.includes('Asset creation and image generation are outside this authoring workflow'));
  const winGuidance=resolve('skills/tora-playables/references/win-effects-and-cta.md');
  assert.deepEqual(c.value(brief).documents.find(document=>document.name==='winEffectsAndCta'),{
   name:'winEffectsAndCta',path:winGuidance,text:await readFile(winGuidance,'utf8'),
@@ -84,7 +108,7 @@ test('MCP roundtrip preserves edits, revisions, preview and editable exports',as
 test('MCP composes complete editable drafts with verified starter assets and payout transitions',async t=>{
  const c=await client(t,{isolatedWorkspace:true});
  const discover=c.value(await c.call('tora_starters'));
- assert.deepEqual(discover.starters.map(starter=>starter.id),['stack-and-serve','tap-targets','tap-targets-3d']);
+ assert.deepEqual(discover.starters.map(starter=>starter.id),['stack-and-serve','tap-targets','tap-targets-3d','drag-sort','match-three','lane-rush-3d']);
  const rejected=await c.call('tora_compose_starter',{id:'stack-and-serve',starter:'stack-and-serve',art:{blue:'wrong-role'}});
  assert.equal(rejected.result.isError,true);
  assert.match(rejected.result.content[0].text,/E_STARTER_ART_ROLE/);
@@ -223,4 +247,85 @@ test('MCP review tools (inspect includeReview, claim, propose, needs_scope) and 
  assert.equal(diffed.variant.id,'bold-cta');
  const deleted=c.value(await c.call('tora_variants',{id,action:'delete',variantId:'bold-cta'}));
  assert.equal(deleted.variants.length,0);
+});
+
+
+test('MCP prompts, resources, strict IDs, and upload preference schemas work end-to-end',async t=>{
+ const c=await directClient(t);
+ assert.deepEqual(c.initialized.result.capabilities,{tools:{},resources:{},prompts:{}});
+ const prompts=await c.request('prompts/list');
+ assert.deepEqual(prompts.result.prompts.map(prompt=>prompt.name),['create-playable','review-and-repair','localize-and-export-matrix']);
+ const createPrompt=await c.request('prompts/get',{name:'create-playable',arguments:{brief:'A sunny sorting game'}});
+ assert.match(createPrompt.result.messages[0].content.text,/A sunny sorting game/);
+ assert.match(createPrompt.result.messages[0].content.text,/tora_qa/);
+ const reviewPrompt=await c.request('prompts/get',{name:'review-and-repair',arguments:{id:'mcp-resources',requestId:randomUUID()}});
+ assert.match(reviewPrompt.result.messages[0].content.text,/tora_review_claim/);
+ const matrixPrompt=await c.request('prompts/get',{name:'localize-and-export-matrix',arguments:{id:'mcp-resources',locales:'es,fr',targets:'unity-ads-ua-playable'}});
+ assert.match(matrixPrompt.result.messages[0].content.text,/es,fr/);
+ for(const params of [
+  {name:'review-and-repair',arguments:{id:'Bad_ID'}},
+  {name:'localize-and-export-matrix',arguments:{id:'a',locales:'es'}},
+  {name:'unknown',arguments:{}},
+ ]){
+  const rejected=await c.request('prompts/get',params);assert.equal(rejected.error.code,-32602,JSON.stringify(rejected));
+ }
+ const resources=await c.request('resources/list');
+ assert.deepEqual(resources.result.resources.map(resource=>resource.uri),['tora://projects']);
+ const templates=await c.request('resources/templates/list');
+ assert.deepEqual(templates.result.resourceTemplates.map(resource=>resource.uriTemplate),[
+  'tora://projects/{id}/tree','tora://projects/{id}/review','tora://projects/{id}/qa/latest',
+ ]);
+ const id='mcp-resources';c.value(await c.call('tora_create',{id,name:'Resource proof'}));
+ const read=async uri=>{
+  const response=await c.request('resources/read',{uri});assert.equal(response.error,undefined,JSON.stringify(response));
+  assert.equal(response.result.contents[0].uri,uri);assert.equal(response.result.contents[0].mimeType,'application/json');
+  return JSON.parse(response.result.contents[0].text);
+ };
+ assert.ok((await read('tora://projects')).projects.some(project=>project.id===id));
+ assert.equal((await read(`tora://projects/${id}/tree`)).projectId,id);
+ assert.equal((await read(`tora://projects/${id}/review`)).expected.revisionId,'initial');
+ const reportDir=resolve(c.root,'.tora','native-projects',id,'qa','by-artifact','latest');await mkdir(reportDir,{recursive:true});
+ await writeFile(resolve(reportDir,'report.json'),JSON.stringify({ok:true,format:'tora-creative-qa-1',warnings:[],blockers:[]}));
+ assert.equal((await read(`tora://projects/${id}/qa/latest`)).ok,true);
+ for(const uri of [
+  'tora://projects/Bad_ID/tree','tora://projects/a/tree','tora://projects/mcp-resources/unknown',
+  'tora://projects/mcp-resources/qa/latest/extra','https://example.com/projects/mcp-resources/tree',
+ ]){
+  const rejected=await c.request('resources/read',{uri});assert.equal(rejected.error.code,-32602,uri);assert.equal(rejected.error.message,'E_MCP_URI');
+ }
+ let forwarded;
+ c.server.service.uploadBatch=async(projectId,input)=>{forwarded={projectId,input};return {assets:[],revisionId:'rev-'+randomUUID(),contentHash:'sha256:test'};};
+ const uploaded=c.value(await c.call('tora_upload_assets',{id,expected:{revisionId:'initial',contentHash:'sha256:test'},preferWebp:true,items:[{asset:{id:'asset.image',mime:'image/webp',useOriginal:true,rights:'Schema forwarding test'}}]}));
+ assert.equal(uploaded.status,'UPLOADED');assert.equal(forwarded.projectId,id);assert.equal(forwarded.input.assets[0].preferWebp,true);
+ c.value(await c.call('tora_upload_assets',{id,expected:{revisionId:'initial',contentHash:'sha256:test'},preferWebp:true,items:[{asset:{id:'asset.font',mime:'font/woff2',useOriginal:true,rights:'Schema forwarding test'}}]}));
+ assert.equal(Object.hasOwn(forwarded.input.assets[0],'preferWebp'),false);
+ c.value(await c.call('tora_upload_assets',{id,expected:{revisionId:'initial',contentHash:'sha256:test'},preferWebp:false,items:[{asset:{id:'asset.image',mime:'image/png',useOriginal:true,rights:'Schema forwarding test'}}]}));
+ assert.equal(Object.hasOwn(forwarded.input.assets[0],'preferWebp'),false);
+});
+
+test('MCP tora_qa omits inline PNG blocks by default, opts in with includeImages:true, and caps total base64 at 1.5 MB',async t=>{
+ const c=await directClient(t),id='mcp-qa-images';
+ c.value(await c.call('tora_create',{id,name:'QA image proof'}));
+ const outputDir=resolve(c.root,'qa-output'),screenshots=resolve(outputDir,'screenshots');await mkdir(screenshots,{recursive:true});
+ await writeFile(resolve(screenshots,'contact-sheet.png'),Buffer.alloc(32,1));
+ await writeFile(resolve(screenshots,'filmstrip-interaction.png'),Buffer.alloc(1_100_000,2));
+ await writeFile(resolve(screenshots,'filmstrip-end-card.png'),Buffer.alloc(40_000,3));
+ c.server.service.runQa=async()=>({ok:true,format:'tora-creative-qa-1',outputDir,warnings:[],blockers:[],summary:{checkedStates:['opening']}});
+ const defaultResponse=await c.call('tora_qa',{id});assert.notEqual(defaultResponse.result.isError,true,JSON.stringify(defaultResponse));
+ assert.equal(defaultResponse.result.content.filter(item=>item.type==='image').length,0);
+ assert.equal(defaultResponse.result.content.filter(item=>item.type==='text').length,1);
+ const response=await c.call('tora_qa',{id,includeImages:true});assert.notEqual(response.result.isError,true,JSON.stringify(response));
+ const images=response.result.content.filter(item=>item.type==='image');
+ assert.equal(images.length,2);assert.ok(images.every(image=>image.mimeType==='image/png'));
+ assert.ok(images.reduce((sum,image)=>sum+image.data.length,0)<=1_500_000);
+ assert.ok(response.result.content.some(item=>item.type==='text'&&item.text==='Creative QA contact sheet'));
+ assert.ok(response.result.content.some(item=>item.type==='text'&&item.text==='Creative QA interaction filmstrip'));
+ assert.ok(!response.result.content.some(item=>item.type==='text'&&item.text==='Creative QA end-card filmstrip'));
+ await writeFile(resolve(screenshots,'filmstrip-end-card.png'),Buffer.alloc(10,3));
+ const all=await c.call('tora_qa',{id,includeImages:true});
+ assert.equal(all.result.content.filter(item=>item.type==='image').length,3);
+ assert.ok(all.result.content.some(item=>item.type==='text'&&item.text==='Creative QA end-card filmstrip'));
+ const without=await c.call('tora_qa',{id,includeImages:false});
+ assert.equal(without.result.content.filter(item=>item.type==='image').length,0);
+ assert.equal(without.result.content.filter(item=>item.type==='text').length,1);
 });

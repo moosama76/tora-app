@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 178 72" role="img" aria-label="Tora"><g fill="none" stroke="#fff9ed" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 10c-3 13-5 30-2 43 2 8 11 9 18 3M5 29c10-3 21-5 32-5"/><path d="M61 28c-12-1-20 8-19 19 1 12 13 17 24 11 9-5 12-17 7-25-3-5-7-6-12-5Z"/><path d="m87 60 3-30-1 13c5-12 15-17 24-10"/><path d="M143 29c-12-5-25 3-25 16-1 11 9 17 19 13 9-4 11-17 9-28l-1 20c0 7 3 10 9 9"/></g><path d="M161 13c5-4 10-1 9 4-2 7-10 9-13 4-2-3 1-6 4-8Z" fill="#F15B50"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-label="Tora">
+  <defs>
+    <g id="emblem">
+      <path d="M195 30H375V200H500V350H340V565C340 650 365 690 435 665L470 785C385 825 305 838 235 804C165 770 140 695 140 590V350H35V200H195Z" transform="translate(16 18)" fill="#090B0D"/>
+      <path d="M195 30H375V200H500V350H340V565C340 650 365 690 435 665L470 785C385 825 305 838 235 804C165 770 140 695 140 590V350H35V200H195Z" fill="#090B0D"/>
+      <path d="M55 220H480V330H320V560C320 680 360 725 445 695L460 770C382 800 315 808 255 780C190 750 160 685 160 585V330H55Z" fill="#FFFFFF"/>
+      <path d="M320 350H516V378H320Z" fill="#FCD946"/>
+      <path d="M195 30H375V210H195Z" fill="#090B0D"/>
+      <path d="M215 50H355V190H215Z" fill="#EE4336"/>
+      <path d="M255 78Q249 75 249 84V156Q249 165 257 160L326 124Q334 120 326 116L257 80Z" fill="#FFFFFF"/>
+    </g>
+    <g id="lettering" fill-rule="evenodd">
+      <path d="M290 105H440V150H395V315H345V150H290Z"/>
+      <path d="M525 160C470 160 450 190 450 240C450 290 475 320 525 320C575 320 600 290 600 240C600 190 575 160 525 160ZM525 205C545 205 552 216 552 240C552 264 545 275 525 275C505 275 498 264 498 240C498 216 505 205 525 205Z"/>
+      <path d="M625 170H670V195C687 172 710 160 742 165V212C712 205 675 218 675 250V315H625Z"/>
+      <path d="M830 160C775 160 750 190 750 240C750 290 775 320 820 320C840 320 856 313 868 300V315H910V170H868V183C857 168 845 160 830 160ZM830 205C852 205 866 217 866 240C866 263 852 275 830 275C808 275 798 263 798 240C798 217 808 205 830 205Z"/>
+    </g>
+  </defs>
+  <use href="#emblem" transform="translate(8 18) scale(.43)"/>
+  <use href="#lettering" transform="translate(7 8)" fill="#090B0D" stroke="#090B0D" stroke-width="10" stroke-linejoin="round"/>
+  <use href="#lettering" fill="#FFFFFF" stroke="#090B0D" stroke-width="10" stroke-linejoin="round" paint-order="stroke fill"/>
+</svg>

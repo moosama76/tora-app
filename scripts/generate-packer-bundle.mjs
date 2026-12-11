@@ -5,7 +5,8 @@ import {readFile, writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import process from "node:process";
 import {ROOT} from "./workspace.mjs";
-import {nativeCompatibilityPlugin, nativeCompatibilityMetadata} from "./lean/native/compatibility.mjs";
+import {nativeCompatibilityPlugin, nativeCompatibilityMetadata, native3dCompatibilityMetadata} from "./lean/native/compatibility.mjs";
+import {threePrunePlugin} from "./lean/native/three-prune-plugin.mjs";
 
 const sha256 = text => "sha256:" + createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -36,15 +37,18 @@ for (const [entry, name, include3d, includeReview] of targets) {
     sourcemap: false,
     globalName: "ToraNative",
   };
+  let pruningMetadata = null;
+  const threePrune = include3d ? threePrunePlugin({onMetadata: metadata => { pruningMetadata = metadata; }}) : null;
   const result = await build({
     absWorkingDir: ROOT,
     entryPoints: [entry],
     ...compilerFlags,
     write: false,
     metafile: true,
-    plugins: [nativeCompatibilityPlugin({include3d, includeReview})],
+    plugins: [...(threePrune ? [threePrune] : []), nativeCompatibilityPlugin({include3d, includeReview})],
   });
   assert.equal(result.outputFiles.length, 1);
+  assert.ok(!threePrune || pruningMetadata, "Three.js pruning did not run for a 3D bundle");
   const output = Object.values(result.metafile.outputs)[0];
   assert.deepEqual(output.imports, []);
   const script = result.outputFiles[0].text;
@@ -56,7 +60,8 @@ for (const [entry, name, include3d, includeReview] of targets) {
     },
     entry,
     compiler: {name: "esbuild", version: esbuildVersion},
-    preprocessor: nativeCompatibilityMetadata,
+    preprocessor: include3d ? native3dCompatibilityMetadata : nativeCompatibilityMetadata,
+    ...(threePrune ? {threePrune: pruningMetadata} : {}),
     flags: compilerFlags,
     inputs: Object.keys(result.metafile.inputs),
     javascriptBytes: result.outputFiles[0].contents.length,

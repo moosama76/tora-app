@@ -1,4 +1,4 @@
-/** Pure Uint8Array validators for compressed MP3 audio and Tora binary 3D meshes (browser + Node safe). */
+/** Pure Uint8Array validators for compressed audio, WOFF2 fonts and binary 3D assets (browser + Node safe). */
 
 export const AUDIO_MIMES = Object.freeze(['audio/wav', 'audio/mpeg']);
 export const isAudioMime = mime => mime === 'audio/wav' || mime === 'audio/mpeg';
@@ -92,6 +92,134 @@ export function validateToraMesh(bytes, code = 'E_NATIVE_MESH_MALFORMED') {
     if (view.getUint16(indexStart + i * 2, true) >= vertexCount) fail(code);
   }
   return {vertexCount, indexCount};
+}
+
+export const FONT_MIMES = Object.freeze(['font/woff2']);
+export const isFontMime = mime => mime === 'font/woff2';
+
+/** Pure Uint8Array validator for static, ICC-free WebP images; returns {width, height}. */
+export function validateWebp(bytes, code = 'E_WEBP_INVALID', maxSide = 4096) {
+  const failWith = () => fail(code);
+  if (!(bytes instanceof Uint8Array) || bytes.length < 26) failWith();
+  if (bytes[0] !== 0x52 || bytes[1] !== 0x49 || bytes[2] !== 0x46 || bytes[3] !== 0x46
+    || bytes[8] !== 0x57 || bytes[9] !== 0x45 || bytes[10] !== 0x42 || bytes[11] !== 0x50) failWith();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(4, true) + 8 !== bytes.length) failWith();
+  let offset = 12, image = null, extended = null;
+  while (offset < bytes.length) {
+    if (offset + 8 > bytes.length) failWith();
+    const kind = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+    const size = view.getUint32(offset + 4, true), start = offset + 8, end = start + size, padded = end + (size & 1);
+    if (end < start || padded < end || padded > bytes.length || (size % 2 !== 0 && bytes[end] !== 0)) failWith();
+    if (kind === 'ANIM' || kind === 'ANMF' || kind === 'ICCP') failWith();
+    if (kind === 'VP8X') {
+      if (offset !== 12 || size !== 10 || extended) failWith();
+      const flags = bytes[start];
+      if ((flags & 0x02) !== 0 || (flags & 0x20) !== 0 || (flags & 0xc1) !== 0
+        || bytes[start + 1] !== 0 || bytes[start + 2] !== 0 || bytes[start + 3] !== 0) failWith();
+      extended = {
+        width: 1 + bytes[start + 4] + (bytes[start + 5] << 8) + (bytes[start + 6] << 16),
+        height: 1 + bytes[start + 7] + (bytes[start + 8] << 8) + (bytes[start + 9] << 16),
+      };
+    } else if (kind === 'VP8 ' || kind === 'VP8L') {
+      if (image) failWith();
+      if (kind === 'VP8L') {
+        if (size < 5 || bytes[start] !== 0x2f || (bytes[start + 4] >> 5) !== 0) failWith();
+        image = {
+          width: 1 + bytes[start + 1] + ((bytes[start + 2] & 0x3f) << 8),
+          height: 1 + (bytes[start + 2] >> 6) + (bytes[start + 3] << 2) + ((bytes[start + 4] & 0x0f) << 10),
+        };
+      } else {
+        if (size < 10 || bytes[start + 3] !== 0x9d || bytes[start + 4] !== 0x01 || bytes[start + 5] !== 0x2a) failWith();
+        image = {width: view.getUint16(start + 6, true) & 0x3fff, height: view.getUint16(start + 8, true) & 0x3fff};
+      }
+    }
+    offset = padded;
+  }
+  if (!image || (extended && (image.width !== extended.width || image.height !== extended.height))) failWith();
+  if (image.width <= 0 || image.height <= 0 || image.width > maxSide || image.height > maxSide) failWith();
+  return image;
+}
+
+function woff2Base128(bytes, state, failWith) {
+  let value = 0;
+  for (let index = 0; index < 5; index++) {
+    if (state.offset >= bytes.length) failWith();
+    const byte = bytes[state.offset++];
+    if (index === 0 && byte === 0x80) failWith();
+    if ((value & 0xfe000000) !== 0) failWith();
+    value = ((value << 7) | (byte & 0x7f)) >>> 0;
+    if ((byte & 0x80) === 0) return value;
+  }
+  failWith();
+}
+
+const WOFF2_KNOWN_TAGS = Object.freeze([
+  'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep',
+  'CFF ', 'VORG', 'EBDT', 'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE',
+  'GDEF', 'GPOS', 'GSUB', 'EBSC', 'JSTF', 'MATH', 'CBDT', 'CBLC', 'COLR', 'CPAL', 'SVG ', 'sbix', 'acnt',
+  'avar', 'bdat', 'bloc', 'bsln', 'cvar', 'fdsc', 'feat', 'fmtx', 'fvar', 'gvar', 'hsty', 'just', 'lcar',
+  'mort', 'morx', 'opbd', 'prop', 'trak', 'Zapf', 'Silf', 'Glat', 'Gloc', 'Feat', 'Sill',
+]);
+
+/** Validate the bounded WOFF2 header and variable table directory without decompressing it. */
+export function validateWoff2(bytes, code = 'E_FONT_WOFF2_MALFORMED', maxBytes = 256000) {
+  const failWith = () => fail(code);
+  if (!(bytes instanceof Uint8Array) || bytes.length < 48 || bytes.length > maxBytes) failWith();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, false) !== 0x774f4632 || ![0x00010000, 0x4f54544f, 0x74727565].includes(view.getUint32(4, false))) failWith();
+  if (view.getUint32(8, false) !== bytes.length) failWith();
+  const numTables = view.getUint16(12, false);
+  if (numTables < 1 || numTables > 64 || view.getUint16(14, false) !== 0) failWith();
+  const sfntBytes = view.getUint32(16, false), compressedBytes = view.getUint32(20, false);
+  if (sfntBytes < 1 || sfntBytes > 2 * 1024 * 1024 || compressedBytes < 1) failWith();
+  const state = {offset: 48}, tags = new Set();
+  let expectedSfntBytes = 12 + 16 * numTables, glyfTransformed, locaTransformed;
+  for (let index = 0; index < numTables; index++) {
+    if (state.offset >= bytes.length) failWith();
+    const flags = bytes[state.offset++], tagIndex = flags & 0x3f;
+    let tag = WOFF2_KNOWN_TAGS[tagIndex];
+    if (tagIndex === 63) {
+      if (state.offset + 4 > bytes.length) failWith();
+      const raw = bytes.subarray(state.offset, state.offset + 4);
+      if ([...raw].some(byte => byte < 0x20 || byte > 0x7e)) failWith();
+      tag = String.fromCharCode(...raw); state.offset += 4;
+    }
+    if (tags.has(tag)) failWith();
+    tags.add(tag);
+    const originalLength = woff2Base128(bytes, state, failWith), version = flags >> 6;
+    const isGlyf = tag === 'glyf', isLoca = tag === 'loca', isHmtx = tag === 'hmtx', glyfOrLoca = isGlyf || isLoca;
+    if (glyfOrLoca) {
+      if (version !== 0 && version !== 3) failWith();
+    } else if (isHmtx) {
+      if (version !== 0 && version !== 1) failWith();
+    } else if (version !== 0) {
+      failWith();
+    }
+    if (glyfOrLoca ? version === 0 : version !== 0) {
+      const transformLength = woff2Base128(bytes, state, failWith);
+      if (isLoca && transformLength !== 0) failWith();
+      if (transformLength > 2 * 1024 * 1024) failWith();
+    }
+    if (isGlyf) glyfTransformed = version === 0;
+    if (isLoca) locaTransformed = version === 0;
+    expectedSfntBytes += Math.ceil(originalLength / 4) * 4;
+    if (!Number.isSafeInteger(expectedSfntBytes) || expectedSfntBytes > 2 * 1024 * 1024) failWith();
+  }
+  if ((glyfTransformed === undefined) !== (locaTransformed === undefined) || glyfTransformed !== undefined && glyfTransformed !== locaTransformed) failWith();
+  if (expectedSfntBytes !== sfntBytes || state.offset + compressedBytes > bytes.length) failWith();
+  const compressedEnd = state.offset + compressedBytes;
+  const region = (offset, length) => {
+    if (length === 0) return offset === 0;
+    return offset >= compressedEnd && offset % 4 === 0 && offset + length > offset && offset + length <= bytes.length;
+  };
+  const metaOffset = view.getUint32(28, false), metaLength = view.getUint32(32, false), metaOriginalLength = view.getUint32(36, false);
+  const privateOffset = view.getUint32(40, false), privateLength = view.getUint32(44, false);
+  if (metaLength === 0 && metaOriginalLength !== 0 || metaLength !== 0 && metaOriginalLength === 0) failWith();
+  if (metaOriginalLength > 256 * 1024) failWith();
+  if (!region(metaOffset, metaLength) || !region(privateOffset, privateLength)) failWith();
+  if (metaLength && privateLength && metaOffset < privateOffset + privateLength && privateOffset < metaOffset + metaLength) failWith();
+  return {numTables, sfntBytes, compressedBytes, deliveryBytes: bytes.length};
 }
 
 const ALLOWED_GLTF_EXTENSIONS = new Set([

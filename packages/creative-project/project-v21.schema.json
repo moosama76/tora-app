@@ -1271,7 +1271,10 @@
                   "additionalProperties": false,
                   "properties": {
                     "slotId": {
-                      "const": "source"
+                      "enum": [
+                        "source",
+                        "font"
+                      ]
                     },
                     "assetId": {
                       "type": "string",
@@ -1283,7 +1286,7 @@
                     "assetId"
                   ]
                 },
-                "maxItems": 1
+                "maxItems": 2
               },
               "prototype": {
                 "type": "boolean"
@@ -1427,7 +1430,10 @@
                   "additionalProperties": false,
                   "properties": {
                     "slotId": {
-                      "const": "source"
+                      "enum": [
+                        "source",
+                        "font"
+                      ]
                     },
                     "assetId": {
                       "type": "string",
@@ -1439,7 +1445,7 @@
                     "assetId"
                   ]
                 },
-                "maxItems": 1
+                "maxItems": 2
               },
               "prototype": {
                 "type": "boolean"
@@ -5249,6 +5255,442 @@
               "kind",
               "parameters"
             ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "lane-runner-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "speed": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 50
+                  },
+                  "trackLength": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "trackHalfWidth": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 50
+                  },
+                  "controlMode": {
+                    "enum": [
+                      "drag-x",
+                      "swipe-lanes"
+                    ]
+                  },
+                  "laneCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "lateralSpeed": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 100
+                  },
+                  "dragSensitivity": {
+                    "type": "number",
+                    "minimum": 0.0001,
+                    "maximum": 0.2
+                  },
+                  "cameraOffsetX": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "cameraOffsetY": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "cameraOffsetZ": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "lookAheadZ": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "progressVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "laneVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "finishZ": {
+                    "type": "number",
+                    "minimum": -2000,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "speed",
+                  "trackLength",
+                  "trackHalfWidth",
+                  "controlMode",
+                  "laneCount",
+                  "lateralSpeed",
+                  "dragSensitivity",
+                  "cameraOffsetX",
+                  "cameraOffsetY",
+                  "cameraOffsetZ",
+                  "lookAheadZ"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "crowd-swarm-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "countVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "maxVisualUnits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 128
+                  },
+                  "spacing": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 20
+                  },
+                  "bobAmplitude": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "bobFrequency": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60
+                  },
+                  "formation": {
+                    "enum": [
+                      "spiral",
+                      "grid"
+                    ]
+                  }
+                },
+                "required": [
+                  "countVariableId",
+                  "maxVisualUnits",
+                  "spacing",
+                  "bobAmplitude",
+                  "bobFrequency",
+                  "formation"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "gate-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "add",
+                      "sub",
+                      "mul",
+                      "div"
+                    ]
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "targetVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 100
+                  },
+                  "pairedGateId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "hideOnPass": {
+                    "type": "boolean"
+                  },
+                  "minResult": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "required": [
+                  "op",
+                  "value",
+                  "targetVariableId",
+                  "width"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "merge-grid"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "rows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "columns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "cellWidth": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1024
+                  },
+                  "cellHeight": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1024
+                  },
+                  "gapPx": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 256
+                  },
+                  "maxTier": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 12
+                  },
+                  "tierPrototypeIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 96,
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "maxItems": 12,
+                    "minItems": 2
+                  },
+                  "scoreVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "highestTierVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "occupiedCountVariableId": {
+                    "type": "string",
+                    "maxLength": 96
+                  }
+                },
+                "required": [
+                  "rows",
+                  "columns",
+                  "cellWidth",
+                  "cellHeight",
+                  "maxTier",
+                  "tierPrototypeIds"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "animation-sequence"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "opacity",
+                            "x",
+                            "y",
+                            "z",
+                            "rx",
+                            "ry",
+                            "rz",
+                            "scale",
+                            "scaleX",
+                            "scaleY",
+                            "scaleZ",
+                            "rotation"
+                          ]
+                        },
+                        "from": {
+                          "type": "number",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "to": {
+                          "type": "number",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "seconds": {
+                          "type": "number",
+                          "minimum": 0.016666666666666666,
+                          "maximum": 120
+                        },
+                        "easing": {
+                          "enum": [
+                            "linear",
+                            "ease-in",
+                            "ease-out",
+                            "ease-in-out",
+                            "back-out"
+                          ]
+                        },
+                        "delay": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 30
+                        },
+                        "fromCurrent": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "property",
+                        "to",
+                        "seconds"
+                      ]
+                    },
+                    "maxItems": 16,
+                    "minItems": 1
+                  },
+                  "loop": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "steps",
+                  "loop"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
           }
         ]
       },
@@ -6130,6 +6572,160 @@
                 "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
               },
               "kind": {
+                "const": "runnerLaneChange"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "runnerFinish"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "gatePass"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "gridMerge"
+              },
+              "behaviorId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "behaviorId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "gridMaxTier"
+              },
+              "behaviorId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "behaviorId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "gridFull"
+              },
+              "behaviorId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "behaviorId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "animationComplete"
+              },
+              "behaviorId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "behaviorId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
                 "const": "sceneEnter"
               },
               "sceneId": {
@@ -6296,7 +6892,8 @@
                         "source",
                         "texture",
                         "normalMap",
-                        "emissiveMap"
+                        "emissiveMap",
+                        "font"
                       ]
                     }
                   },
@@ -6326,6 +6923,28 @@
                     "kind",
                     "componentId",
                     "boardId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "spawnInGrid"
+                    },
+                    "behaviorId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "tier": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "behaviorId"
                   ]
                 },
                 {
@@ -7461,10 +8080,12 @@
             "enum": [
               "image/png",
               "image/jpeg",
+              "image/webp",
               "audio/wav",
               "audio/mpeg",
               "model/tora-mesh",
-              "model/gltf-binary"
+              "model/gltf-binary",
+              "font/woff2"
             ]
           },
           "bytes": {

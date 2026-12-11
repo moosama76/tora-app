@@ -141,18 +141,21 @@ test('non-technical Playwright E2E: 1-click template, Quick Edit, device/safe-ar
   const root = await mkdtemp(resolve('reports/non-tech-e2e-'));
   const shotDir = resolve('reports/non-tech-visual');
   await mkdir(shotDir, {recursive: true});
-  t.after(() => rm(root, {recursive: true, force: true}));
-
-  const store = new ProjectStore(root);
-  const server = await createEditorServer({store, port: 0});
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  let server, browser;
   t.after(async () => {
-    server.closeAllConnections();
-    await new Promise(done => server.close(done));
+    await browser?.close();
+    if (server) {
+      server.closeAllConnections();
+      await new Promise(done => server.close(done));
+    }
+    await rm(root, {recursive: true, force: true});
   });
 
-  const browser = await chromium.launch({headless: true});
-  t.after(() => browser.close());
+  const store = new ProjectStore(root);
+  server = await createEditorServer({store, port: 0});
+  const origin = 'http://127.0.0.1:' + server.address().port;
+
+  browser = await chromium.launch({headless: true});
   const errors = [];
   const context = await browser.newContext({viewport: {width: 1440, height: 900}});
   const page = await context.newPage();
@@ -209,8 +212,13 @@ test('non-technical Playwright E2E: 1-click template, Quick Edit, device/safe-ar
 
   // Quick Edit while Arabic variant is active updates only the variant, leaving Base ('RACE FREE') untouched!
   await firstInput.fill('العب مجانا');
-  await page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first().click();
-  await page.waitForFunction(() => document.querySelector('#review-quick-edit-pane .tora-qe-card input[type="text"]')?.value === 'العب مجانا');
+  const firstApply = page.locator('#review-quick-edit-pane .tora-qe-card .tora-qe-apply').first();
+  await firstApply.click();
+  await page.waitForFunction(() => {
+    const input = document.querySelector('#review-quick-edit-pane .tora-qe-card input[type="text"]');
+    const btn = document.querySelector('#review-quick-edit-pane .tora-qe-card .tora-qe-apply');
+    return input?.value === 'العب مجانا' && btn?.disabled === true && /Updated .* in Arabic/i.test(document.querySelector('#review-status')?.textContent ?? '');
+  });
   await page.click('#review-variant-base');
   await page.locator('#review-variant-base[aria-pressed="true"]').waitFor();
   assert.equal(await firstInput.inputValue(), 'RACE FREE');
@@ -253,17 +261,20 @@ test('creation chat saves an external MCP handoff without BYOK or model calls', 
   const root = await mkdtemp(resolve('reports/creation-chat-'));
   const shotDir = resolve('reports/creation-chat-visual');
   await mkdir(shotDir, {recursive: true});
-  t.after(() => rm(root, {recursive: true, force: true}));
-
-  const server = await createEditorServer({store: new ProjectStore(root), port: 0});
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  let server, browser;
   t.after(async () => {
-    server.closeAllConnections();
-    await new Promise(done => server.close(done));
+    await browser?.close();
+    if (server) {
+      server.closeAllConnections();
+      await new Promise(done => server.close(done));
+    }
+    await rm(root, {recursive: true, force: true});
   });
 
-  const browser = await chromium.launch({headless: true});
-  t.after(() => browser.close());
+  server = await createEditorServer({store: new ProjectStore(root), port: 0});
+  const origin = 'http://127.0.0.1:' + server.address().port;
+
+  browser = await chromium.launch({headless: true});
   const errors = [];
   const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const page = await context.newPage();
@@ -276,6 +287,8 @@ test('creation chat saves an external MCP handoff without BYOK or model calls', 
   await page.fill('#launcher-chat-text', brief);
   await page.screenshot({path: resolve(shotDir, '01-creation-chat.png'), fullPage: true});
   await page.click('#launcher-chat-submit');
+  await page.waitForSelector('#launcher-chat-thread .tora-copy-mcp-prompt');
+  await page.getByRole('button', {name: 'Open editable project'}).click();
   await page.waitForURL(/\?project=chat-/);
 
   const projectId = new URL(page.url()).searchParams.get('project');

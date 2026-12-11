@@ -5,6 +5,12 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::{fmt, sync::OnceLock};
+type ParsedCubePath<'a> = (
+    &'a str,
+    (i64, i64),
+    (i64, i64),
+    std::collections::BTreeSet<(i64, i64)>,
+);
 #[path = "generated-v21.rs"]
 pub mod generated_v21;
 pub const NATIVE_SCHEMA_JSON: &str =
@@ -346,6 +352,44 @@ fn cycle(edges: &std::collections::BTreeMap<String, Vec<String>>) -> Result<(), 
     }
     Ok(())
 }
+fn ancestor_stage_id<'a>(
+    mut component: &'a Value,
+    objects: &std::collections::BTreeMap<&str, &'a Value>,
+) -> Option<&'a str> {
+    let mut depth = 0;
+    loop {
+        if s(component, "contract") == "native.stage3d.v1" {
+            return Some(s(component, "id"));
+        }
+        depth += 1;
+        if depth >= 64 {
+            return None;
+        }
+        component = objects.get(component.get("parentId")?.as_str()?)?;
+    }
+}
+fn live_lineage(component: &Value, objects: &std::collections::BTreeMap<&str, &Value>) -> bool {
+    let mut current = component;
+    let mut depth = 0;
+    loop {
+        if current["prototype"] == true {
+            return false;
+        }
+        match current.get("parentId").and_then(Value::as_str) {
+            Some(parent) => {
+                depth += 1;
+                if depth >= 64 {
+                    return false;
+                }
+                match objects.get(parent) {
+                    Some(value) => current = value,
+                    None => return false,
+                }
+            }
+            None => return true,
+        }
+    }
+}
 fn native_semantics(v: &Value) -> Result<(), Error> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut ids = BTreeSet::new();
@@ -388,16 +432,47 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
     let valid_slot = |component: &Value, slot: &str, asset: &Value| {
         let mime = s(asset, "mime");
         if s(component, "contract") != "native.mesh3d.v1" {
+            if slot == "font" {
+                return matches!(
+                    s(component, "contract"),
+                    "native.text.v1" | "native.button.v1"
+                ) && mime == "font/woff2";
+            }
+            if slot == "source"
+                && matches!(
+                    s(component, "contract"),
+                    "native.text.v1" | "native.button.v1"
+                )
+            {
+                return mime.starts_with("image/") || mime.starts_with("audio/");
+            }
             return slot == "source" && mime.starts_with("image/");
         }
         match slot {
-            "source" => mime == "model/gltf-binary"
-                || (mime == "model/tora-mesh" && s(&component["parameters"], "primitive") != "model"),
+            "source" => {
+                mime == "model/gltf-binary"
+                    || (mime == "model/tora-mesh"
+                        && s(&component["parameters"], "primitive") != "model")
+            }
             "texture" | "normalMap" | "emissiveMap" => mime.starts_with("image/"),
             _ => false,
         }
     };
     let assets = map("assets");
+    for asset in assets.values() {
+        require(
+            asset["bytes"].as_u64().is_some_and(|bytes| {
+                bytes > 0
+                    && bytes
+                        <= if s(asset, "mime") == "font/woff2" {
+                            256_000
+                        } else {
+                            1_048_576
+                        }
+            }),
+            "E_NATIVE_ASSET",
+        )?;
+    }
     require(
         scenes.contains_key(s(&v["base"], "startScene")),
         "E_NATIVE_REFERENCE",
@@ -432,14 +507,26 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
         let contract = s(c, "contract");
         for slot in arr(c, "assetSlots") {
             let slot_id = s(slot, "slotId");
-            let asset = assets.get(s(slot, "assetId"))
+            let asset = assets
+                .get(s(slot, "assetId"))
                 .ok_or_else(|| fail("E_NATIVE_REFERENCE", "asset slot"))?;
             require(slots.insert(slot_id), "E_NATIVE_ASSET")?;
-            if matches!(contract, "native.mesh3d.v1" | "native.stage3d.v1" | "native.image.v1" | "native.sprite.v1" | "native.walk-sprite.v1") {
+            if matches!(
+                contract,
+                "native.mesh3d.v1"
+                    | "native.stage3d.v1"
+                    | "native.image.v1"
+                    | "native.sprite.v1"
+                    | "native.walk-sprite.v1"
+                    | "native.text.v1"
+                    | "native.button.v1"
+            ) {
                 require(valid_slot(c, slot_id, asset), "E_NATIVE_ASSET_MIME")?;
             }
         }
-        if contract == "native.mesh3d.v1" && matches!(s(&c["parameters"], "primitive"), "mesh" | "model") {
+        if contract == "native.mesh3d.v1"
+            && matches!(s(&c["parameters"], "primitive"), "mesh" | "model")
+        {
             require(slots.contains("source"), "E_NATIVE_ASSET")?;
         }
         if s(c, "contract") == "native.text.v1" {
@@ -447,9 +534,9 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             for part in text.split("{{").skip(1) {
                 if let Some((id, _)) = part.split_once("}}")
                     && !id.is_empty()
-                    && id.chars().all(|c| {
-                        c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c)
-                    })
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c))
                 {
                     require(variables.contains_key(id), "E_NATIVE_REFERENCE")?;
                 }
@@ -466,24 +553,39 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             current = objects[parent.as_str().unwrap()];
         }
     }
+    let validate_animation = |behavior: &Value, step: &Value| -> Result<(), Error> {
+        let prop = s(step, "property");
+        let is_mesh3d = s(objects[s(behavior, "componentId")], "contract") == "native.mesh3d.v1";
+        if ["z", "rx", "ry", "rz", "scaleZ"].contains(&prop) {
+            require(is_mesh3d, "E_NATIVE_PROPERTY")?;
+        }
+        if step["fromCurrent"] == true {
+            let allowed = if is_mesh3d {
+                ["x", "y", "z", "rx", "ry", "rz", "opacity"].contains(&prop)
+            } else {
+                ["x", "y", "opacity"].contains(&prop)
+            };
+            require(allowed, "E_NATIVE_PROPERTY")?;
+        }
+        if s(behavior, "kind") == "animation-sequence" {
+            require(
+                !(step["fromCurrent"] == true && step.get("from").is_some()),
+                "E_NATIVE_PROPERTY",
+            )?;
+        }
+        Ok(())
+    };
     for b in behaviors.values() {
         require(
             objects.contains_key(s(b, "componentId")),
             "E_NATIVE_REFERENCE",
         )?;
         if s(b, "kind") == "animation" {
-            let prop = s(&b["parameters"], "property");
-            let is_mesh3d = s(objects[s(b, "componentId")], "contract") == "native.mesh3d.v1";
-            if ["z", "rx", "ry", "rz", "scaleZ"].contains(&prop) {
-                require(is_mesh3d, "E_NATIVE_PROPERTY")?;
-            }
-            if b["parameters"]["fromCurrent"] == true {
-                let allowed = if is_mesh3d {
-                    ["x", "y", "z", "rx", "ry", "rz", "opacity"].contains(&prop)
-                } else {
-                    ["x", "y", "opacity"].contains(&prop)
-                };
-                require(allowed, "E_NATIVE_PROPERTY")?;
+            validate_animation(b, &b["parameters"])?;
+        }
+        if s(b, "kind") == "animation-sequence" {
+            for step in arr(&b["parameters"], "steps") {
+                validate_animation(b, step)?;
             }
         }
         if s(b, "kind") == "erase-mask" {
@@ -636,7 +738,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                         .count()
                         == 1
                     && !behaviors.values().any(|other| {
-                        s(other, "kind") == "orbit-3d"
+                        ["orbit-3d", "lane-runner-3d"].contains(&s(other, "kind"))
                             && s(other, "componentId") == s(owner, "id")
                     }),
                 "E_NATIVE_PHYSICS",
@@ -693,7 +795,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                         .count()
                         == 1
                     && !behaviors.values().any(|other| {
-                        s(other, "kind") == "fps-controller-3d"
+                        ["fps-controller-3d", "lane-runner-3d"].contains(&s(other, "kind"))
                             && s(other, "componentId") == s(owner, "id")
                     }),
                 "E_NATIVE_PHYSICS",
@@ -717,6 +819,167 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 .unwrap_or(16.0);
             require(min_d <= max_d, "E_NATIVE_PROPERTY")?;
         }
+        if s(b, "kind") == "lane-runner-3d" {
+            let owner = objects[s(b, "componentId")];
+            require(
+                s(owner, "contract") == "native.stage3d.v1"
+                    && behaviors
+                        .values()
+                        .filter(|other| {
+                            s(other, "kind") == "lane-runner-3d"
+                                && s(other, "componentId") == s(owner, "id")
+                        })
+                        .count()
+                        == 1
+                    && !behaviors.values().any(|other| {
+                        ["fps-controller-3d", "orbit-3d"].contains(&s(other, "kind"))
+                            && s(other, "componentId") == s(owner, "id")
+                    }),
+                "E_NATIVE_PHYSICS",
+            )?;
+            let target_id = s(&owner["parameters"], "followTargetId");
+            let target = objects.get(target_id);
+            require(
+                target.is_some_and(|target| {
+                    s(target, "contract") == "native.mesh3d.v1"
+                        && s(target, "sceneId") == s(owner, "sceneId")
+                        && ancestor_stage_id(target, &objects) == Some(s(owner, "id"))
+                        && live_lineage(target, &objects)
+                }),
+                "E_NATIVE_REFERENCE",
+            )?;
+            for key in ["progressVariableId", "laneVariableId"] {
+                if let Some(variable_id) = b["parameters"].get(key).and_then(Value::as_str) {
+                    require(
+                        variables
+                            .get(variable_id)
+                            .is_some_and(|variable| variable["initial"].is_number()),
+                        "E_NATIVE_REFERENCE",
+                    )?;
+                }
+            }
+            if let Some(finish_z) = b["parameters"].get("finishZ").and_then(Value::as_f64) {
+                require(
+                    finish_z < target.unwrap()["parameters"]["z"].as_f64().unwrap(),
+                    "E_NATIVE_PROPERTY",
+                )?;
+            }
+        }
+        if ["crowd-swarm-3d", "gate-3d"].contains(&s(b, "kind")) {
+            let owner = objects[s(b, "componentId")];
+            let stage_id = ancestor_stage_id(owner, &objects);
+            require(
+                s(owner, "contract") == "native.mesh3d.v1"
+                    && live_lineage(owner, &objects)
+                    && stage_id.is_some_and(|id| {
+                        behaviors.values().any(|other| {
+                            s(other, "kind") == "lane-runner-3d" && s(other, "componentId") == id
+                        })
+                    }),
+                "E_NATIVE_PHYSICS",
+            )?;
+            require(
+                behaviors
+                    .values()
+                    .filter(|other| {
+                        s(other, "kind") == s(b, "kind")
+                            && s(other, "componentId") == s(owner, "id")
+                    })
+                    .count()
+                    == 1,
+                "E_NATIVE_PHYSICS",
+            )?;
+        }
+        if s(b, "kind") == "crowd-swarm-3d" {
+            require(
+                variables
+                    .get(s(&b["parameters"], "countVariableId"))
+                    .is_some_and(|variable| variable["initial"].is_number()),
+                "E_NATIVE_REFERENCE",
+            )?;
+        }
+        if s(b, "kind") == "gate-3d" {
+            require(
+                variables
+                    .get(s(&b["parameters"], "targetVariableId"))
+                    .is_some_and(|variable| variable["initial"].is_number()),
+                "E_NATIVE_REFERENCE",
+            )?;
+            require(
+                s(&b["parameters"], "op") != "div"
+                    || b["parameters"]["value"].as_f64() != Some(0.0),
+                "E_NATIVE_PROPERTY",
+            )?;
+            if let Some(pair_id) = b["parameters"].get("pairedGateId").and_then(Value::as_str) {
+                let owner = objects[s(b, "componentId")];
+                let paired = objects.get(pair_id);
+                require(
+                    paired.is_some_and(|paired| {
+                        pair_id != s(b, "componentId")
+                            && s(paired, "sceneId") == s(owner, "sceneId")
+                            && ancestor_stage_id(paired, &objects)
+                                == ancestor_stage_id(owner, &objects)
+                            && behaviors.values().any(|other| {
+                                s(other, "kind") == "gate-3d" && s(other, "componentId") == pair_id
+                            })
+                    }),
+                    "E_NATIVE_REFERENCE",
+                )?;
+            }
+        }
+        if s(b, "kind") == "merge-grid" {
+            let owner = objects[s(b, "componentId")];
+            let params = &b["parameters"];
+            require(
+                s(owner, "contract") == "native.group.v1"
+                    && live_lineage(owner, &objects)
+                    && behaviors
+                        .values()
+                        .filter(|other| {
+                            s(other, "kind") == "merge-grid"
+                                && s(other, "componentId") == s(owner, "id")
+                        })
+                        .count()
+                        == 1
+                    && !behaviors.values().any(|other| {
+                        s(other, "componentId") == s(owner, "id")
+                            && ["drag", "motion"].contains(&s(other, "kind"))
+                    }),
+                "E_NATIVE_GRID",
+            )?;
+            let prototypes = arr(params, "tierPrototypeIds");
+            let unique: BTreeSet<_> = prototypes.iter().map(|id| id.as_str().unwrap()).collect();
+            require(
+                prototypes.len() as u64 == params["maxTier"].as_u64().unwrap()
+                    && unique.len() == prototypes.len(),
+                "E_NATIVE_GRID",
+            )?;
+            for prototype_id in unique {
+                require(
+                    objects.get(prototype_id).is_some_and(|prototype| {
+                        prototype["prototype"] == true
+                            && s(prototype, "sceneId") == s(owner, "sceneId")
+                            && !["native.stage3d.v1", "native.mesh3d.v1"]
+                                .contains(&s(prototype, "contract"))
+                    }),
+                    "E_NATIVE_PROTOTYPE",
+                )?;
+            }
+            for key in [
+                "scoreVariableId",
+                "highestTierVariableId",
+                "occupiedCountVariableId",
+            ] {
+                if let Some(variable_id) = params.get(key).and_then(Value::as_str) {
+                    require(
+                        variables
+                            .get(variable_id)
+                            .is_some_and(|variable| variable["initial"].is_number()),
+                        "E_NATIVE_REFERENCE",
+                    )?;
+                }
+            }
+        }
         if s(b, "kind") == "cube-maze-3d" {
             let owner = objects[s(b, "componentId")];
             require(
@@ -735,7 +998,11 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             let params = &b["parameters"];
             let grid_size = params["gridSize"].as_f64().unwrap() as i64;
             let axis_grid = |key: &str| params[key].as_f64().map_or(grid_size, |n| n as i64);
-            let (gx, gy, gz) = (axis_grid("gridSizeX"), axis_grid("gridSizeY"), axis_grid("gridSizeZ"));
+            let (gx, gy, gz) = (
+                axis_grid("gridSizeX"),
+                axis_grid("gridSizeY"),
+                axis_grid("gridSizeZ"),
+            );
             let face_grid = |face: &str| match face {
                 "left" | "right" => (gz, gy),
                 "top" | "bottom" => (gx, gz),
@@ -747,7 +1014,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             require(!paths.is_empty() && paths.len() <= 48, "E_NATIVE_PROPERTY")?;
             let mut path_ids = BTreeSet::new();
             let mut face_cells: BTreeMap<&str, BTreeSet<(i64, i64)>> = BTreeMap::new();
-            let mut parsed: Vec<(&str, (i64, i64), (i64, i64), BTreeSet<(i64, i64)>)> = Vec::new();
+            let mut parsed: Vec<ParsedCubePath<'_>> = Vec::new();
             for item in paths {
                 let pid = s(item, "id");
                 require(path_ids.insert(pid), "E_NATIVE_PROPERTY")?;
@@ -815,10 +1082,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     let (cols, rows) = face_grid(face);
                     while (0..=cols).contains(&x) && (0..=rows).contains(&y) {
                         if parsed.iter().enumerate().any(|(j, other)| {
-                            j != idx
-                                && active[j]
-                                && other.0 == *face
-                                && other.3.contains(&(x, y))
+                            j != idx && active[j] && other.0 == *face && other.3.contains(&(x, y))
                         }) {
                             blocked = true;
                             break;
@@ -836,19 +1100,23 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 remaining -= 1;
             }
             for key in ["clearedVariableId", "totalVariableId"] {
-                if let Some(vid) = b["parameters"].get(key).and_then(|v| v.as_str()) {
-                    if !vid.is_empty() {
-                        require(
-                            variables.get(vid).is_some_and(|var| var["type"] == "number"),
-                            "E_NATIVE_REFERENCE",
-                        )?;
-                    }
+                if let Some(vid) = b["parameters"].get(key).and_then(|v| v.as_str())
+                    && !vid.is_empty()
+                {
+                    require(
+                        variables
+                            .get(vid)
+                            .is_some_and(|var| var["type"] == "number"),
+                        "E_NATIVE_REFERENCE",
+                    )?;
                 }
             }
-            if let Some(hid) = b["parameters"].get("highlightPathId").and_then(|v| v.as_str()) {
-                if !hid.is_empty() {
-                    require(path_ids.contains(hid), "E_NATIVE_REFERENCE")?;
-                }
+            if let Some(hid) = b["parameters"]
+                .get("highlightPathId")
+                .and_then(|v| v.as_str())
+                && !hid.is_empty()
+            {
+                require(path_ids.contains(hid), "E_NATIVE_REFERENCE")?;
             }
         }
         if ["steer-3d", "animate-3d"].contains(&s(b, "kind")) {
@@ -1112,17 +1380,21 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             )?;
         }
         if let Some(id) = e.get("behaviorId") {
-            let expected = if s(e, "kind") == "jointBreak" {
-                "physics-joint"
-            } else {
-                "timer"
+            let expected = match s(e, "kind") {
+                "jointBreak" => Some("physics-joint"),
+                "timer" => Some("timer"),
+                "gridMerge" | "gridMaxTier" | "gridFull" => Some("merge-grid"),
+                "animationComplete" => Some("animation-sequence"),
+                _ => None,
             };
-            require(
-                behaviors
-                    .get(id.as_str().unwrap())
-                    .is_some_and(|b| s(b, "kind") == expected),
-                "E_NATIVE_REFERENCE",
-            )?;
+            if let Some(expected) = expected {
+                require(
+                    behaviors
+                        .get(id.as_str().unwrap())
+                        .is_some_and(|b| s(b, "kind") == expected),
+                    "E_NATIVE_REFERENCE",
+                )?;
+            }
         }
         if s(e, "kind") == "orbitStart" {
             let cid = s(e, "componentId");
@@ -1130,6 +1402,24 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 behaviors
                     .values()
                     .any(|b| s(b, "kind") == "orbit-3d" && s(b, "componentId") == cid),
+                "E_NATIVE_REFERENCE",
+            )?;
+        }
+        if ["runnerLaneChange", "runnerFinish"].contains(&s(e, "kind")) {
+            let cid = s(e, "componentId");
+            require(
+                behaviors
+                    .values()
+                    .any(|b| s(b, "kind") == "lane-runner-3d" && s(b, "componentId") == cid),
+                "E_NATIVE_REFERENCE",
+            )?;
+        }
+        if s(e, "kind") == "gatePass" {
+            let cid = s(e, "componentId");
+            require(
+                behaviors
+                    .values()
+                    .any(|b| s(b, "kind") == "gate-3d" && s(b, "componentId") == cid),
                 "E_NATIVE_REFERENCE",
             )?;
         }
@@ -1194,21 +1484,41 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     )?;
                 }
                 if kind == "setComponent" {
-                    let schema: Value =
-                        serde_json::from_str(NATIVE_SCHEMA_JSON).expect("native schema");
-                    let variant = schema["properties"]["components"]["items"]["oneOf"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .find(|variant| {
-                            variant["properties"]["contract"]["const"] == component["contract"]
-                        })
-                        .unwrap();
-                    let descriptor =
-                        &variant["properties"]["parameters"]["properties"][s(a, "key")];
-                    require(!descriptor.is_null(), "E_NATIVE_PROPERTY")?;
-                    let validator =
-                        jsonschema::validator_for(descriptor).expect("native parameter descriptor");
+                    static COMPONENT_PARAM_VALIDATORS: OnceLock<
+                        std::collections::BTreeMap<(String, String), (Value, jsonschema::Validator)>,
+                    > = OnceLock::new();
+                    let validators = COMPONENT_PARAM_VALIDATORS.get_or_init(|| {
+                        let schema: Value =
+                            serde_json::from_str(NATIVE_SCHEMA_JSON).expect("native schema");
+                        let mut map = std::collections::BTreeMap::new();
+                        for variant in schema["properties"]["components"]["items"]["oneOf"]
+                            .as_array()
+                            .expect("native component variants")
+                        {
+                            let contract = variant["properties"]["contract"]["const"]
+                                .as_str()
+                                .expect("component contract const")
+                                .to_owned();
+                            if let Some(props) =
+                                variant["properties"]["parameters"]["properties"].as_object()
+                            {
+                                for (key, descriptor) in props {
+                                    let validator = jsonschema::validator_for(descriptor)
+                                        .expect("native parameter descriptor");
+                                    map.insert(
+                                        (contract.clone(), key.clone()),
+                                        (descriptor.clone(), validator),
+                                    );
+                                }
+                            }
+                        }
+                        map
+                    });
+                    let Some((descriptor, validator)) = validators
+                        .get(&(s(component, "contract").to_owned(), s(a, "key").to_owned()))
+                    else {
+                        return Err(fail("E_NATIVE_PROPERTY", "unknown component property"));
+                    };
                     if let Some(variable_id) =
                         a.get("valueVariableId").and_then(|value| value.as_str())
                     {
@@ -1246,8 +1556,15 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 }
                 if kind == "setAsset" {
                     require(
-                        matches!(s(component, "contract"), "native.image.v1" | "native.sprite.v1" | "native.walk-sprite.v1" | "native.mesh3d.v1")
-                        && assets.get(s(a, "assetId")).is_some_and(|asset| {
+                        matches!(
+                            s(component, "contract"),
+                            "native.image.v1"
+                                | "native.sprite.v1"
+                                | "native.walk-sprite.v1"
+                                | "native.mesh3d.v1"
+                                | "native.text.v1"
+                                | "native.button.v1"
+                        ) && assets.get(s(a, "assetId")).is_some_and(|asset| {
                             valid_slot(component, a["slotId"].as_str().unwrap_or("source"), asset)
                         }),
                         "E_NATIVE_ASSET",
@@ -1499,6 +1816,18 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     )?;
                 }
             }
+            if kind == "spawnInGrid" {
+                let grid = behaviors.get(s(a, "behaviorId"));
+                require(
+                    grid.is_some_and(|grid| {
+                        s(grid, "kind") == "merge-grid"
+                            && a.get("tier").and_then(Value::as_u64).is_none_or(|tier| {
+                                tier >= 1 && tier <= grid["parameters"]["maxTier"].as_u64().unwrap()
+                            })
+                    }),
+                    "E_NATIVE_GRID",
+                )?;
+            }
             if kind == "spawn" {
                 require(
                     objects
@@ -1509,11 +1838,20 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
             }
             if a.get("behaviorId").is_some() {
                 let required = match kind {
-                    "animate" | "stopAnimation" => "animation",
+                    "animate" | "stopAnimation" => {
+                        require(
+                            behaviors.get(s(a, "behaviorId")).is_some_and(|b| {
+                                ["animation", "animation-sequence"].contains(&s(b, "kind"))
+                            }),
+                            "E_NATIVE_REFERENCE",
+                        )?;
+                        continue;
+                    }
                     "emit" => "emitter",
                     "playAudio" => "audio",
                     "setPathEdge" => "path-network",
                     "setPathGate" => "path-gate",
+                    "spawnInGrid" => "merge-grid",
                     _ => "",
                 };
                 require(
@@ -1855,27 +2193,36 @@ mod tests {
         accept(&anchored);
 
         let mut cuboid = anchored.clone();
-        cuboid["gameplay"].as_array_mut().unwrap().push(serde_json::json!({
-            "id": "a3d.maze", "componentId": "a3d.stage", "kind": "cube-maze-3d",
-            "parameters": {
-                "boxWidth": 1.5, "boxHeight": 0.5, "boxDepth": 1.0,
-                "gridSize": 4, "gridSizeX": 12, "gridSizeY": 6, "gridSizeZ": 8,
-                "paths": [
-                    {"id":"f", "face":"front", "color":"#ffaa00", "points":[[11,6],[12,6]]},
-                    {"id":"r", "face":"right", "color":"#ffaa00", "points":[[7,6],[8,6]]},
-                    {"id":"t", "face":"top", "color":"#ffaa00", "points":[[11,8],[12,8]]}
-                ]
-            }
-        }));
+        cuboid["gameplay"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "id": "a3d.maze", "componentId": "a3d.stage", "kind": "cube-maze-3d",
+                "parameters": {
+                    "boxWidth": 1.5, "boxHeight": 0.5, "boxDepth": 1.0,
+                    "gridSize": 4, "gridSizeX": 12, "gridSizeY": 6, "gridSizeZ": 8,
+                    "paths": [
+                        {"id":"f", "face":"front", "color":"#ffaa00", "points":[[11,6],[12,6]]},
+                        {"id":"r", "face":"right", "color":"#ffaa00", "points":[[7,6],[8,6]]},
+                        {"id":"t", "face":"top", "color":"#ffaa00", "points":[[11,8],[12,8]]}
+                    ]
+                }
+            }));
         accept(&cuboid);
-        let params = &mut cuboid["gameplay"].as_array_mut().unwrap().last_mut().unwrap()["parameters"];
+        let params = &mut cuboid["gameplay"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap()["parameters"];
         // Both heads are beyond the fallback grid. Each blocks the other's exit.
         params["paths"] = serde_json::json!([
             {"id":"a", "face":"front", "color":"#ffaa00", "points":[[5,6],[6,6]]},
             {"id":"b", "face":"front", "color":"#ffaa00", "points":[[10,6],[9,6]]}
         ]);
         assert_eq!(
-            parse_project(&serde_json::to_vec(&cuboid).unwrap()).unwrap_err().code,
+            parse_project(&serde_json::to_vec(&cuboid).unwrap())
+                .unwrap_err()
+                .code,
             "E_NATIVE_PROPERTY"
         );
 
@@ -1907,6 +2254,158 @@ mod tests {
                 .unwrap_err()
                 .code,
             "E_NATIVE_PROPERTY"
+        );
+    }
+
+    #[test]
+    fn track_4_native_vocabulary_has_structural_and_semantic_validation() {
+        fn document() -> Value {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/native/conformance.json");
+            let rows: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["valid"] == true)
+                .unwrap()["document"]
+                .clone()
+        }
+        fn behavior_mut<'a>(document: &'a mut Value, id: &str) -> &'a mut Value {
+            document["gameplay"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|b| b["id"] == id)
+                .unwrap()
+        }
+        let mut doc = document();
+        doc["variables"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id":"count","label":"Count","type":"number","initial":1}));
+        doc["components"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"runner.stage","label":"Stage","contract":"native.stage3d.v1","sceneId":"scene.play","order":100,"transform":[1,0,0,1,0,0],"parameters":{"width":390,"height":700,"visible":true,"opacity":1,"followTargetId":"runner.player","skyColor":"#182640","hemiSkyColor":"#dbeafe","hemiGroundColor":"#263854","hemiIntensity":1.7,"sunColor":"#fff0cf","sunIntensity":2.1,"sunX":-7,"sunY":16,"sunZ":9,"cameraX":0,"cameraY":6,"cameraZ":9,"cameraFov":45,"landscapeCameraX":0,"landscapeCameraY":6,"landscapeCameraZ":9,"landscapeCameraFov":40,"lookAtX":0,"lookAtY":0,"lookAtZ":-10},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"runner.player","label":"Player","contract":"native.mesh3d.v1","parentId":"runner.stage","sceneId":"scene.play","order":101,"transform":[1,0,0,1,0,0],"parameters":{"width":80,"height":80,"visible":true,"opacity":1,"primitive":"box","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"sx":1,"sy":1,"sz":1,"color":"#ef5b4c","useTexture":false},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"runner.crowd","label":"Crowd","contract":"native.mesh3d.v1","parentId":"runner.stage","sceneId":"scene.play","order":102,"transform":[1,0,0,1,0,0],"parameters":{"width":80,"height":80,"visible":true,"opacity":1,"primitive":"box","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"sx":1,"sy":1,"sz":1,"color":"#ef5b4c","useTexture":false},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"runner.gate","label":"Gate","contract":"native.mesh3d.v1","parentId":"runner.stage","sceneId":"scene.play","order":103,"transform":[1,0,0,1,0,0],"parameters":{"width":80,"height":80,"visible":true,"opacity":1,"primitive":"box","x":0,"y":0,"z":-5,"rx":0,"ry":0,"rz":0,"sx":1,"sy":1,"sz":1,"color":"#ef5b4c","useTexture":false},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"merge.board","label":"Board","contract":"native.group.v1","sceneId":"scene.play","order":110,"transform":[1,0,0,1,0,0],"parameters":{"width":200,"height":200,"visible":true,"opacity":1,"clip":false},"assetSlots":[],"prototype":false}),
+            serde_json::json!({"id":"merge.one","label":"One","contract":"native.image.v1","sceneId":"scene.play","order":111,"transform":[1,0,0,1,0,0],"parameters":{"width":50,"height":50,"visible":true,"opacity":1,"fit":"contain"},"assetSlots":[],"prototype":true}),
+            serde_json::json!({"id":"merge.two","label":"Two","contract":"native.image.v1","sceneId":"scene.play","order":112,"transform":[1,0,0,1,0,0],"parameters":{"width":50,"height":50,"visible":true,"opacity":1,"fit":"contain"},"assetSlots":[],"prototype":true}),
+            serde_json::json!({"id":"brand.copy","label":"Copy","contract":"native.text.v1","sceneId":"scene.play","order":113,"transform":[1,0,0,1,0,0],"parameters":{"width":200,"height":60,"visible":true,"opacity":1,"text":"Play","fontSize":24,"fontFamily":"sans-serif","fontWeight":"700","align":"center","color":"#ffffff"},"assetSlots":[{"slotId":"font","assetId":"brand.font"}],"prototype":false}),
+        ]);
+        doc["gameplay"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"runner.rules","componentId":"runner.stage","kind":"lane-runner-3d","parameters":{"speed":8,"trackLength":120,"trackHalfWidth":4,"controlMode":"swipe-lanes","laneCount":3,"lateralSpeed":10,"dragSensitivity":0.01,"cameraOffsetX":0,"cameraOffsetY":6,"cameraOffsetZ":9,"lookAheadZ":-10,"progressVariableId":"score","laneVariableId":"score","finishZ":-120}}),
+            serde_json::json!({"id":"runner.swarm","componentId":"runner.crowd","kind":"crowd-swarm-3d","parameters":{"countVariableId":"count","maxVisualUnits":48,"spacing":0.65,"bobAmplitude":0.08,"bobFrequency":8,"formation":"spiral"}}),
+            serde_json::json!({"id":"runner.gate.rules","componentId":"runner.gate","kind":"gate-3d","parameters":{"op":"add","value":4,"targetVariableId":"count","width":2,"hideOnPass":true,"minResult":0}}),
+            serde_json::json!({"id":"merge.rules","componentId":"merge.board","kind":"merge-grid","parameters":{"rows":2,"columns":2,"cellWidth":60,"cellHeight":60,"gapPx":4,"maxTier":2,"tierPrototypeIds":["merge.one","merge.two"],"scoreVariableId":"score","highestTierVariableId":"score","occupiedCountVariableId":"count"}}),
+            serde_json::json!({"id":"merge.sequence","componentId":"merge.board","kind":"animation-sequence","parameters":{"steps":[{"property":"x","from":0,"to":10,"seconds":1,"easing":"linear"},{"property":"opacity","fromCurrent":true,"to":0,"seconds":0.5}],"loop":false}}),
+        ]);
+        doc["events"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"runner.finished","kind":"runnerFinish","componentId":"runner.stage"}),
+            serde_json::json!({"id":"runner.passed","kind":"gatePass","componentId":"runner.gate"}),
+            serde_json::json!({"id":"merge.merged","kind":"gridMerge","behaviorId":"merge.rules"}),
+            serde_json::json!({"id":"merge.completed","kind":"animationComplete","behaviorId":"merge.sequence"}),
+        ]);
+        doc["eventBindings"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"runner.spawn","eventId":"runner.passed","actions":[{"kind":"spawnInGrid","behaviorId":"merge.rules","tier":1}]}),
+            serde_json::json!({"id":"merge.animate","eventId":"merge.merged","actions":[{"kind":"animate","behaviorId":"merge.sequence"}]}),
+        ]);
+        doc["assets"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"brand.font","hash":format!("sha256:{}", "a".repeat(64)),"mime":"font/woff2","bytes":1024,"rights":"Test font"}),
+            serde_json::json!({"id":"brand.image","hash":format!("sha256:{}", "b".repeat(64)),"mime":"image/webp","bytes":1024,"rights":"Test image"}),
+        ]);
+        assert!(parse_project(&serde_json::to_vec(&doc).unwrap()).is_ok());
+
+        let mut invalid = doc.clone();
+        behavior_mut(&mut invalid, "runner.gate.rules")["parameters"]["op"] = "div".into();
+        behavior_mut(&mut invalid, "runner.gate.rules")["parameters"]["value"] = 0.into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_PROPERTY"
+        );
+
+        let mut invalid = doc.clone();
+        invalid["variables"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|v| v["id"] == "count")
+            .unwrap()["type"] = "string".into();
+        invalid["variables"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|v| v["id"] == "count")
+            .unwrap()["initial"] = "many".into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_REFERENCE"
+        );
+
+        let mut invalid = doc.clone();
+        invalid["components"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|c| c["id"] == "merge.two")
+            .unwrap()["prototype"] = false.into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_PROTOTYPE"
+        );
+
+        let mut invalid = doc.clone();
+        behavior_mut(&mut invalid, "merge.sequence")["parameters"]["steps"][0]["fromCurrent"] =
+            true.into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_PROPERTY"
+        );
+
+        let mut invalid = doc.clone();
+        invalid["assets"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|a| a["id"] == "brand.font")
+            .unwrap()["mime"] = "image/webp".into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_ASSET_MIME"
+        );
+
+        let mut invalid = doc.clone();
+        invalid["assets"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|a| a["id"] == "brand.font")
+            .unwrap()["bytes"] = 256_001.into();
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_ASSET"
+        );
+
+        let mut invalid = doc.clone();
+        invalid["components"].as_array_mut().unwrap().push(serde_json::json!({"id":"runner.fps","label":"FPS","contract":"native.group.v1","sceneId":"scene.play","order":120,"transform":[1,0,0,1,0,0],"parameters":{"width":80,"height":80,"visible":true,"opacity":1,"clip":false},"assetSlots":[],"prototype":false}));
+        invalid["gameplay"].as_array_mut().unwrap().push(serde_json::json!({"id":"runner.fps.rules","componentId":"runner.stage","kind":"fps-controller-3d","parameters":{"x":0,"y":1.6,"z":6,"yaw":0,"pitch":0,"moveSpeed":0,"lookSensitivity":0.006}}));
+        assert_eq!(
+            parse_project(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            "E_NATIVE_PHYSICS"
         );
     }
 

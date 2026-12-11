@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0068E6">
-  <meta name="description" content="Tora is an open-source local MCP-first framework for building editable, responsive 2D and 3D HTML5 playable ads with automatic asset optimization and seven free ad-network exporters using Claude, Codex, Gemini CLI, or another external MCP client.">
+  <meta name="description" content="Tora is an open-source local MCP-first framework for building editable, responsive 2D and 3D HTML5 playable ads with automatic asset optimization and seven free ad-network exporters using Claude Code, Cursor, Codex, Gemini CLI, OpenCode, or another external MCP client.">
   <title>Tora — Local MCP-First Playable Ad Framework</title>
-  <link rel="icon" href="assets/mark.svg?v=v2" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=v3">
-  <script type="module" src="script.js?v=v5"></script>
+  <link rel="icon" href="assets/mark.svg?v=v3" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css?v=v4">
+  <script type="module" src="script.js?v=v6"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -16,7 +16,7 @@
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="brand" href="#" aria-label="Tora home">
-        <img src="assets/tora-wordmark.svg" alt="Tora" width="112" height="45">
+        <img src="assets/tora-wordmark.svg?v=v3" alt="Tora" width="112" height="49">
       </a>
       <nav class="nav" aria-label="Main navigation">
         <a href="#demos">Demos</a>
@@ -36,7 +36,7 @@
         <span class="kicker-pill">Open Source · Local MCP-First · $0 Extra API Cost</span>
         <h1 id="hero-title">Build, localize, and ship 2D &amp; 3D <em>playable ads</em> — visually or with AI.</h1>
         <p class="hero-sub">
-          Try the <strong>interactive Live Sandbox</strong> right in your browser with zero install, open the local <strong>Visual Studio</strong> to start from templates, edit copy/colors/audio, and build localized variants without code — or connect your preferred external AI client through MCP and ship across <strong>7 free ad networks</strong> using real assets only.
+          Try the <strong>interactive Live Sandbox</strong> right in your browser with zero install, open the local <strong>Visual Studio</strong> to start from templates, edit copy/colors/audio, and build localized variants without code — or connect your preferred external AI client through MCP and ship across <strong>7 free ad networks</strong> with automatic asset optimization.
         </p>
         <div class="hero-actions">
           <a class="btn btn-coral btn-lg" href="editor/">Launch Live Editor →</a>
@@ -79,7 +79,8 @@
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="gemini">Gemini</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="codex">Codex</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude">Claude</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="claude-desktop">Claude Desktop</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cursor">Cursor</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="opencode">OpenCode</button>
           </div>
           <pre><code id="mcp-snippet">mkdir my-playable
 cd my-playable
@@ -87,7 +88,7 @@ npx @tora-editor/tora editor</code></pre>
         </div>
 
         <p class="card-note">
-          <strong>Visual Studio</strong> opens automatically in your browser — start from 1-click templates, import <code>.tora.json</code> playables, tweak copy/colors/variants visually, and export without embedded AI credentials. For custom AI authoring, attach your external MCP client above.
+          <strong>Visual Studio</strong> opens automatically in your browser — start from six 1-click starter templates, import <code>.tora.json</code> playables, tweak copy/colors/variants visually, and export without embedded AI credentials. For custom AI authoring, attach your external MCP client above.
         </p>
       </aside>
     </section>
@@ -193,7 +194,7 @@ npx @tora-editor/tora editor</code></pre>
         <article class="card feature-card">
           <span class="step-badge">01</span>
           <h3>MCP-First External AI Authoring</h3>
-          <p>Drive Tora from <strong>Claude, Codex, Gemini CLI, or another MCP-compatible client</strong>. Your client owns reasoning, model selection, credentials, and agent execution; Tora owns deterministic projects, assets, review candidates, QA, and exports.</p>
+          <p>Drive Tora from <strong>Claude Code, Cursor, Codex, Gemini CLI, OpenCode, or another MCP-compatible client</strong>. Your client owns reasoning, model selection, credentials, and agent execution; Tora owns deterministic projects, assets, review candidates, QA, and exports.</p>
         </article>
         <article class="card feature-card">
           <span class="step-badge">02</span>
@@ -203,7 +204,7 @@ npx @tora-editor/tora editor</code></pre>
         <article class="card feature-card">
           <span class="step-badge">03</span>
           <h3>Automatic Asset Optimization &amp; Verified CC0</h3>
-          <p>Drop studio PNG, JPEG, WAV, or MP3 files up to <strong>8 MB</strong>, GLB/glTF/OBJ models up to <strong>32 MiB</strong>, or search Kenney, Quaternius, and OpenGameArt for CC0 assets. Automatic downloads require an allowed origin and verified licensing. Tora prepares assets for delivery up to 700 KB, retains masters, and records SHA-256 receipts. External Quaternius downloads use manual workspace import.</p>
+          <p>Drop studio PNG, JPEG, WAV, or MP3 files up to <strong>8 MB</strong>, GLB/glTF/OBJ models up to <strong>32 MiB</strong>, use custom or generated assets, or search Kenney, Quaternius, and OpenGameArt for CC0 assets. Automatic downloads require an allowed origin and verified licensing. Tora prepares assets for delivery up to 700 KB with opt-in WebP and embedded WOFF2 brand fonts, retains masters, and records SHA-256 receipts. External Quaternius downloads use manual workspace import.</p>
         </article>
         <article class="card feature-card">
           <span class="step-badge">04</span>
@@ -424,7 +425,7 @@ npx @tora-editor/tora editor</code></pre>
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <img src="assets/tora-wordmark.svg" alt="Tora" width="96" height="39">
+        <img src="assets/tora-wordmark.svg?v=v3" alt="Tora" width="96" height="42">
         <p>Open-source local MCP-first playable ad framework for game studios &amp; UA teams.</p>
       </div>
       <div class="footer-links">

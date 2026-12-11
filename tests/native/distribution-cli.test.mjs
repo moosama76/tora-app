@@ -230,7 +230,7 @@ test('tora init connects Perch from a workspace and preserves other servers and 
  assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
 });
 
-test('tora init configures OpenCode, Hermes, and DeepSeek Harness without listing them in --help',async t=>{
+test('tora init configures OpenCode, Hermes, and DeepSeek Harness while public help lists Cursor and OpenCode',async t=>{
  const ws=await mkdtemp(resolve('/tmp/tora-agents-'));
  t.after(()=>rm(ws,{recursive:true,force:true}));
  const hermesHome=resolve(ws,'hermes-home');
@@ -240,10 +240,11 @@ test('tora init configures OpenCode, Hermes, and DeepSeek Harness without listin
  const toraBin=resolve(PACKAGE_ROOT,'bin/tora.mjs');
  const run=(args,extraEnv={})=>spawnSync(process.execPath,[toraBin,...args],{cwd:ws,env:{...env,...extraEnv},encoding:'utf8'});
 
- // --help stays clean of unlisted clients
+ // Public setup highlights Cursor and OpenCode; other internal helpers stay available for compatibility.
  const help=run(['--help']);
  assert.equal(help.status,0,help.stderr);
- for(const hidden of ['cursor','perch','hermes','opencode','deepseek'])assert.ok(!help.stdout.toLowerCase().includes(hidden),hidden);
+ for(const listed of ['cursor','opencode'])assert.ok(help.stdout.includes(listed),listed);
+ for(const hidden of ['claude-desktop','perch','hermes','deepseek'])assert.ok(!help.stdout.toLowerCase().includes(hidden),hidden);
 
  // 1. OpenCode (project opencode.json + global XDG path + preserves existing mcp entries)
  const ocPath=opencodeConfigPath({workspaceRoot:ws,global:false});
@@ -315,9 +316,15 @@ test('tora init configures OpenCode, Hermes, and DeepSeek Harness without listin
  assert.equal((dshRepeat.text.match(/id:\s*mcp-tora/g)??[]).length,1);
  assert.match(dshRepeat.text,/command: "node"/);
 
- // Doctor detects all 3 configured clients
+ // Doctor detects configured clients and reports Cursor/OpenCode project paths.
+ await mkdir(resolve(ws,'.cursor'),{recursive:true});
+ await writeFile(resolve(ws,'.cursor/mcp.json'),'{}\n');
+ const doctorText=run(['doctor','--workspace',ws]);
+ assert.match(doctorText.stdout,/Cursor MCP:.*\.cursor[\\/]mcp\.json/);
+ assert.match(doctorText.stdout,/OpenCode MCP:.*opencode\.json/);
  const doctor=run(['doctor','--workspace',ws,'--json']);
  const report=JSON.parse(doctor.stdout);
+ assert.equal(report.clientConfigs.cursorProject,true);
  assert.equal(report.clientConfigs.opencodeProject,true);
  assert.equal(report.clientConfigs.hermes,true);
  assert.equal(report.clientConfigs.deepseekHarness,true);

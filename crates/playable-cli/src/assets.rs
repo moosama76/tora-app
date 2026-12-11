@@ -1,11 +1,12 @@
 use crate::CommandOutput;
 use asset_pipeline::{
     OptimizeOptions, PrepOptions, Request, inspect,
+    font::WOFF2_DELIVERY_MAX_BYTES,
     model3d::{
         MODEL_MAX_SOURCE_BYTES, OptimizeModelOptions, PrepModelOptions, optimize_model_bytes,
         prep_model_bundle, validate_glb_with_limit,
     },
-    optimize_image_bytes, prep_image_bytes, read_source, read_source_with_limit,
+    optimize_image_bytes, prep_image_bytes, read_source, read_source_with_limit, validate_embedded_woff2,
 };
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -45,8 +46,9 @@ pub fn dispatch(arguments: &[String]) -> Result<CommandOutput, String> {
         Some("inspect-3d") => dispatch_inspect_3d(arguments),
         Some("optimize-3d") => dispatch_optimize_3d(arguments),
         Some("prep-3d") => dispatch_prep_3d(arguments),
+        Some("inspect-font") => dispatch_inspect_font(arguments),
         _ => Err(
-            "Usage: playable assets inspect <directory> <relative-image-path>...\n       playable assets optimize <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep <directory> <input-rel> <output-dir-rel> <options-json>\n       playable assets inspect-3d <directory> <input-rel>\n       playable assets optimize-3d <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep-3d <directory> <input-rel> <output-dir-rel> <options-json>"
+            "Usage: playable assets inspect <directory> <relative-image-path>...\n       playable assets optimize <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep <directory> <input-rel> <output-dir-rel> <options-json>\n       playable assets inspect-3d <directory> <input-rel>\n       playable assets optimize-3d <directory> <input-rel> <output-rel> <options-json>\n       playable assets prep-3d <directory> <input-rel> <output-dir-rel> <options-json>\n       playable assets inspect-font <file>"
                 .into(),
         ),
     }
@@ -120,6 +122,28 @@ fn dispatch_prep(arguments: &[String]) -> Result<CommandOutput, String> {
     Ok(CommandOutput::success(format!(
         "{}\n",
         serde_json::to_string(&report).map_err(|e| e.to_string())?
+    )))
+}
+
+fn dispatch_inspect_font(arguments: &[String]) -> Result<CommandOutput, String> {
+    if arguments.len() != 3 {
+        return Err("Usage: playable assets inspect-font <file>".into());
+    }
+    let path = Path::new(&arguments[2]);
+    let root = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "E_ASSET_PATH: expected a font file".to_owned())?;
+    let bytes = read_source_with_limit(root, name, WOFF2_DELIVERY_MAX_BYTES as u64)
+        .map_err(|e| e.to_string())?;
+    let facts = validate_embedded_woff2(&bytes).map_err(|e| e.to_string())?;
+    Ok(CommandOutput::success(format!(
+        "{}\n",
+        serde_json::to_string(&facts).map_err(|e| e.to_string())?
     )))
 }
 
@@ -276,6 +300,32 @@ mod tests {
         .unwrap();
         assert!(err.contains("E_ASSET_PATH"));
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn inspect_font_reports_bounded_woff2_facts() {
+        let tmp = std::env::temp_dir().join(format!("playable-cli-font-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("brand.woff2");
+        let mut font = vec![0u8; 52];
+        font[..4].copy_from_slice(b"wOF2");
+        font[4..8].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        font[8..12].copy_from_slice(&52u32.to_be_bytes());
+        font[12..14].copy_from_slice(&1u16.to_be_bytes());
+        font[16..20].copy_from_slice(&44u32.to_be_bytes());
+        font[20..24].copy_from_slice(&2u32.to_be_bytes());
+        font[48] = 1;
+        font[49] = 16;
+        font[50] = 1;
+        fs::write(&path, &font).unwrap();
+        let output = dispatch(&args(&["assets", "inspect-font", path.to_str().unwrap()])).unwrap();
+        let facts: serde_json::Value = serde_json::from_str(&output.stdout).unwrap();
+        assert_eq!(facts["numTables"], 1);
+        assert_eq!(facts["sfntBytes"], 44);
+        fs::write(&path, &font[..47]).unwrap();
+        assert!(dispatch(&args(&["assets", "inspect-font", path.to_str().unwrap()])).is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 

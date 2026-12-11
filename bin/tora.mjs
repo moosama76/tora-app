@@ -14,7 +14,7 @@ import {assertStorePath} from '../scripts/lean/native/store-path.mjs';
 const HELP=`Usage: tora <command> [options]
 
 Commands:
-  tora init [--client gemini|codex|claude-code|claude-desktop|all|print] [--global]
+  tora init [--client gemini|codex|claude-code|cursor|opencode|all|print] [--global]
             [--workspace <dir>] [--install-browsers|--skip-browsers] [--no-download] [--dry-run]
   tora mcp [--workspace <dir>] [--store <dir>]
   tora editor [--port 8001] [--no-open] [--workspace <dir>] [--store <dir>]
@@ -399,6 +399,10 @@ async function runDoctor(flags){
   globalThis.console.log(`  Chromium:       ${chromiumInfo.installed?`ready (${chromiumInfo.path})`:'missing (run: npx playwright install chromium)'}`);
   globalThis.console.log(`  Audio tools:    ffmpeg=${ffmpeg?'yes':'no'}, gstreamer=${gstreamer?'yes':'no'} (optional)`);
   globalThis.console.log(`  Store/Journal:  store=${storeSafe?'safe':'UNSAFE'}, journal=${journalSafe?'safe':'UNSAFE'}`);
+  const cursorPath=clientConfigs.cursorProject?resolve(ws,'.cursor/mcp.json'):clientConfigs.cursorGlobal?resolve(homedir(),'.cursor/mcp.json'):resolve(ws,'.cursor/mcp.json');
+  const opencodePath=clientConfigs.opencodeProject?opencodeConfigPath({workspaceRoot:ws,global:false}):clientConfigs.opencodeGlobal?opencodeConfigPath({workspaceRoot:ws,global:true}):opencodeConfigPath({workspaceRoot:ws,global:false});
+  globalThis.console.log(`  Cursor MCP:     ${clientConfigs.cursorProject||clientConfigs.cursorGlobal?'found':'not found'} (${cursorPath})`);
+  globalThis.console.log(`  OpenCode MCP:   ${clientConfigs.opencodeProject||clientConfigs.opencodeGlobal?'found':'not found'} (${opencodePath})`);
  }
  return ok?0:1;
 }
@@ -409,7 +413,7 @@ async function runInit(flags){
  const rawClient=String(flags.client??'print').toLowerCase();
  const client=rawClient==='dsh'?'deepseek-harness':rawClient;
  const validClients=new Set(['claude-desktop','claude-code','cursor','codex','gemini','perch','opencode','hermes','deepseek-harness','all','print']);
- if(!validClients.has(client))throw Error(`Unsupported --client "${rawClient}". Choose claude-desktop, claude-code, codex, gemini, all, or print.`);
+ if(!validClients.has(client))throw Error(`Unsupported --client "${rawClient}". Choose gemini, codex, claude-code, cursor, opencode, all, or print.`);
 
  const nodeMajor=Number(process.versions.node.split('.')[0]);
  if(!Number.isInteger(nodeMajor)||nodeMajor<22)throw Error(`Node >= 22 is required (found ${process.versions.node})`);
@@ -442,7 +446,7 @@ async function runInit(flags){
  }
 
  const entry=buildMcpClientEntry({workspaceRoot:ws,localBin:Boolean(flags['local-bin']||IS_SOURCE_CHECKOUT)});
- const targets=client==='all'?['claude-desktop','cursor','gemini','claude-code','codex','perch']:client==='print'?[]:[client];
+ const targets=client==='all'?['cursor','opencode','gemini','claude-code','codex']:client==='print'?[]:[client];
  // GUI apps (Perch, Claude Desktop) often launch without shell PATH shims for npx, so bind the verified Node path directly.
  const directEntry=buildMcpClientEntry({workspaceRoot:ws,localBin:true});
  const perchEntry={type:'stdio',...directEntry};

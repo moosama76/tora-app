@@ -1,13 +1,18 @@
-//! Bounded, deterministic, single-worker PNG/JPEG tooling. No network or runtime decoder.
+//! Bounded, deterministic, single-worker PNG/JPEG/WebP tooling. No network or runtime decoder.
 mod compression;
-mod prep;
+pub mod font;
 pub mod model3d;
+mod prep;
+mod webp;
 pub use compression::{
     CompressionPolicy, SearchRecord, SearchReport, SearchTimings, encode_exact_png,
     policy_descriptor, search_atlas,
 };
-pub use prep::{PrepOptions, PrepOutput, PrepReport, SliceGridOptions, SliceOutputMode, prep_image_bytes};
+pub use font::{FontFacts, validate_embedded_woff2};
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, RgbaImage};
+pub use prep::{
+    PrepOptions, PrepOutput, PrepReport, SliceGridOptions, SliceOutputMode, prep_image_bytes,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,7 +21,8 @@ use std::{
     io::{Cursor, Read},
     path::{Component, Path},
 };
-pub const VERSION: &str = "assets-v2/exact-png-1/image-0.25.10/png-0.18.1";
+pub use webp::{decode_embedded_webp, encode_lossless_webp, validate_embedded_webp};
+pub const VERSION: &str = "assets-v2/exact-png-1/image-0.25.10/png-0.18.1/webp-lossless-1";
 pub(crate) const MAX_FILE: u64 = 8 * 1024 * 1024;
 const MAX_PIXELS: u64 = 4 * 1024 * 1024;
 const MAX_TOTAL: u64 = 16 * 1024 * 1024;
@@ -125,7 +131,10 @@ pub fn read_source_with_limit(root: &Path, path: &str, max_bytes: u64) -> Result
     let file = fs::File::open(canonical).map_err(|e| err("E_ASSET_READ", e))?;
     let meta = file.metadata().map_err(|e| err("E_ASSET_READ", e))?;
     if !meta.is_file() || meta.len() > max_bytes {
-        return Err(err("E_ASSET_TOO_LARGE", "not a regular file or exceeds source byte limit"));
+        return Err(err(
+            "E_ASSET_TOO_LARGE",
+            "not a regular file or exceeds source byte limit",
+        ));
     }
     let mut data = Vec::new();
     file.take(max_bytes.saturating_add(1))
@@ -139,7 +148,10 @@ pub fn read_source_with_limit(root: &Path, path: &str, max_bytes: u64) -> Result
 fn supported(bytes: &[u8]) -> Result<ImageFormat> {
     supported_with_color_policy(bytes, true)
 }
-pub(crate) fn supported_with_color_policy(bytes: &[u8], reject_color_profile: bool) -> Result<ImageFormat> {
+pub(crate) fn supported_with_color_policy(
+    bytes: &[u8],
+    reject_color_profile: bool,
+) -> Result<ImageFormat> {
     let format = image::guess_format(bytes).map_err(|e| err("E_ASSET_FORMAT", e))?;
     match format {
         ImageFormat::Png => {
@@ -207,10 +219,18 @@ pub(crate) fn supported_with_color_policy(bytes: &[u8], reject_color_profile: bo
                 pos += length;
             }
         }
+        ImageFormat::WebP => {
+            webp::validate_webp_container(
+                bytes,
+                reject_color_profile,
+                OPTIMIZE_MAX_SOURCE_SIDE,
+                OPTIMIZE_MAX_PIXELS,
+            )?;
+        }
         _ => {
             return Err(err(
                 "E_ASSET_FORMAT",
-                "only static PNG and baseline JPEG supported",
+                "only static PNG, baseline JPEG and WebP supported",
             ));
         }
     }
@@ -660,6 +680,7 @@ pub enum OptimizeMode {
 pub struct OptimizeOptions {
     pub mode: OptimizeMode,
     pub preserve_resolution: bool,
+    pub allow_webp: bool,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -820,7 +841,11 @@ fn quantized_png(pixels: &RgbaImage) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn auto_encode(pixels: &RgbaImage, operations: &mut Vec<String>) -> Result<(Vec<u8>, String)> {
+fn auto_encode(
+    pixels: &RgbaImage,
+    operations: &mut Vec<String>,
+    allow_webp: bool,
+) -> Result<(Vec<u8>, String)> {
     let (best, encoding) = best_png(pixels)?;
     operations.push(format!("exact-png:{encoding}"));
     let opaque = pixels.pixels().all(|p| p[3] == 255);
@@ -856,15 +881,24 @@ fn auto_encode(pixels: &RgbaImage, operations: &mut Vec<String>) -> Result<(Vec<
             }
         }
     }
+    if allow_webp {
+        let candidate = webp::encode_lossless_webp(pixels)?;
+        if candidate.len() < winner.len() {
+            winner = candidate;
+            mime = "image/webp".into();
+            operations.push("webp:lossless-vp8l".into());
+        }
+    }
     Ok((winner, mime))
 }
 
-/// Decode and normalize an uploaded image without changing the strict inspect() contract.
+/// Decode and normalize an uploaded image with bounded dimensions and delivery bytes.
 pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<OptimizedImage> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_FILE {
         return Err(err("E_ASSET_TOO_LARGE", "expected 1 byte through 8 MiB"));
     }
     let format = supported_with_color_policy(bytes, false)?;
+    let allow_webp = options.allow_webp || format == ImageFormat::WebP;
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(OPTIMIZE_MAX_SOURCE_SIDE);
@@ -901,6 +935,9 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
                 "unoptimized delivery exceeds 700,000 bytes or 2048px side",
             ));
         }
+        if format == ImageFormat::WebP {
+            webp::validate_webp_container(bytes, true, MAX_SIDE, MAX_PIXELS)?;
+        }
         return Ok(OptimizedImage {
             bytes: bytes.to_vec(),
             mime: format.to_mime_type().into(),
@@ -914,6 +951,12 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
     }
     let mut operations = vec!["decode-rgba8;normalize-orientation;strip-color-metadata".into()];
     let mut output;
+    let can_retain_static_webp = format == ImageFormat::WebP
+        && !source_has_icc
+        && orientation == image::metadata::Orientation::NoTransforms
+        && bytes.len() <= DELIVERY_BYTES
+        && webp::validate_webp_container(bytes, true, MAX_SIDE, MAX_PIXELS)
+            .is_ok_and(|dims| dims == (original_width, original_height));
     if options.mode == OptimizeMode::Lossless {
         if original_width > MAX_SIDE || original_height > MAX_SIDE {
             return Err(err(
@@ -924,9 +967,20 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
         let (best, encoding) = best_png(&pixels)?;
         operations.push(format!("exact-png:{encoding}"));
         output = (best, "image/png".to_owned());
-        if format == ImageFormat::Jpeg && !source_has_icc && bytes.len() < output.0.len() {
+        if format == ImageFormat::Jpeg
+            && !source_has_icc
+            && orientation == image::metadata::Orientation::NoTransforms
+            && bytes.len() < output.0.len()
+        {
             output = (bytes.to_vec(), "image/jpeg".into());
             operations.push("retain-original-baseline-jpeg".into());
+        }
+        if allow_webp {
+            let candidate = webp::encode_lossless_webp(&pixels)?;
+            if candidate.len() < output.0.len() {
+                output = (candidate, "image/webp".into());
+                operations.push("webp:lossless-vp8l".into());
+            }
         }
     } else {
         if options.preserve_resolution && (original_width > MAX_SIDE || original_height > MAX_SIDE)
@@ -947,8 +1001,14 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
                 old.0, old.1, width, height
             ));
         }
-        output = auto_encode(&pixels, &mut operations)?;
-        if !options.preserve_resolution {
+        output = auto_encode(&pixels, &mut operations, allow_webp)?;
+        if can_retain_static_webp
+            && pixels.dimensions() == (original_width, original_height)
+            && bytes.len() < output.0.len()
+        {
+            output = (bytes.to_vec(), "image/webp".into());
+            operations.push("retain-original-static-webp".into());
+        } else if !options.preserve_resolution {
             let mut iterations = 0;
             while output.0.len() > DELIVERY_BYTES && iterations < 4 {
                 let old = (pixels.width(), pixels.height());
@@ -962,10 +1022,17 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
                     "resize:{}x{}->{}x{};byte-budget",
                     old.0, old.1, width, height
                 ));
-                output = auto_encode(&pixels, &mut operations)?;
+                output = auto_encode(&pixels, &mut operations, allow_webp)?;
                 iterations += 1;
             }
         }
+    }
+    if can_retain_static_webp
+        && pixels.dimensions() == (original_width, original_height)
+        && bytes.len() < output.0.len()
+    {
+        output = (bytes.to_vec(), "image/webp".into());
+        operations.push("retain-original-static-webp".into());
     }
     if output.0.len() > DELIVERY_BYTES {
         return Err(err(
@@ -979,6 +1046,15 @@ pub fn optimize_image_bytes(bytes: &[u8], options: &OptimizeOptions) -> Result<O
             return Err(err(
                 "E_ASSET_CORRUPT",
                 "optimized PNG dimensions changed unexpectedly",
+            ));
+        }
+    }
+    if output.1 == "image/webp" {
+        let (width, height) = validate_embedded_webp(&output.0)?;
+        if (width, height) != pixels.dimensions() {
+            return Err(err(
+                "E_ASSET_CORRUPT",
+                "optimized WebP dimensions changed unexpectedly",
             ));
         }
     }
@@ -1309,6 +1385,7 @@ mod tests {
             &OptimizeOptions {
                 mode: OptimizeMode::None,
                 preserve_resolution: false,
+                allow_webp: false,
             },
         )
         .unwrap();
@@ -1318,6 +1395,7 @@ mod tests {
             &OptimizeOptions {
                 mode: OptimizeMode::Lossless,
                 preserve_resolution: true,
+                allow_webp: false,
             },
         )
         .unwrap();
@@ -1340,6 +1418,57 @@ mod tests {
                 .code,
             "E_ASSET_TOO_LARGE"
         );
+    }
+    #[test]
+    fn webp_is_opt_in_for_optimization_and_none_preserves_valid_bytes() {
+        let pixels = RgbaImage::from_fn(256, 256, |x, y| {
+            let mut value = x.wrapping_add(y.wrapping_mul(0x9e37_79b9));
+            value = (value ^ (value >> 16)).wrapping_mul(0x21f0_aaad);
+            value = (value ^ (value >> 15)).wrapping_mul(0x735a_2d97);
+            value ^= value >> 15;
+            image::Rgba([value as u8, (value >> 8) as u8, (value >> 16) as u8, 255])
+        });
+        let bytes = png(&pixels).unwrap();
+        let standard = optimize_image_bytes(
+            &bytes,
+            &OptimizeOptions {
+                mode: OptimizeMode::Lossless,
+                preserve_resolution: true,
+                allow_webp: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(standard.mime, "image/png");
+        let options = OptimizeOptions {
+            mode: OptimizeMode::Lossless,
+            preserve_resolution: true,
+            allow_webp: true,
+        };
+        let webp = optimize_image_bytes(&bytes, &options).unwrap();
+        assert_eq!(
+            webp.mime,
+            "image/webp",
+            "png={} webp={}",
+            standard.bytes.len(),
+            webp::encode_lossless_webp(&pixels).unwrap().len()
+        );
+        assert!(webp.bytes.len() < standard.bytes.len());
+        assert_eq!(decode_embedded_webp(&webp.bytes).unwrap(), pixels);
+        assert_eq!(
+            webp.bytes,
+            optimize_image_bytes(&bytes, &options).unwrap().bytes
+        );
+        let retained = optimize_image_bytes(
+            &webp.bytes,
+            &OptimizeOptions {
+                mode: OptimizeMode::None,
+                preserve_resolution: false,
+                allow_webp: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(retained.mime, "image/webp");
+        assert_eq!(retained.bytes, webp.bytes);
     }
     #[test]
     fn jpeg_budget_stops_early_once_under_soft_target() {

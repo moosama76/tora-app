@@ -1,5 +1,4 @@
 import test from 'node:test';
-import process from 'node:process';
 import assert from 'node:assert/strict';
 import {mountNative} from '../../scripts/lean/native/runtime.mjs';
 import {emptyProject,applyOperations} from '../../scripts/lean/native/document.mjs';
@@ -7,7 +6,8 @@ import {stepPhysics,predictTrajectory} from '../../scripts/lean/native/physics-2
 import {stepPhysics3d,predictTrajectory3d,ground3d} from '../../scripts/lean/native/physics-3d.mjs';
 import {validateMp3,validateToraMesh} from '../../scripts/lean/native/media-validate.mjs';
 import {analyzeAudio} from '../../scripts/lean/native/audio-analysis.mjs';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {Buffer} from 'node:buffer';
 import {chromium} from 'playwright';
 import {createGolfProof} from '../../scripts/dev/author-primitive-proofs.mjs';
@@ -123,8 +123,10 @@ test('compressed MP3 and binary TORA3DM1 mesh validators accept valid assets and
  assert.ok(analysis.durationSec>0&&Number.isFinite(analysis.peakDbfs));
 });
 
-test('3D mini golf exports both targets, passes Creative QA, and plays all 3 holes to win',async()=>{
- const {project,assets}=await createGolfProof(),output='reports/native-primitives/golf';await mkdir(output,{recursive:true});
+test('3D mini golf exports both targets, passes Creative QA, and plays all 3 holes to win',async t=>{
+ await mkdir('reports',{recursive:true});
+ const {project,assets}=await createGolfProof(),output=await mkdtemp(resolve('reports/native-primitives-golf-'));
+ t.after(()=>rm(output,{recursive:true,force:true}));
  assert.ok(project.components.some(c=>c.contract==='native.stage3d.v1'),'must author native.stage3d.v1');
  assert.ok(project.components.some(c=>c.contract==='native.mesh3d.v1'),'must author native.mesh3d.v1');
  assert.ok(project.assets.filter(a=>a.mime.startsWith('audio/')).every(a=>a.mime==='audio/mpeg'),'all golf audio must be compressed MP3');
@@ -132,7 +134,7 @@ test('3D mini golf exports both targets, passes Creative QA, and plays all 3 hol
  const browser=await chromium.launch({headless:true}),errors=[];
  try{
   const qa=await runCreativeQa({htmlPath:`${output}/standalone.html`,outputDir:`${output}/qa`,browser});assert.equal(qa.ok,true,JSON.stringify(qa.blockers));
-  const page=await browser.newPage({viewport:{width:390,height:844}});page.on('pageerror',error=>errors.push(error.message));await page.goto(`file://${process.cwd()}/${output}/standalone.html`);await page.waitForFunction(()=>globalThis.toraRuntime);
+  const page=await browser.newPage({viewport:{width:390,height:844}});page.on('pageerror',error=>errors.push(error.message));await page.goto(`file://${output}/standalone.html`);await page.waitForFunction(()=>globalThis.toraRuntime);
   // Verify immediate non-black sunlit 3D frame on load (never starts blacked out)
   const initialGreen=await page.evaluate(()=>{const c=globalThis.document.querySelector('canvas'),ctx=c.getContext('2d');return Math.max(...[[.5,.56],[.42,.62],[.58,.62]].map(([fx,fy])=>ctx.getImageData(Math.round(c.width*fx),Math.round(c.height*fy),1,1).data[1]));});
   assert.ok(initialGreen>90,`Expected bright sunlit fairway on load, got green=${initialGreen}`);

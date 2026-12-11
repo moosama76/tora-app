@@ -30,6 +30,20 @@ function studioPng(side = 768) {
   const gamma = Buffer.alloc(4); gamma.writeUInt32BE(45455);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('gAMA', gamma), chunk('IDAT', deflateSync(raw, {level: 6})), chunk('IEND', Buffer.alloc(0))]);
 }
+function alphaSpritePng(side = 152) {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(side, 0); ihdr.writeUInt32BE(side, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc((side * 4 + 1) * side);
+  let seed = 0x13579bdf;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const offset = y * (side * 4 + 1) + 1 + x * 4;
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    raw[offset] = seed & 255;
+    raw[offset + 1] = (seed >>> 8) & 255;
+    raw[offset + 2] = (seed >>> 16) & 255;
+    raw[offset + 3] = (x + y) % 7 === 0 ? 180 : 255;
+  }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, {level: 6})), chunk('IEND', Buffer.alloc(0))]);
+}
 function stereoWav(seconds = 12) {
   const rate = 48000, frames = rate * seconds, bytes = Buffer.alloc(44 + frames * 4);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(36 + frames * 4, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12);
@@ -67,7 +81,17 @@ test('raw studio uploads retain originals, emit receipts, and compile verified d
     assert.ok(artifact.manifest.assetHashes.includes(audio.asset.hash));
   }
 
-  const originalAgain = await service.upload('asset-opt', {expected: expected(latest), asset: {id: 'hero-copy', mime: 'image/png', sourceHash: image.asset.optimization.originalHash, optimize: 'auto', rights: 'Same fixture'}});
+  const sprite = await service.upload('asset-opt', {expected: expected(latest), asset: {id: 'badge', mime: 'image/png', data: alphaSpritePng().toString('base64'), rights: 'Synthetic deterministic integration fixture'}});
+  assert.equal(sprite.asset.mime, 'image/png');
+  const withSprite = await service.read('asset-opt');
+  const standardMeta = await service.build('asset-opt', withSprite.project, 'meta-audience-playable');
+  const webpMeta = await service.build('asset-opt', withSprite.project, 'meta-audience-playable', {preferWebp: true});
+  assert.ok(webpMeta.manifest.bytes < standardMeta.manifest.bytes, `expected ${webpMeta.manifest.bytes} < ${standardMeta.manifest.bytes}`);
+  assert.ok(webpMeta.manifest.bytes <= 2_000_000);
+  assert.equal(webpMeta.manifest.budgetOptimization.preferWebp, true);
+  assert.ok(webpMeta.manifest.budgetOptimization.steps.some(step => step.kind === 'image' && step.assetId === 'badge' && step.source === 'master'));
+
+  const originalAgain = await service.upload('asset-opt', {expected: expected(withSprite), asset: {id: 'hero-copy', mime: 'image/png', sourceHash: image.asset.optimization.originalHash, optimize: 'auto', rights: 'Same fixture'}});
   assert.equal(originalAgain.asset.hash, image.asset.hash);
 });
 
@@ -114,4 +138,34 @@ test('oversized MP3 uploads optimize cleanly without wavparse failure', async t 
   assert.equal(record.mime, 'audio/mpeg');
   assert.ok(record.bytes <= 700_000);
   assert.equal(record.optimization.originalBytes, largeMp3.length);
+});
+
+test('opt-in WebP uploads are deterministic and RIFF validated without schema integration', async t => {
+  const root = await mkdtemp(resolve('reports/asset-optimization-webp-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const fixture = studioPng(256);
+  const input = {id: 'hero-webp', mime: 'image/png', data: fixture.toString('base64'), rights: 'Fixture', optimize: 'lossless', preserveResolution: true};
+  const standard = await registerSource(root, input);
+  assert.equal(standard.mime, 'image/png');
+  const record = await registerSource(root, {...input, preferWebp: true});
+  assert.equal(record.mime, 'image/webp');
+  assert.ok(record.bytes < standard.bytes);
+  const bytes = await readFile(resolve(root, 'sources/assets', record.hash.slice(7)));
+  const {verifyImageSignature} = await import('../../scripts/lean/native/assets.mjs');
+  const signature = verifyImageSignature(bytes, 'image/webp');
+  assert.equal(signature.source_mime, 'image/webp');
+  assert.ok(signature.width > 0 && signature.height > 0);
+  const retained = await registerSource(root, {id: 'retained-webp', mime: 'image/webp', data: bytes.toString('base64'), rights: 'Fixture', optimize: 'none'});
+  assert.equal(retained.mime, 'image/webp');
+  assert.equal(retained.hash, record.hash);
+  const automatic = await registerSource(root, {id: 'automatic-webp', mime: 'image/webp', data: bytes.toString('base64'), rights: 'Fixture', optimize: 'lossless', preserveResolution: true});
+  assert.equal(automatic.mime, 'image/webp');
+  assert.equal(automatic.hash, record.hash);
+  const animated = Buffer.concat([bytes.subarray(0, 12), Buffer.from('ANIM'), Buffer.from([6, 0, 0, 0]), Buffer.alloc(6), bytes.subarray(12)]);
+  animated.writeUInt32LE(animated.length - 8, 4);
+  assert.throws(() => verifyImageSignature(animated, 'image/webp'), /E_NATIVE_ASSET_MIME/);
+  const profiled = Buffer.concat([bytes.subarray(0, 12), Buffer.from('ICCP'), Buffer.from([4, 0, 0, 0]), Buffer.alloc(4), bytes.subarray(12)]);
+  profiled.writeUInt32LE(profiled.length - 8, 4);
+  assert.throws(() => verifyImageSignature(profiled, 'image/webp'), /E_NATIVE_ASSET_COLOR_PROFILE/);
+  await assert.rejects(registerSource(root, {...input, preferWebp: 'yes'}), /E_NATIVE_ASSET/);
 });

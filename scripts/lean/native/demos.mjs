@@ -1,4 +1,4 @@
-import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {dirname,resolve} from 'node:path';
 import {ProjectStore} from '../project-store.mjs';
@@ -161,6 +161,7 @@ export async function listDemosWithStatus(service){
 export async function buildDemoSeed(rawId,rootDir=resolve(import.meta.dirname,'../../..')){
  const meta=getDemoMetadata(rawId);
  if(!meta)throw Error(`Unknown demo project: ${rawId}`);
+ await mkdir(resolve(rootDir,'reports'),{recursive:true});
  const tmpDir=await mkdtemp(resolve(rootDir,'reports/demo-seed-'));
  const tmpStore=new ProjectStore(tmpDir);
  try{

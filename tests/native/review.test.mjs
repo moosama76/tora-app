@@ -1,6 +1,9 @@
+/* global window,document */
 import test from 'node:test';
+import {Buffer} from 'node:buffer';
+import {TextDecoder} from 'node:util';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {URL} from 'node:url';
@@ -17,9 +20,28 @@ import {RemoteCc0Fetcher} from '../../scripts/lean/native/remote-cc0-fetcher.mjs
 import {PACKAGE_ROOT} from '../../scripts/lean/runtime-paths.mjs';
 import {importFixture} from '../helpers/native-fixture.mjs';
 import {nativeApi} from '../../scripts/lean/native/api.mjs';
+import {buildMcpHandoffPrompt,connectProjectUpdates} from '../../scripts/lean/editor/chat-handoff.js';
+import {setTimeout as delay} from 'node:timers/promises';
 
 const passingQa=async()=>({ok:true,format:'tora-creative-qa-1',warnings:[],blockers:[],screenshots:[],summary:{checkedStates:['opening']},checks:{browser:{}}});
 const identity=current=>({revisionId:current.revisionId,contentHash:current.contentHash});
+function sseReader(response){
+ const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+ const next=async()=>{
+  for(;;){
+   const boundary=buffer.indexOf('\n\n');
+   if(boundary>=0){
+    const raw=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);
+    const event=/^event: (.+)$/m.exec(raw)?.[1]??null,data=/^data: (.+)$/m.exec(raw)?.[1];
+    return {event,data:data===undefined?null:JSON.parse(data)};
+   }
+   const chunk=await Promise.race([reader.read(),delay(5000,{ref:false}).then(()=>{throw Error('Timed out waiting for SSE event');})]);
+   if(chunk.done)throw Error('SSE stream closed');buffer+=decoder.decode(chunk.value,{stream:true});
+  }
+ };
+ return {next,until:async predicate=>{for(let count=0;count<20;count++){const event=await next();if(predicate(event))return event;}throw Error('Expected SSE event not received');},cancel:()=>reader.cancel().catch(()=>{})};
+}
+
 async function fixture(t,{qaRunner=passingQa}={}){
  const root=await mkdtemp(resolve('reports/review-v2-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
@@ -222,7 +244,12 @@ test('HTTP review actions, per-note allowCreates isolation, asset ingest rejecti
 
 test('browser E2E scoped review handoff, Before/After candidate comparison, accept/undo, and legacy journal reuse',async t=>{
  const root=await mkdtemp(resolve('reports/review-e2e-'));
- t.after(()=>rm(root,{recursive:true,force:true}));
+ let server,browser;
+ t.after(async()=>{
+  await browser?.close();
+  if(server){server.closeAllConnections();await new Promise(done=>server.close(done));}
+  await rm(root,{recursive:true,force:true});
+ });
  const store=new ProjectStore(root);
  const qaService=new NativeService(store,new EditorState(store),{qaRunner:passingQa});
  const review=new NativeReview(qaService);
@@ -231,12 +258,10 @@ test('browser E2E scoped review handoff, Before/After candidate comparison, acce
  const baselineDoc=await qaService.read(id);
  const baselineCta=baselineDoc.project.components.find(c=>c.id==='harvest.cta.label').parameters.text;
 
- const server=await createEditorServer({store,port:0});
- t.after(async()=>{server.closeAllConnections();await new Promise(done=>server.close(done));});
+ server=await createEditorServer({store,port:0});
  const origin=`http://127.0.0.1:${server.address().port}`;
 
- const browser=await chromium.launch({headless:true});
- t.after(()=>browser.close());
+ browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:1366,height:860}});
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
 
@@ -304,4 +329,106 @@ test('browser E2E scoped review handoff, Before/After candidate comparison, acce
  assert.equal(await page.locator('#review-fields').getAttribute('open'),'');
 
  assert.deepEqual(errors,[]);
+});
+
+
+test('project SSE pushes candidate proposals and committed revision identities',async t=>{
+ const {service,review,id,current}=await fixture(t);
+ const server=await createEditorServer({store:service.store,port:0});
+ t.after(async()=>{server.closeAllConnections();await new Promise(done=>server.close(done));});
+ const origin=`http://127.0.0.1:${server.address().port}`;
+ const response=await globalThis.fetch(`${origin}/api/projects/${id}/events`);
+ assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/^text\/event-stream/);
+ const events=sseReader(response);t.after(events.cancel);
+ const saved=await request(review,id,current);
+ const pending=await events.until(event=>event.data?.pendingReviewCount===1);
+ assert.equal(pending.event,'project-updated');assert.equal(pending.data.revisionId,current.revisionId);assert.equal(pending.data.latestCandidateId,null);
+ await review.claim(id,saved.id);
+ const proposed=await review.propose(id,{requestId:saved.id,proposalId:randomUUID(),operations:[textOperation()],addressedNoteIds:saved.notes.map(note=>note.noteId),summary:'SSE candidate'});
+ assert.equal(proposed.status,'candidate');
+ const candidate=await events.until(event=>event.data?.latestCandidateId===saved.id);
+ assert.equal(candidate.data.revisionId,current.revisionId);assert.equal(candidate.data.contentHash,current.contentHash);assert.equal(candidate.data.pendingReviewCount,1);
+ const envelope={format:'tora-transaction-1',expected:identity(current),operations:[{kind:'setStore',url:'https://play.google.com/store/apps/details?id=com.tora.sse'}]};
+ const preview=await service.preview(id,envelope),committed=await service.transact(id,{...envelope,previewDigest:preview.previewDigest});
+ const revision=await events.until(event=>event.data?.revisionId===committed.revisionId);
+ assert.equal(revision.data.contentHash,committed.contentHash);assert.equal(revision.data.latestCandidateId,null);
+});
+
+test('project SSE enforces 16 streams and releases capacity when clients disconnect',async t=>{
+ const {service,id}=await fixture(t),server=await createEditorServer({store:service.store,port:0});
+ t.after(async()=>{server.closeAllConnections();await new Promise(done=>server.close(done));});
+ const origin=`http://127.0.0.1:${server.address().port}`;
+ const route=nativeApi(service);let invalidHostStatus;
+ const handled=await route({method:'GET',headers:{host:'localhost:8001'}},{writeHead:status=>{invalidHostStatus=status;},end(){}},new URL('http://localhost:8001/api/projects/'+id+'/events'),8001);
+ assert.equal(handled,true);assert.equal(invalidHostStatus,403);
+ const wrongMethod=await globalThis.fetch(`${origin}/api/projects/${id}/events`,{method:'POST'});assert.equal(wrongMethod.status,400);assert.deepEqual(await wrongMethod.json(),{error:'E_NATIVE_METHOD'});
+ const missing=await globalThis.fetch(`${origin}/api/projects/missing-project/events`);assert.equal(missing.status,404);
+ const responses=await Promise.all(Array.from({length:16},()=>globalThis.fetch(`${origin}/api/projects/${id}/events`)));
+ assert.ok(responses.every(response=>response.status===200));
+ const rejected=await globalThis.fetch(`${origin}/api/projects/${id}/events`);
+ assert.equal(rejected.status,429);assert.deepEqual(await rejected.json(),{error:'E_NATIVE_STREAM_LIMIT'});
+ await responses[0].body.cancel();
+ let replacement;
+ for(let attempt=0;attempt<20;attempt++){
+  replacement=await globalThis.fetch(`${origin}/api/projects/${id}/events`);if(replacement.status===200)break;
+  await replacement.body.cancel();await delay(20);
+ }
+ assert.equal(replacement.status,200);
+ await Promise.all([...responses.slice(1),replacement].map(response=>response.body.cancel()));
+});
+
+test('chat handoff prompts and EventSource polling fallback notify candidates exactly once',async()=>{
+ const prompt=buildMcpHandoffPrompt({projectId:'handoff-project',requestId:randomUUID(),baseline:{revisionId:'initial',contentHash:'sha256:test'},creation:true});
+ assert.match(prompt,/Project: handoff-project/);assert.match(prompt,/creation handoff/);assert.match(prompt,/tora_review_propose/);
+ let refreshCount=0,candidateCount=0,pollTick,cleared=false;
+ class FakeEventSource{
+  static instance;
+  constructor(url){this.url=url;this.listeners=new Map();this.closed=false;FakeEventSource.instance=this;}
+  addEventListener(name,callback){this.listeners.set(name,callback);}
+  close(){this.closed=true;}
+  emit(name,event){this.listeners.get(name)?.(event);}
+ }
+ const updates=connectProjectUpdates({
+  projectId:'handoff-project',EventSourceImpl:FakeEventSource,
+  refresh:async()=>{refreshCount++;return {expected:{revisionId:'initial'},requests:[]};},
+  onCandidate:id=>{assert.equal(id,'request-candidate');candidateCount++;},
+  setIntervalImpl:callback=>{pollTick=callback;return 1;},clearIntervalImpl:()=>{cleared=true;},
+ });
+ const source=FakeEventSource.instance;
+ assert.equal(source.url,'/api/projects/handoff-project/events');assert.equal(updates.mode,'sse');
+ const payload={revisionId:'initial',contentHash:'sha256:test',pendingReviewCount:1,latestCandidateId:'request-candidate'};
+ source.emit('project-updated',{data:JSON.stringify(payload)});source.emit('project-updated',{data:JSON.stringify(payload)});
+ for(let attempt=0;attempt<50&&!candidateCount;attempt++)await delay(5);
+ assert.equal(candidateCount,1);assert.equal(refreshCount,2);
+ source.onerror();assert.equal(updates.mode,'polling');assert.equal(source.closed,true);
+ for(let attempt=0;attempt<50&&refreshCount<3;attempt++)await delay(5);
+ assert.equal(refreshCount,3);pollTick();
+ for(let attempt=0;attempt<50&&refreshCount<4;attempt++)await delay(5);
+ assert.equal(refreshCount,4);assert.equal(candidateCount,1);
+ updates.close();assert.equal(cleared,true);
+ const hosted=connectProjectUpdates({projectId:'hosted',hosted:true,EventSourceImpl:FakeEventSource});
+ assert.equal(hosted.mode,'disabled');assert.equal(FakeEventSource.instance,source);hosted.close();
+});
+
+test('chat handoff copy button and candidate banner work in a real browser',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:900,height:600}});await page.setContent('<main>Handoff UI</main>');
+ const source=await readFile('scripts/lean/editor/chat-handoff.js','utf8');
+ await page.evaluate(async encoded=>{
+  const module=await import('data:text/javascript;base64,'+encoded);
+  const button=module.createCopyMcpPromptButton({prompt:'MCP test prompt',clipboard:{writeText:async value=>{window.copied=value;}},onStatus:value=>{window.copyStatus=value;}});
+  document.body.append(button);
+  const banner=module.createCandidateBanner({onInspect:async id=>{window.inspected=id;}});
+  window.testBanner=banner;banner.show('candidate-request');
+ },Buffer.from(source).toString('base64'));
+ await page.click('.tora-copy-mcp-prompt');
+ assert.equal(await page.evaluate(()=>window.copied),'MCP test prompt');
+ assert.equal(await page.evaluate(()=>window.copyStatus),'MCP prompt copied.');
+ assert.match(await page.locator('.tora-mcp-candidate-banner').innerText(),/^New proposal ready from your MCP client/);
+ assert.match(await page.locator('.tora-mcp-candidate-banner').innerText(),/Inspect candidate$/);
+ await mkdir('reports/non-tech-visual',{recursive:true});
+ await page.screenshot({path:resolve('reports/non-tech-visual/08-mcp-candidate-handoff.png')});
+ await page.click('.tora-mcp-candidate-banner button');
+ assert.equal(await page.evaluate(()=>window.inspected),'candidate-request');
+ assert.equal(await page.locator('.tora-mcp-candidate-banner').isHidden(),true);
 });

@@ -26,9 +26,11 @@ async function readVerifiedTrustedBundle(name){
 }
 
 async function compileLiveRuntime({include3d=false,includeReview=false}){
- const [{build},{nativeCompatibilityPlugin}]=await Promise.all([import('esbuild'),import('./compatibility.mjs')]);
+ const [{build},{nativeCompatibilityPlugin},pruneModule]=await Promise.all([import('esbuild'),import('./compatibility.mjs'),include3d?import('./three-prune-plugin.mjs'):Promise.resolve(null)]);
  const flags=include3d?compilerFlags3d:compilerFlags;
- return (await build({entryPoints,...flags,plugins:[nativeCompatibilityPlugin({include3d,includeReview})],write:false})).outputFiles[0].text;
+ const plugins=[nativeCompatibilityPlugin({include3d,includeReview})];
+ if(pruneModule)plugins.unshift(pruneModule.threePrunePlugin());
+ return (await build({entryPoints,...flags,plugins,write:false})).outputFiles[0].text;
 }
 
 export async function runtimeBundle(){

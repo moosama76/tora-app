@@ -52,7 +52,8 @@ test('compactCapabilities preserves every contract, behavior, event, action, bou
   assert.equal(typeof encoded,'string',ctx);
   if(desc.type==='number'){
    assert.ok(encoded.includes(`[${fmt(desc.min)}..${fmt(desc.max)}]`),`${ctx}: missing bounds in ${encoded}`);
-   assert.ok(encoded.includes(`=${fmt(desc.default)}`),`${ctx}: missing default in ${encoded}`);
+   if(desc.defaultFrom)assert.ok(encoded.includes(`=${desc.defaultFrom}`),`${ctx}: missing inherited default in ${encoded}`);
+   else assert.ok(encoded.includes(`=${fmt(desc.default)}`),`${ctx}: missing default in ${encoded}`);
    if(desc.units){
     totalUnitBearing++;
     if(desc.units!=='scalar'){
@@ -78,8 +79,8 @@ test('compactCapabilities preserves every contract, behavior, event, action, bou
   assert.deepEqual(Object.keys(compact.behaviors[bid]).sort(),Object.keys(params).sort(),bid);
   for(const [k,desc]of Object.entries(params))verifyDescriptor(compact.behaviors[bid][k],desc,`${bid}.${k}`);
  }
- assert.equal(totalUnitBearing,241,`Expected 241 unit-bearing fields, checked ${totalUnitBearing}`);
- assert.equal(nonScalarUnitBearing,109,`Expected 109 non-scalar unit-bearing fields, checked ${nonScalarUnitBearing}`);
+ assert.equal(totalUnitBearing,293,`Expected 293 unit-bearing fields, checked ${totalUnitBearing}`);
+ assert.equal(nonScalarUnitBearing,110,`Expected 110 non-scalar unit-bearing fields, checked ${nonScalarUnitBearing}`);
 
  const fullBytes=Buffer.byteLength(JSON.stringify(full)),compactBytes=Buffer.byteLength(JSON.stringify(compact));
  const coreFullBytes=Buffer.byteLength(JSON.stringify(capabilitiesForPacks(['core']))),coreCompactBytes=Buffer.byteLength(JSON.stringify(compactCapabilities({packs:['core']})));

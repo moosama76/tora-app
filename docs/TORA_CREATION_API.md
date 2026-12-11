@@ -1,6 +1,6 @@
 # Tora native authoring contract
 
-Tora 0.3 is a local, MCP-first authoring framework. External AI clients own reasoning, models, credentials, and execution. Tora provides deterministic native transactions, asset preparation, starters, scoped review candidates, QA, exports, and revision history. No Tora workflow calls a model provider.
+Tora 0.4 is a local, MCP-first authoring framework. External AI clients own reasoning, models, credentials, and execution. Tora provides deterministic native transactions, asset preparation, starters, scoped review candidates, QA, exports, and revision history. No Tora workflow calls a model provider.
 
 Start the local editor with `npx @tora-editor/tora editor`, or `npm run dev:editor` from a source checkout. The default is `http://127.0.0.1:8001/?view=new`; projects live in `.tora/native-projects`. `EDITOR_PORT`, `EDITOR_STORE`, and `EDITOR_PROJECT` override source-checkout defaults.
 
@@ -31,7 +31,7 @@ Preview and commit use the same `NativeService`, validator, asset lowering, comp
 
 ## MCP authoring
 
-Call `tora_brief` before authoring, then use `tora_capabilities({summary:true})` and scoped compact capability discovery. The 0.3 surface contains 20 tools:
+Call `tora_brief` before authoring, then use `tora_capabilities({summary:true})` and scoped compact capability discovery. The 0.4 surface contains 20 tools:
 
 - Discovery: `tora_brief`, `tora_capabilities`, `tora_inspect`, `tora_starters`.
 - Projects: `tora_create`, `tora_compose_starter`, `tora_edit`, `tora_history`.
@@ -39,11 +39,13 @@ Call `tora_brief` before authoring, then use `tora_capabilities({summary:true})`
 - Delivery: `tora_render`, `tora_qa`, `tora_export`, `tora_variants`.
 - External review: `tora_review_claim`, `tora_review_propose`, `tora_review_needs_scope`.
 
-Use `tora_create` for an empty native project and `tora_edit` for generic scene authoring. The three starters are `stack-and-serve` (3D burger), `tap-targets` (2D racing), and `tap-targets-3d` (3D multi-target tap with `ui-anchor-3d`). `tora_starters` is also the source of browser card metadata. `deliver:true` writes the draft, editable bundle, and QA evidence.
+Use `tora_create` for an empty native project and `tora_edit` for generic scene authoring. The six starters are `stack-and-serve` (3D burger), `tap-targets` (2D racing), `tap-targets-3d` (3D multi-target tap with `ui-anchor-3d`), `drag-sort` (2D drag and drop), `match-three` (2D match-3), and `lane-rush-3d` (3D crowd runner). `tora_starters` is also the source of browser card metadata. `deliver:true` writes the draft, editable bundle, and QA evidence.
 
-`tora_upload_assets` handles one or up to 32 assets; use a one-item batch for a single file. Prefer workspace `filePath` values to avoid MCP frame limits. PNG/JPEG/WAV/MP3 uploads accept up to 8 MB; workspace GLB/glTF/OBJ inputs accept up to 32 MiB. Delivery assets are bounded to 700,000 bytes and original masters and license evidence are retained. Use `tora_prep_assets` for mechanical image work and dependency-aware 3D preparation.
+`tora_upload_assets` handles one or up to 32 assets; use a one-item batch for a single file. Prefer workspace `filePath` values to avoid MCP frame limits. PNG/JPEG/WebP/WAV/MP3 uploads accept up to 8 MB; workspace GLB/glTF/OBJ inputs accept up to 32 MiB. WOFF2 font uploads accept up to 2 MB and delivered fonts are bounded to 256 KB. Other delivery assets are bounded to 700,000 bytes and original masters and license evidence are retained. `preferWebp:true` opts in to WebP image candidates; static `image/webp` and `font/woff2` assets use the same validated asset-slot workflow. `tora_qa` and `tora_export` also accept `preferWebp`, and `fitTargetBudget:true` can select WebP while fitting a tight network budget. Use `tora_prep_assets` for mechanical image work and dependency-aware 3D preparation.
 
 `tora_inspect({id,tree:true})` returns a compact scene outline. `includeReview:true` adds compact pending review summaries. `tora_variants` manages locale and creative overlays. External clients supply translations through `upsert`; there is no automatic translation operation.
+
+The server advertises MCP prompts and resources alongside tools. `prompts/list` and `prompts/get` expose `create-playable`, `review-and-repair`, and `localize-and-export-matrix`. `resources/list` exposes `tora://projects`; `resources/templates/list` exposes `tora://projects/{id}/tree`, `tora://projects/{id}/review`, and `tora://projects/{id}/qa/latest`. Read them with `resources/read`. Project IDs in prompt arguments and resource URIs must match `^[a-z][a-z0-9-]{1,47}$`; malformed or unrecognized URIs fail closed. Resource payloads are JSON.
 
 ## HTTP boundary
 
@@ -54,7 +56,7 @@ Mutations require the exact local Origin and Host, `Content-Type: application/js
 | `GET /api/creation/capabilities` | Canonical contracts, operations, limits, and network targets |
 | `GET/POST /api/projects` | List or create empty native projects |
 | `POST /api/projects/import` | Import an editable `.tora.json` bundle |
-| `GET /api/starters`, `POST /api/starters/compose` | Discover or instantiate the two starters |
+| `GET /api/starters`, `POST /api/starters/compose` | Discover or instantiate the six starters |
 | `GET /api/demos`, `POST /api/demos/open` | List available showcases or import their preserved native fixture |
 | `GET /api/projects/:id` | Read the working or requested immutable revision; `tree=1` returns an outline |
 | `POST /api/projects/:id/transactions/preview` | Validate operations and return effects and digest |
@@ -70,6 +72,9 @@ Mutations require the exact local Origin and Host, `Content-Type: application/js
 | `POST /api/projects/:id/qa` | Run Creative QA on a revision |
 | `GET /api/projects/:id/render` | Lower assets and return preview identity |
 | `GET/POST /api/projects/:id/review` | Create/read scoped requests and candidates, promote, or discard |
+| `GET /api/projects/:id/events` | Localhost-only SSE stream of `project-updated` revision and candidate snapshots; at most 16 concurrent streams |
+
+The SSE endpoint watches project revisions and the shared review journal, debounces bursts for 150 ms, and sends a `: ping` comment every 25 seconds. Event data contains `revisionId`, `contentHash`, `pendingReviewCount`, and `latestCandidateId`. Disconnecting immediately closes its watchers and timers. Local Studio uses `EventSource` for immediate refreshes and candidate inspection, with 5-second polling as a fallback; the hosted static sandbox does not connect. Creation handoffs and active review requests provide **Copy MCP prompt** buttons.
 
 Removed provider, intake, free-pack/chat composition, automatic translation, and legacy composition routes return the normal unknown-route response. Store changes use ordinary native transactions.
 
@@ -85,10 +90,10 @@ The browser presents baseline/candidate previews and accept/discard controls. Ac
 
 ## QA, exports, and saved content
 
-Creative QA checks static audio/text rules and exercises 320×568, 390×844, 768×1024, and 844×390 layouts and primary input. Review candidates use standalone-browser QA; network acceptance remains an export concern. `tora_qa` can also capture motion filmstrips and optional WebM footage. Inspect real full-size screenshots and playback, not only contact sheets.
+Creative QA checks static audio/text rules and exercises 320×568, 390×844, 768×1024, and 844×390 layouts and primary input. Review candidates use standalone-browser QA; network acceptance remains an export concern. `tora_qa` saves screenshots, contact sheets, and optional motion filmstrips/WebM footage under `outputDir` and returns only the JSON report by default. Pass `includeImages:true` to opt in to appending labeled inline MCP `image` blocks for `screenshots/contact-sheet.png`, `screenshots/filmstrip-interaction.png`, and `screenshots/filmstrip-end-card.png` when present (capped at 1,500,000 base64 bytes total). Inspect real full-size screenshots and playback, not only contact sheets.
 
 The seven network targets are Unity Ads, AppLovin, Meta, Google Ads, ironSource/LevelPlay, Mintegral, and TikTok. Network exports run Creative QA and independent Rust artifact inspection on the exact delivered bytes. Google, Mintegral, and TikTok use deterministic ZIPs. `fitTargetBudget:true` re-optimizes from retained masters without changing the stored revision. `confirmReviewed` is forwarded only when explicitly supplied.
 
-Showcase demos import preserved editable native fixtures from `source/showcase`; large fixtures and asset packs are excluded from the lean package and unavailable demos stay hidden. Existing saved projects, legacy gameplay behaviors, specialized QA playthroughs, and supported variant overlays remain intact. The Rust verifier remains an independent offline check even where JS has equivalent validation.
+Showcase demos import preserved editable native fixtures from `source/showcase`; large fixtures and asset packs are excluded from the lean package and unavailable demos stay hidden. Existing saved projects, legacy gameplay behaviors, specialized QA playthroughs, and supported variant overlays remain intact. The Rust verifier remains an independent offline check even where JS has equivalent validation. `network-rules/mintegral-appgrowth-single-html.json` is retained solely as a `rule-checker` unverified-rules test fixture.
 
 Engineering verification, AI visual inspection, human approval, physical-device testing, and official ad-network acceptance are separate statuses.

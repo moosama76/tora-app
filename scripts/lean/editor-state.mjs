@@ -5,7 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import process from 'node:process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {assertStorePath} from './native/store-path.mjs';
-import {resolveEditorStateDir} from './runtime-paths.mjs';
+import {resolveEditorStateDir,resolveWorkspaceRoot} from './runtime-paths.mjs';
 
 const sharedQueues=new Map();
 
@@ -20,7 +20,13 @@ export class EditorState{
   this.store=store;
   this.lockTimeoutMs=lockTimeoutMs;
   this.staleLockMs=staleLockMs;
-  this.directory=directory?resolve(directory):resolveEditorStateDir(store?.workspaceRoot);
+  const canonicalDefaultStore=resolve(resolveWorkspaceRoot(store?.workspaceRoot),'.tora/native-projects');
+  const isDefaultStore=!store?.root||resolve(store.root)===canonicalDefaultStore;
+  this.directory=directory
+   ?resolve(directory)
+   :isDefaultStore
+    ?resolveEditorStateDir(store?.workspaceRoot)
+    :resolve(store.root,'.editor-state');
  }
  async readRevisionJournal(id){
   let state;

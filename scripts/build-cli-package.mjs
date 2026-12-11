@@ -28,10 +28,11 @@ const STATIC_COPY_PATHS=[
   'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-staging','compiler','concurrency','contracts','creative-qa','cube-maze','demos','document',
   'export-budget','html','local-bundle','mcp-server','media-validate','native-bin','network-targets','outcome-playthrough','pixel-text',
   'project-bundle','project-index','qa-adapters','quick-edit','remote-cc0-fetcher','review','schema','schema-vocabulary','service','scope',
-  'starters','store-path','variant-adapters','variants-core','variants','win-cues','zip',
+  'starters','store-path','three-prune-plugin','variant-adapters','variants-core','variants','win-cues','zip',
  ].map(name=>`scripts/lean/native/${name}.mjs`),
  'scripts/lean/native/document.d.mts',
  'scripts/lean/native/modules',
+ 'scripts/lean/native/qa',
  'packages/creative-project/src/native-structural.mjs',
  'packages/creative-project/project-v21.schema.json',
  'crates/packer/trusted',
@@ -59,11 +60,19 @@ const STARTER_CC0_FILES=[
  'assets/kenney-harvest/audio/victory.wav',
  'assets/kenney-harvest/source/music-jingles/OGG/jingles_NES/jingles_NES03.ogg',
  'assets/kenney-harvest/source/music-jingles/OGG/jingles_PIZZA/jingles_PIZZA03.ogg',
+ 'assets/kenney-harvest/source/tiny-farm/License.txt',
+ 'assets/kenney-harvest/imported/Tiles/tile_0047.png',
+ 'assets/kenney-harvest/imported/Tiles/tile_0008.png',
+ 'assets/kenney-harvest/imported/Tiles/tile_0032.png',
+ 'assets/kenney-harvest/imported/Tiles/tile_0044.png',
+ 'assets/kenney-harvest/imported/Tiles/tile_0020.png',
+ 'assets/kenney-harvest/imported/Tiles/tile_0055.png',
  'assets/free-audio/arcade-pop/source/INFO.txt',
  'assets/free-audio/arcade-pop/audio/ambient.wav',
  'assets/free-audio/arcade-pop/audio/reward.wav',
  'assets/free-audio/arcade-pop/audio/win.wav',
  'assets/free-audio/arcade-pop/audio/loss.wav',
+ 'assets/free-audio/casual-warm/audio/win.wav',
 ];
 
 async function dirSize(path){
@@ -202,7 +211,7 @@ export async function buildCliPackage({
  version,
 }={}){
  const rootPkg=JSON.parse(await readFile(resolve(ROOT,'package.json'),'utf8'));
- const pkgVersion=version??rootPkg.version??'0.3.2';
+ const pkgVersion=version??rootPkg.version??'0.4.0';
  const cliDir=resolve(outRoot,'tora');
  await rm(outRoot,{recursive:true,force:true});
  await mkdir(cliDir,{recursive:true});

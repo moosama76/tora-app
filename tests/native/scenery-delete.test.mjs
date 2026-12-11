@@ -49,10 +49,10 @@ test('residents and cats still collide, score and despawn after deleting glow an
  for(const [type,points]of [['resident',1],['cat',2]])for(const project of [original,edited]){const state=runCatch(project,type);assert.equal(state.variables.score,points,type+' awards score');assert.equal(state.variables.mistakes,0);assert.equal(state.instances.length,0,type+' despawns after catch');assert.deepEqual(state.diagnostics,[]);}
 });
 
-test('packaged rescue still catches through real pointer drag after scenery deletion',async()=>{
- const {mkdir,mkdtemp,writeFile}=await import('node:fs/promises'),{resolve}=await import('node:path'),{pathToFileURL}=await import('node:url'),{chromium}=await import('playwright'),{compileNative}=await import('../../scripts/lean/native/compiler.mjs');
+test('packaged rescue still catches through real pointer drag after scenery deletion',async t=>{
+ const {mkdir,mkdtemp,rm,writeFile}=await import('node:fs/promises'),{resolve}=await import('node:path'),{env}=await import('node:process'),{pathToFileURL}=await import('node:url'),{chromium}=await import('playwright'),{compileNative}=await import('../../scripts/lean/native/compiler.mjs');
  const project=removeScenery(await rescueProject()).project,assets=await rescueAssets(),artifact=await compileNative(project,{assets:project.assets.map(asset=>({...asset,data:assets.find(candidate=>candidate.id===asset.id).data}))});
- await mkdir('reports',{recursive:true});const output=await mkdtemp(resolve('reports/scenery-delete-')),file=resolve(output,'playable.html');await writeFile(file,artifact.html);
+ await mkdir('reports',{recursive:true});const output=await mkdtemp(resolve('reports/scenery-delete-')),file=resolve(output,'playable.html');if(env.KEEP_EVIDENCE!=='1')t.after(()=>rm(output,{recursive:true,force:true}));await writeFile(file,artifact.html);
  const browser=await chromium.launch(),context=await browser.newContext({viewport:{width:650,height:840},recordVideo:{dir:resolve(output,'video'),size:{width:650,height:840}}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  try{
   await page.goto(pathToFileURL(file).href);await page.waitForFunction(()=>globalThis.toraRuntime?.state().instances.length>0);

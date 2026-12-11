@@ -71,5 +71,5 @@ export function exportBudget(project,assets,runtime,networkTarget,htmlBytes,tota
  const perDocument={...project,assets:assets.map(asset=>({...asset,...(asset.data!==undefined?{data:''}:{})}))};
  const projectJsonBytes=Buffer.byteLength(JSON.stringify(perDocument).replaceAll('<','\\u003c'));
  const base64OverheadBytes=perAsset.reduce((sum,row)=>sum+row.encodedBytes-row.rawBytes,0);
- return {runtimeJsBytes,projectJsonBytes,base64OverheadBytes,images2dBytes:rawFor('image/'),models3dBytes:rawFor('model/'),audioBytes:rawFor('audio/'),htmlBytes,wrapperBytes:htmlBytes-encodedBytes-projectJsonBytes-runtimeJsBytes,totalBytes,targetLimitBytes:networkTarget.maxBytes,headroomBytes:networkTarget.maxBytes===null?null:networkTarget.maxBytes-totalBytes,perAsset};
+ return {runtimeJsBytes,projectJsonBytes,base64OverheadBytes,images2dBytes:rawFor('image/'),models3dBytes:rawFor('model/'),audioBytes:rawFor('audio/'),fontBytes:rawFor('font/'),htmlBytes,wrapperBytes:htmlBytes-encodedBytes-projectJsonBytes-runtimeJsBytes,totalBytes,targetLimitBytes:networkTarget.maxBytes,headroomBytes:networkTarget.maxBytes===null?null:networkTarget.maxBytes-totalBytes,perAsset};
 }

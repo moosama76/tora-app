@@ -3,12 +3,12 @@ import {createHash} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
 import {fileURLToPath,URL} from 'node:url';
-import {safeFile} from './assets.mjs';
-import {validateGlbHeader,validateMp3,validateToraMesh} from './media-validate.mjs';
+import {safeFile,verifyImageSignature} from './assets.mjs';
+import {validateGlbHeader,validateMp3,validateToraMesh,validateWoff2} from './media-validate.mjs';
 
 const workspaceRoot=fileURLToPath(new URL('../../../',import.meta.url));
 const planPacks=['kenney-harvest','kenney-space-salvage','kenney-sports','kenney-racing','kenney-food-starter','tora-golf','tora-traffic'];
-const mediaMimes=new Set(['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary']);
+const mediaMimes=new Set(['image/png','image/jpeg','image/webp','audio/wav','audio/mpeg','font/woff2','model/tora-mesh','model/gltf-binary']);
 const assetSources=new Set(['studio-assets','hybrid-free','free-licensed']);
 const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
 
@@ -18,6 +18,9 @@ function contained(root,path){
  return absolute;
 }
 function imageDimensions(bytes,mime){
+ if(mime==='image/webp'){
+  const {width,height}=verifyImageSignature(bytes,mime);return {width,height};
+ }
  if(mime==='image/png'&&bytes.length>=24&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){
   return {width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)};
  }
@@ -49,16 +52,18 @@ function wavMetadata(bytes){
 }
 export function inspectMedia(bytes,mime){
  const result={mime,bytes:bytes.length,sha256:digest(bytes)};
- if(mime==='image/png'||mime==='image/jpeg')Object.assign(result,imageDimensions(bytes,mime)??{});
+ if(mime==='image/png'||mime==='image/jpeg'||mime==='image/webp')Object.assign(result,imageDimensions(bytes,mime)??{});
  else if(mime==='audio/wav')Object.assign(result,wavMetadata(bytes));
  else if(mime==='audio/mpeg')Object.assign(result,validateMp3(bytes));
  else if(mime==='model/tora-mesh')Object.assign(result,validateToraMesh(bytes));
  else if(mime==='model/gltf-binary')Object.assign(result,validateGlbHeader(bytes));
+ else if(mime==='font/woff2')Object.assign(result,validateWoff2(bytes));
  return result;
 }
 function mediaKind(mime){
  if(mime.startsWith('image/'))return 'sprite';
  if(mime.startsWith('audio/'))return 'audio';
+ if(mime.startsWith('font/'))return 'font';
  return 'mesh';
 }
 function semanticTags(sourceId,path,file={}){
@@ -88,7 +93,7 @@ export class AssetCatalog{
   this.root=resolve(root);this.catalogPath=catalogPath;this.packNames=packNames;this.entries=new Map();this.loaded=false;
  }
  async addFile({source,file,packRoot}){
-  const inferred={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.wav':'audio/wav','.mp3':'audio/mpeg','.t3d':'model/tora-mesh','.glb':'model/gltf-binary'}[extname(file.file??'').toLowerCase()];file={...file,mime:file.mime??inferred};
+  const inferred={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.wav':'audio/wav','.mp3':'audio/mpeg','.woff2':'font/woff2','.t3d':'model/tora-mesh','.glb':'model/gltf-binary'}[extname(file.file??'').toLowerCase()];file={...file,mime:file.mime??inferred};
   if(!mediaMimes.has(file.mime)||!file.file||!file.sha256&&!file.sourceHash)return;
   let absolutePath;
   try{absolutePath=contained(this.root,packRoot?resolve(packRoot,file.file):file.file);}catch{return;}
@@ -98,7 +103,7 @@ export class AssetCatalog{
   if(this.entries.has(catalogId))return;
   let bytes,info;
   try{
-   const details=await stat(absolutePath);if(!details.isFile()||details.size>700000)return;
+   const details=await stat(absolutePath);if(!details.isFile()||details.size>(file.mime==='font/woff2'?256000:700000))return;
    bytes=await safeFile(absolutePath);info=inspectMedia(bytes,file.mime);
   }catch{return;}
   const declared=file.sha256??file.sourceHash;
@@ -157,7 +162,7 @@ export class AssetCatalog{
  }
  summary(){
   const entries=[...this.entries.values()],families=new Set(entries.filter(entry=>entry.kind==='sprite'||entry.kind==='mesh').map(entry=>entry.styleFamily));
-  return {assets:entries.length,sprites:entries.filter(entry=>entry.kind==='sprite').length,audio:entries.filter(entry=>entry.kind==='audio').length,meshes:entries.filter(entry=>entry.kind==='mesh').length,styleFamilies:[...families].sort()};
+  return {assets:entries.length,sprites:entries.filter(entry=>entry.kind==='sprite').length,audio:entries.filter(entry=>entry.kind==='audio').length,fonts:entries.filter(entry=>entry.kind==='font').length,meshes:entries.filter(entry=>entry.kind==='mesh').length,styleFamilies:[...families].sort()};
  }
  async bytes(id){const [entry]=this.get([id]);return safeFile(entry.absolutePath);}
 }

@@ -11,7 +11,7 @@ Every playable ad authored with Tora MUST be created, edited, QA'd, and exported
 1. Read the production, playable, win/CTA, and UI briefs returned with this guide. They remain authoritative.
 2. Discover exact contracts before editing. Use `tora_capabilities({packs:[...]})` for only the mechanics you need. Use `tora_brief({packs:[...]})` for the matching guides. `full:true` returns the complete authoring reference.
 3. Create or inspect a project and retain its exact `{revisionId,contentHash}`. Build edits as `tora-transaction-1` operations. Preview them, review effects and dependency removals, list every intended changed record in `scope`, then commit the exact preview digest. Reinspect stale revisions rather than replaying edits.
-4. Use sourced assets with verified commercial-use rights. Keep one visual style family per playable; audio may use a separate compatible family. Preserve source URLs, authors, licenses, original paths, and hashes. Upload through the asset operation.
+4. Use assets with clear commercial-use rights — studio uploads, custom/generated assets, or verified third-party/CC0 libraries. Keep one visual style family per playable; audio may use a separate compatible family. Preserve provenance, rights, and hashes, and upload through the asset operation.
 5. Render, run Creative QA, export, and inspect actual packaged screenshots and motion. Automated QA is not human visual approval, device testing, campaign-effectiveness evidence, or official network acceptance.
 
 ## Transaction and delivery essentials
@@ -28,13 +28,13 @@ Every playable ad authored with Tora MUST be created, edited, QA'd, and exported
 
 | Pack | Load for |
 |---|---|
-| `core` | Always included: visual contracts, layout, tap/drag/motion, colliders, timers, animation, emitters, audio, camera, meters, variables, and common actions |
-| `drag-gestures` | Drop zones, item merge/swap semantics, swipe input, hold charge, pointer/drag/contact-end events |
+| `core` | Always included: visual contracts, layout, tap/drag/motion, colliders, timers, single and sequenced animation, emitters, audio, camera, meters, variables, and common actions |
+| `drag-gestures` | Drop zones, merge grids, item merge/swap semantics, swipe input, hold charge, pointer/drag/contact-end events |
 | `entities-targeting` | Per-instance state, deterministic random values, steering, launch targeting, instance actions and comparisons |
 | `canvas-physics` | Erase masks, drawn strokes, 2D bodies, aim/capture/oscillation, distance joints, slicing and mask events |
 | `match-board` | Match-3 boards and tiles, match outcomes, board reset/hint/asset actions |
 | `path-network` | Node/edge routing, agents, gates, path events and actions |
-| `3d` | 3D stages, meshes, 3D physics, aiming, capture, and oscillation |
+| `3d` | 3D stages, meshes, lane/crowd runners and gates, 3D physics, aiming, capture, and oscillation |
 
 Pack guides are intentionally concise. Exact property descriptors, bounds, defaults, operations, limits, conditions, variable types, and targets come from the capability registry rather than prose examples.
 
@@ -43,6 +43,14 @@ Pack guides are intentionally concise. Exact property descriptors, bounds, defau
 Existing Crop Sort projects remain editable native documents. Each crop has a `drag` tag, its matching crate has a one-capacity `drop-zone` with `acceptTags` and `onOccupied:"reject"`, correct drops snap and score through `dragDrop`, and rejected drops use `returnToOrigin`. Idle drag guidance, responsive layouts, licensed audio, win and timeout scenes, and Store CTAs are preserved in `source/fixtures/crop-sort.tora.json`.
 
 The sorting compatibility adapter supplies overlay-compatible `shorter-hook`, `easier-win`, and `high-contrast-cta` variant pieces. The easier preset changes the timer, initial time, and meter range together. QA plays all three real pointer drags and prepares timeout with a real rejected drag. Production editing and review use generic native operations rather than concept builders or game-specific review fields.
+
+## Animation sequences and asset slots
+
+`animation-sequence` plays 1–16 ordered keyframe steps. Each step declares `property`, `to`, and `seconds`, with optional `from`, `fromCurrent`, `delay`, and `easing` (`linear`, `ease-in`, `ease-out`, `ease-in-out`, or `back-out`). `from` defaults to 0; `fromCurrent` captures the live property when that step begins and cannot be combined with `from`. Delays hold the step's starting value. `loop:true` restarts after the last step. `animate` and `stopAnimation` accept both `animation` and `animation-sequence` behavior IDs. Every completed cycle emits `animationComplete` with that sequence's `behaviorId`. Property ownership matches single animations: Z/rotation/scaleZ properties require `native.mesh3d.v1`, and `fromCurrent` is limited to the supported live position, rotation, and opacity fields.
+
+`merge-grid.mjs` also exports `createAnimationSequence` for deterministic standalone playback through injected property `read`/`write` callbacks.
+
+Assets may use `image/webp` anywhere an image MIME is accepted, including mesh texture overrides. `native.text.v1` and `native.button.v1` accept `{slotId:'font',assetId}` only when that asset is `font/woff2`; their `source` slot accepts `image/*` or `audio/*` assets. `setAsset` can target the `font` slot on those same contracts. Embedded font delivery records are capped at 256,000 bytes. The runtime registers the font from embedded bytes without a Blob URL and retains the authored `fontFamily` as fallback.
 
 ## Core authoring limits and safety
 

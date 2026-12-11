@@ -8,4 +8,12 @@ Use `swipe-input` for four-direction gestures, `hold-charge` to integrate a decl
 
 Use `moveToComponent` and `returnToOrigin` for deterministic eased movement. `spawnAt` can target self, other, midpoint, pointer, or the authored target. Keep legacy defaults when optional targeting fields are unnecessary.
 
+## Merge grids
+
+Attach one `merge-grid` to a live `native.group.v1`. The board has `rows`/`columns` (each 1–6), local `cellWidth`/`cellHeight`, optional `gapPx`, and `maxTier` (2–12). `tierPrototypeIds` must contain exactly one distinct, same-scene 2D prototype per tier, ordered from tier 1 through `maxTier`. Optional `scoreVariableId`, `highestTierVariableId`, and `occupiedCountVariableId` must reference numeric variables.
+
+Dropping onto an empty cell moves the tile. Dropping onto a different tier swaps the two tiles. Dropping onto the same tier below `maxTier` atomically removes both sources, creates the next tier in the target cell, adds `2 ** (newTier - 1)` to the score, and emits `gridMerge`. Equal max-tier tiles do not merge. Invalid drops and equal max-tier drops snap back. Reaching `maxTier` emits `gridMaxTier`; filling every cell emits `gridFull`. These event records use `behaviorId` for the grid behavior.
+
+Use `{kind:'spawnInGrid',behaviorId,tier?}` to spawn tier 1 (or an explicit valid tier) in the first empty row-major cell. A full board returns no spawn. `merge-grid.mjs` exposes deterministic `createMergeGrid` helpers for cell hit testing, moves, swaps, merges, snapshots, and reset; native instance allocation and variable/event dispatch are injectable.
+
 Creative QA recognizes real drag/drop, swipe, and hold gestures. Still inspect touch feel, occupied-slot feedback, snap animation, reset behavior, and small-phone target sizes in the packaged result.

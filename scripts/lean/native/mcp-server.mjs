@@ -2,14 +2,14 @@
 import process from 'node:process';
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {lstat,readFile,readdir,stat} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {resolve} from 'node:path';
+import {resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ProjectStore} from '../project-store.mjs';
 import {EditorState} from '../editor-state.mjs';
 import {NativeService} from './service.mjs';
-import {NativeAgentTools} from './agent-tools.mjs';
+import {buildInspectTree,NativeAgentTools} from './agent-tools.mjs';
 import {packageVersion} from './native-bin.mjs';
 import {fetchCc0Properties,pivotMode,stageCc0ItemSchema} from './cc0-inputs.mjs';
 import {availablePacks,capabilities,capabilitiesForPacks,capabilitySummary,compactCapabilities} from './contracts.mjs';
@@ -25,7 +25,7 @@ import {PACKAGE_ROOT,defaultStoreRoot,resolveWorkspaceRoot} from '../runtime-pat
 
 const string={type:'string'},boolean={type:'boolean'},integer={type:'integer'},strings={type:'array',items:string};
 const expected={type:'object',properties:{revisionId:string,contentHash:string},required:['revisionId','contentHash'],additionalProperties:false};
-const assetSchema={type:'object',properties:{id:string,mime:{type:'string',enum:['image/png','image/jpeg','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary','model/gltf+json','model/obj']},data:string,sourceHash:string,useOriginal:boolean,maxTextureSide:integer,preserveGeometry:boolean,targetTriangles:integer,rights:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['id','mime','rights'],additionalProperties:false};
+const assetSchema={type:'object',properties:{id:string,mime:{type:'string',enum:['image/png','image/jpeg','image/webp','font/woff2','audio/wav','audio/mpeg','model/tora-mesh','model/gltf-binary','model/gltf+json','model/obj']},data:string,sourceHash:string,useOriginal:boolean,maxTextureSide:integer,preserveGeometry:boolean,targetTriangles:integer,rights:string,optimize:{type:'string',enum:['auto','lossless','none']},preserveResolution:boolean},required:['id','mime','rights'],additionalProperties:false};
 const sliceGridSchema={type:'object',properties:{cols:integer,rows:integer,margin:integer,spacing:integer,trimCells:boolean,skipEmpty:boolean,maxFrames:integer,outputMode:{type:'string',enum:['frames','strip']}},required:['cols','rows'],additionalProperties:false};
 const prepItemSchema={type:'object',properties:{filePath:string,sourceId:string,outputPrefix:string,rights:string,styleFamily:string,mode:{type:'string',enum:['auto','lossless','none']},maxTextureSide:integer,preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,preserveNodes:strings,targetTriangles:integer,targetBytes:integer,targetHeightMeters:{type:'number'},pivotMode,upAxis:{type:'string',enum:['auto','y','z']},crop:{type:'array',items:integer},trim:boolean,alphaThreshold:integer,paddingPx:integer,resize:{type:'array',items:integer},maxSide:integer,allowDeform:boolean,sliceGrid:sliceGridSchema},additionalProperties:false};
 
@@ -42,10 +42,10 @@ define('list_assets','Search verified local and cached CC0 assets with dimension
 define('fetch_cc0_pack','Fetch, license-verify, optimize, and cache one allowlisted Kenney, Quaternius, or OpenGameArt CC0 pack into the active workspace cache. Supports 2D, audio, and bounded 3D model preparation.',fetchCc0Properties,['sourceUrl']);
 define('stage_cc0_assets','Stage up to 32 verified local or cached remote CC0 assets into a project in one atomic revision with server-enforced provenance and single visual style family.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
 define('prep_assets','Prepare directory-based OBJ/glTF/GLB models with local dependencies, or prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
-define('upload_assets','Batch upload and optimize up to 32 PNG/JPEG/WAV/MP3/mesh assets in one atomic revision. Prefer workspace filePath (avoids the 12 MiB MCP frame limit) or supply base64 data / retained sourceHash.',{id:string,expected,items:{type:'array',items:{type:'object',properties:{filePath:string,asset:assetSchema},required:['asset'],additionalProperties:false}}},['id','expected','items']);
+define('upload_assets','Batch upload and optimize up to 32 PNG/JPEG/WebP/WOFF2/WAV/MP3/mesh assets in one atomic revision. Prefer workspace filePath (avoids the 12 MiB MCP frame limit) or supply base64 data / retained sourceHash. Set preferWebp:true to opt in to WebP image candidates.',{id:string,expected,preferWebp:boolean,items:{type:'array',items:{type:'object',properties:{filePath:string,asset:assetSchema},required:['asset'],additionalProperties:false}}},['id','expected','items']);
 define('render','Write an HTML scene preview to output. Open it in a browser for visual inspection; this tool does not capture screenshots.',{id:string,revisionId:string,sceneId:string,output:string},['id','output']);
-define('qa','Run deterministic static, acoustic, four-viewport layout, primary-interaction, and motion filmstrip QA on a native revision. Pass recordVideo:true for an opt-in WebM clip or fitTargetBudget:true to verify a target-fitted export variant. A pass is engineering verification, not creative, device, or network acceptance.',{id:string,revisionId:string,output:string,target:{type:'string',enum:[...targets]},motionFilmstrip:boolean,recordVideo:boolean,fitTargetBudget:boolean,variantId:string,confirmReviewed:string},['id']);
-define('export','Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a batch of targets to outputDir, a pinned variant matrix, or an editable project bundle. Set fitTargetBudget:true to opt in to deterministic export-time budget fitting without mutating stored revisions. Network exports must pass Creative QA and Rust artifact inspection on the exact delivered artifact; project format exports the current working head. Passing QA is not visual, device, or network approval.',{id:string,revisionId:string,output:string,format:{type:'string',enum:['project']},target:{type:'string',enum:[...targets]},targets:{type:'array',items:{type:'string',enum:[...targets]}},variants:strings,variantId:string,outputDir:string,fitTargetBudget:boolean,confirmReviewed:string},['id']);
+define('qa','Run deterministic static, acoustic, four-viewport layout, primary-interaction, and motion filmstrip QA on a native revision. Screenshots and sheets are saved to outputDir; pass includeImages:true to attach triage contact sheets and filmstrips as inline MCP image blocks (opt-in, omitted by default). Pass recordVideo:true for an opt-in WebM clip or fitTargetBudget:true to verify a target-fitted export variant. A pass is engineering verification, not creative, device, or network acceptance.',{id:string,revisionId:string,output:string,target:{type:'string',enum:[...targets]},motionFilmstrip:boolean,recordVideo:boolean,fitTargetBudget:boolean,preferWebp:boolean,variantId:string,confirmReviewed:string,includeImages:boolean},['id']);
+define('export','Write standalone HTML, any of seven ad-network HTML/ZIP artifacts, a batch of targets to outputDir, a pinned variant matrix, or an editable project bundle. Set fitTargetBudget:true to opt in to deterministic export-time budget fitting without mutating stored revisions. Network exports must pass Creative QA and Rust artifact inspection on the exact delivered artifact; project format exports the current working head. Passing QA is not visual, device, or network approval.',{id:string,revisionId:string,output:string,format:{type:'string',enum:['project']},target:{type:'string',enum:[...targets]},targets:{type:'array',items:{type:'string',enum:[...targets]}},variants:strings,variantId:string,outputDir:string,fitTargetBudget:boolean,preferWebp:boolean,confirmReviewed:string},['id']);
 define('variants','List, materialize/diff, upsert, delete, or create preset creative variants. Locale variants require complete visible component, variable, and runtime-action translations.',{id:string,revisionId:string,action:{type:'string',enum:['list','diff','upsert','delete','preset']},variantId:string,variant:{type:'object'},expectedVariantRevision:integer,preset:string,label:string,language:string,texts:{type:'object'},actionTexts:{type:'object'},variables:{type:'object'},storeUrl:string,direction:{type:'string',enum:['auto','ltr','rtl']},text:string},['id','action']);
 define('history','Save, undo or redo against expected revision.',{id:string,expected,action:{type:'string',enum:['save','undo','redo']}},['id','expected','action']);
 define('review_claim','Claim a scoped editor review request. Returns its exact baseline, native record scopes, notes, frames, and any existing candidate.',{id:string,requestId:string},['id','requestId']);
@@ -61,6 +61,45 @@ function valid(value,schema){
 }
 
 const error=(id,code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
+const projectIdPattern=/^[a-z][a-z0-9-]{1,47}$/;
+const QA_INLINE_BASE64_LIMIT=1_500_000;
+const promptDescriptors=[
+ {name:'create-playable',description:'Create a complete editable Tora playable from a creative brief.',arguments:[{name:'brief',description:'Creative brief, audience, mechanic, visual direction, and Store destination.',required:true}]},
+ {name:'review-and-repair',description:'Claim a scoped Studio review request, inspect it, repair it, and propose a QA-checked candidate.',arguments:[{name:'id',description:'Tora project ID.',required:true},{name:'requestId',description:'Scoped review request UUID.',required:false}]},
+ {name:'localize-and-export-matrix',description:'Create checked locale variants and export a pinned network matrix.',arguments:[{name:'id',description:'Tora project ID.',required:true},{name:'locales',description:'Comma-separated locale codes.',required:true},{name:'targets',description:'Optional comma-separated network target IDs.',required:false}]},
+];
+const resourceTemplates=[
+ {uriTemplate:'tora://projects/{id}/tree',name:'Project scene tree',description:'Compact editable scene outline for a Tora project.',mimeType:'application/json'},
+ {uriTemplate:'tora://projects/{id}/review',name:'Project review journal',description:'Scoped review requests, candidates, and current revision identity.',mimeType:'application/json'},
+ {uriTemplate:'tora://projects/{id}/qa/latest',name:'Latest Creative QA report',description:'Most recent stored Creative QA report for a Tora project.',mimeType:'application/json'},
+];
+const promptText=(name,args)=>{
+ if(name==='create-playable')return `Create an editable Tora playable from this brief:\n\n${args.brief}\n\nRead tora_brief first, discover tora_capabilities, establish one coherent visual direction and asset plan, then use tora_create or tora_compose_starter and tora_edit. Include gameplay, win/timeout end cards, and a Store CTA. Run tora_qa (use includeImages:true if you want inline triage sheets), inspect full-size visual evidence, repair defects, and use tora_export. Preserve rights and provenance for studio, generated/custom, and third-party assets.`;
+ if(name==='review-and-repair')return `Review and repair Tora project ${args.id}${args.requestId?` using review request ${args.requestId}`:' using the current scoped review request'}. Read tora_brief, call tora_review_claim, inspect only the authorized baseline and records, and make native edits that address every note. Run tora_qa (pass includeImages:true if you want inline triage images) and inspect the visual evidence. Submit exactly one QA-checked candidate with tora_review_propose; never promote it automatically. Use tora_review_needs_scope if authorization is insufficient.`;
+ return `Localize Tora project ${args.id} for ${args.locales}. Read tora_brief and inspect the project. Use tora_variants to create complete visible-text and runtime-action translations for each locale, preserving the base revision. Run tora_qa for each relevant variant, inspect visual evidence, then use tora_export with a pinned targets/variants matrix${args.targets?` for ${args.targets}`:' after discovering network targets with tora_capabilities'}. Report verification separately from official network acceptance.`;
+};
+
+async function latestQaReport(store,id){
+ const root=resolve(store.root,id,'qa'),pending=[root],reports=[];let visited=0;
+ while(pending.length&&visited<256){
+  const directory=pending.shift();visited++;
+  let entries;try{entries=await readdir(directory,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')continue;throw error;}
+  for(const entry of entries){
+   if(entry.isSymbolicLink())continue;
+   if(entry.isDirectory()&&/^\.(stage|corrupt|artifact)-/.test(entry.name))continue;
+   const path=resolve(directory,entry.name);
+   if(entry.isDirectory())pending.push(path);
+   else if(entry.isFile()&&entry.name==='report.json')reports.push(path);
+  }
+ }
+ const stamped=(await Promise.all(reports.map(async path=>{
+  try{return {path,mtimeMs:(await stat(path)).mtimeMs};}
+  catch(error){if(error.code==='ENOENT')return null;throw error;}
+ }))).filter(Boolean);
+ stamped.sort((a,b)=>b.mtimeMs-a.mtimeMs||a.path.localeCompare(b.path));
+ for(const {path} of stamped){try{return JSON.parse(await readFile(path,'utf8'));}catch(error){if(error.code!=='ENOENT')continue;}}
+ return {status:'NOT_FOUND',projectId:id};
+}
 
 export function createMcpServer({
  workspaceRoot,
@@ -79,6 +118,30 @@ export function createMcpServer({
  const cc0Fetcher=remoteFetcher??new RemoteCc0Fetcher({workspaceRoot:ws,catalog:assetCatalog});
 
  let initialized=false,ready=false,briefRead=false;
+
+ function promptResult(params){
+  const name=params?.name,descriptor=promptDescriptors.find(item=>item.name===name);
+  if(!descriptor)throw Error('E_MCP_PROMPT_NOT_FOUND');
+  const args=params?.arguments??{};
+  if(!args||typeof args!=='object'||Array.isArray(args)||Object.values(args).some(value=>typeof value!=='string'))throw Error('E_MCP_ARGUMENT');
+  for(const argument of descriptor.arguments)if(argument.required&&(typeof args[argument.name]!=='string'||!args[argument.name].trim()))throw Error('E_MCP_ARGUMENT');
+  for(const key of ['id','requestId'])if(args[key]!==undefined&&(key==='id'?!projectIdPattern.test(args[key]):!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(args[key])))throw Error('E_MCP_ARGUMENT');
+  return {description:descriptor.description,messages:[{role:'user',content:{type:'text',text:promptText(name,args)}}]};
+ }
+ async function resourceResult(uri){
+  if(typeof uri!=='string')throw Error('E_MCP_URI');
+  let value;
+  if(uri==='tora://projects')value={projects:await store.list()};
+  else{
+   const match=/^tora:\/\/projects\/([^/]+)\/(tree|review|qa\/latest)$/.exec(uri);
+   if(!match||!projectIdPattern.test(match[1]))throw Error('E_MCP_URI');
+   const [,id,kind]=match;
+   if(kind==='tree')value=buildInspectTree(id,await service.read(id));
+   else if(kind==='review')value=await review.read(id);
+   else{await service.read(id);value={...await latestQaReport(store,id),projectId:id};}
+  }
+  return {contents:[{uri,mimeType:'application/json',text:JSON.stringify(value)}]};
+ }
 
  async function call(name,args){
   const tool=tools.find(t=>t.name===name);if(!tool)throw Error('E_MCP_UNKNOWN_TOOL');if(!valid(args,tool.inputSchema))throw Error('E_MCP_ARGUMENT');
@@ -118,7 +181,7 @@ export function createMcpServer({
     if(known.get(doc.name)===sha256)return {name:doc.name,path:doc.path,sha256,omitted:true};
     return doc;
    });
-   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Mandatory Tora-only authoring rule: author EVERY scene, component, behavior, event, win/lose end card, and exported playable inside Tora as an editable tora-native project via tora_create/tora_compose_starter, tora_edit, tora_qa, and tora_export. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or off-engine runtimes; if a requested mechanic is not supported by tora_capabilities, stop and report the exact Tora engine gap to the user instead of authoring off-engine HTML. Establish one coherent visual style and an asset plan before implementation. Use retained project assets or free third-party libraries with verified commercial-use license evidence, author, source URL, and source hashes. Keep visual assets within one style family; audio may use a separate compatible pack. Asset creation and image generation are outside this authoring workflow. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
+   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Mandatory Tora-only authoring rule: author EVERY scene, component, behavior, event, win/lose end card, and exported playable inside Tora as an editable tora-native project via tora_create/tora_compose_starter, tora_edit, tora_qa, and tora_export. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or off-engine runtimes; if a requested mechanic is not supported by tora_capabilities, stop and report the exact Tora engine gap to the user instead of authoring off-engine HTML. Establish one coherent visual style and an asset plan before implementation. Use retained project assets, studio uploads, generated/custom assets, or third-party/CC0 libraries with verified commercial-use rights and recorded provenance, author, source URL, and source hashes where applicable. Keep visual assets within one style family; audio may use a separate compatible pack. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
   }
   if(name==='tora_capabilities'){
    if(args.summary)return capabilitySummary();
@@ -180,7 +243,7 @@ export function createMcpServer({
    for(const item of args.items){
     if([item.filePath,item.asset?.data,item.asset?.sourceHash,item.asset?.useOriginal].filter(Boolean).length!==1)throw Error('E_MCP_ARGUMENT');
    }
-   const assets=args.items.map(item=>item.asset);
+   const assets=args.items.map(item=>args.preferWebp===true&&['image/png','image/jpeg','image/webp'].includes(item.asset.mime)?{...item.asset,preferWebp:true}:item.asset);
    const r=await service.uploadBatch(args.id,{expected:args.expected,assets},{workspaceRoot:ws,filePaths:args.items.map(item=>item.filePath)});
    return {status:'UPLOADED',assets:r.assets,expected:{revisionId:r.revisionId,contentHash:r.contentHash}};
   }
@@ -203,10 +266,24 @@ export function createMcpServer({
   const notification=!Object.hasOwn(request,'id');
   if(notification){if(request.method==='notifications/initialized'&&initialized)ready=true;return;}
   const {id,method}=request;
-  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:packageVersion(PACKAGE_ROOT)},capabilities:{tools:{}},instructions:'Use tora_brief before authoring. Follow current production rules and inspect actual visual output. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
+  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:packageVersion(PACKAGE_ROOT)},capabilities:{tools:{},resources:{},prompts:{}},instructions:'Use tora_brief before authoring. Follow current production rules and inspect actual visual output. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
   if(method==='ping')return {jsonrpc:'2.0',id,result:{}};
   if(!ready)return error(id,-32000,'Initialize first');
   if(method==='tools/list')return {jsonrpc:'2.0',id,result:{tools}};
+  if(['prompts/list','prompts/get','resources/list','resources/templates/list','resources/read'].includes(method)){
+   try{
+    let result;
+    if(method==='prompts/list')result={prompts:promptDescriptors};
+    else if(method==='prompts/get')result=promptResult(request.params);
+    else if(method==='resources/list')result={resources:[{uri:'tora://projects',name:'Tora projects',description:'Editable native projects in the shared local store.',mimeType:'application/json'}]};
+    else if(method==='resources/templates/list')result={resourceTemplates};
+    else result=await resourceResult(request.params?.uri);
+    return {jsonrpc:'2.0',id,result};
+   }catch(e){
+    const code=/^E_[A-Z0-9_]+$/.test(e.message)?e.message:e.code==='ENOENT'?'E_NATIVE_NOT_FOUND':'E_MCP_FAILED';
+    return error(id,['E_MCP_URI','E_MCP_ARGUMENT','E_MCP_PROMPT_NOT_FOUND'].includes(code)?-32602:-32000,code);
+   }
+  }
   if(method!=='tools/call')return error(id,-32601,'Method not found');
   try{
    const result=await call(request.params?.name,request.params?.arguments??{});
@@ -217,7 +294,35 @@ export function createMcpServer({
     for(const {noteId,data} of frames??[]){
      content.push({type:'text',text:'Frozen frame for note '+noteId},{type:'image',mimeType:'image/jpeg',data});
     }
-   }else content.push({type:'text',text:JSON.stringify(result)});
+   }else{
+    content.push({type:'text',text:JSON.stringify(result)});
+    if(request.params.name==='tora_qa'&&request.params.arguments?.includeImages===true&&result.outputDir){
+     let remaining=QA_INLINE_BASE64_LIMIT;
+     const outputRoot=resolve(result.outputDir);
+     const hasReportMedia=Array.isArray(result.contactSheets)||Array.isArray(result.motionFilmstrips);
+     const candidates=hasReportMedia?[
+      ...(result.contactSheets?.filter(sheet=>sheet?.state==='all'&&typeof sheet.path==='string').slice(0,1).map(sheet=>[sheet.path,'Creative QA contact sheet'])??[]),
+      ...(result.motionFilmstrips?.filter(strip=>strip?.kind==='interaction'&&typeof strip.path==='string').slice(0,1).map(strip=>[strip.path,'Creative QA interaction filmstrip'])??[]),
+      ...(result.motionFilmstrips?.filter(strip=>strip?.kind==='end-card'&&typeof strip.path==='string').slice(0,1).map(strip=>[strip.path,'Creative QA end-card filmstrip'])??[]),
+     ]:[
+      ['screenshots/contact-sheet.png','Creative QA contact sheet'],
+      ['screenshots/filmstrip-interaction.png','Creative QA interaction filmstrip'],
+      ['screenshots/filmstrip-end-card.png','Creative QA end-card filmstrip'],
+     ];
+     for(const [relPath,label]of candidates){
+      try{
+       const path=resolve(outputRoot,relPath);
+       if(!path.startsWith(outputRoot+sep))continue;
+       const info=await lstat(path);
+       const base64Bytes=4*Math.ceil(info.size/3);
+       if(!info.isFile()||!info.size||base64Bytes>remaining)continue;
+       const data=(await readFile(path)).toString('base64');
+       if(data.length>remaining)continue;
+       content.push({type:'text',text:label},{type:'image',mimeType:'image/png',data});remaining-=data.length;
+      }catch{/* Optional visual evidence does not change the QA result. */}
+     }
+    }
+   }
    return {jsonrpc:'2.0',id,result:{content}};
   }catch(e){
    const code=/^E_[A-Z0-9_]+$/.test(e.message)?e.message:'E_MCP_FAILED';

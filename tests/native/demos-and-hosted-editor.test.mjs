@@ -67,19 +67,22 @@ async function startStaticDir(dir, prefix = '') {
 
 test('local editor exposes all 4 Tora demos from intake, header menu, and direct ?project URLs', async t => {
   const root = await mkdtemp(resolve('reports/demo-editor-local-'));
-  t.after(() => rm(root, {recursive: true, force: true}));
-  const server = await createEditorServer({store: new ProjectStore(root), port: 0});
+  let server, browser;
   t.after(async () => {
-    server.closeAllConnections();
-    await new Promise(done => server.close(done));
+    await browser?.close();
+    if (server) {
+      server.closeAllConnections();
+      await new Promise(done => server.close(done));
+    }
+    await rm(root, {recursive: true, force: true});
   });
+  server = await createEditorServer({store: new ProjectStore(root), port: 0});
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   const listed = await globalThis.fetch(`${origin}/api/demos`).then(r => r.json());
   assert.deepEqual(listed.demos.map(d => d.id), DEMO_PROJECTS.map(d => d.id));
 
-  const browser = await chromium.launch({headless: true});
-  t.after(() => browser.close());
+  browser = await chromium.launch({headless: true});
   const errors = [];
   const page = await browser.newPage({viewport: {width: 1366, height: 860}});
   page.on('pageerror', err => errors.push(err.message));
@@ -118,11 +121,14 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
     t.skip('Run node scripts/build-pages-editor.mjs first to build dist/pages-editor');
     return;
   }
-  const host = await startStaticDir(pagesDir, '/tora/editor');
-  t.after(() => host.close());
+  let host, browser;
+  t.after(async () => {
+    await browser?.close();
+    await host?.close();
+  });
+  host = await startStaticDir(pagesDir, '/tora/editor');
 
-  const browser = await chromium.launch({headless: true});
-  t.after(() => browser.close());
+  browser = await chromium.launch({headless: true});
   const errors = [];
   const page = await browser.newPage({viewport: {width: 1366, height: 860}});
   page.on('pageerror', err => errors.push(err.message));

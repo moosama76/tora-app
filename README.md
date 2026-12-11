@@ -1,11 +1,11 @@
 # Tora — Local MCP-First Playable Ad Framework
 [![M8ven Score](https://m8ven.ai/badge/mcp/moosama76-tora-engine-cd3fcm?v=86d74ba3d885cd01144d1e74220cd1d2)](https://m8ven.ai/mcp/moosama76-tora-engine-cd3fcm?s=readme)
 
-**Build editable, responsive 2D & 3D HTML5 playable ads directly from Claude Code, OpenAI Codex, or Gemini CLI.**
+**Build editable, responsive 2D & 3D HTML5 playable ads directly from Claude Code, Cursor, OpenAI Codex, Gemini CLI, or OpenCode.**
 
 - **Fast Local Setup:** Install with `npx` using Node.js `>= 22`. Native binaries and headless Chromium set up automatically.
 - **Works With Your Existing AI Agent:** Connects locally over MCP — no cloud credit burn, no vendor lock-in, and your assets never leave your machine.
-- **Real Assets & Auto-Optimization:** Drop studio PNG/JPEG/WAV/MP3 files up to 8 MB or GLB/glTF/OBJ models up to 32 MiB, with delivery assets optimized to `<= 700 KB` and masters retained. Fetch CC0 2D, 3D, and audio assets with license receipts when the provider serves a verified download on an allowed origin. Search spans Kenney, Quaternius, and OpenGameArt. Quaternius packs hosted on external drives require manual workspace import.
+- **Flexible Assets & Auto-Optimization:** Use studio uploads, custom or generated assets, and verified third-party/CC0 libraries. Drop PNG/JPEG/WAV/MP3 files up to 8 MB or GLB/glTF/OBJ models up to 32 MiB, with delivery assets optimized to `<= 700 KB`, opt-in WebP support, embedded WOFF2 brand fonts, and masters retained. Fetch CC0 2D, 3D, and audio assets with license receipts when the provider serves a verified download on an allowed origin. Search spans Kenney, Quaternius, and OpenGameArt. Quaternius packs hosted on external drives require manual workspace import.
 - **Editable 2D & 3D Scene Graph:** Revision-checked, undoable scene documents instead of fragile throwaway HTML rewrites.
 - **Built-In Creative QA:** Automated 4-viewport mobile layout, audio unlock/level checks, 8-frame interaction motion filmstrips, and optional WebM capture.
 - **7 Free Ad-Network Exporters:** Unity Ads, AppLovin, Meta, Google Ads, ironSource / LevelPlay, Mintegral, and TikTok — all open source.
@@ -50,20 +50,22 @@ Run **one** setup command for the AI client you use:
 | AI Client | Command | What it configures |
 |---|---|---|
 | **Claude Code** | `npx @tora-editor/tora init --client claude-code` | `claude mcp add` (or `.mcp.json`) |
+| **Cursor** | `npx @tora-editor/tora init --client cursor` | `.cursor/mcp.json` |
 | **OpenAI Codex** | `npx @tora-editor/tora init --client codex` | `codex mcp add` |
 | **Gemini CLI** | `npx @tora-editor/tora init --client gemini` | `~/.gemini/settings.json` |
+| **OpenCode** | `npx @tora-editor/tora init --client opencode` | `opencode.json` |
 
 > Add `--dry-run` to preview config changes without writing files, or `--client print` to print the MCP JSON block manually.
 
 `tora init` automatically downloads/verifies the native binary, installs Playwright Chromium if missing, and merges `tora` into your MCP config without overwriting other servers (saving a `.bak` backup).
 
-Run `npx @tora-editor/tora doctor` to verify that the local Tora tools return their brief and capabilities. Once that check passes, reopen your AI client in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
-
-Verify your setup, then **restart your AI coding client**:
+Verify your local binary, Playwright Chromium, workspace paths, and MCP configs, then **restart your AI coding client**:
 
 ```bash
 npx @tora-editor/tora doctor
 ```
+
+Once `doctor` passes, reopen your AI client in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
 
 ### 3. Build by prompting your AI agent
 
@@ -85,7 +87,7 @@ Launch the local browser Studio UI anytime:
 npx @tora-editor/tora editor
 ```
 
-Open `http://127.0.0.1:8001/?view=new` to open or import projects, create either starter, test your builds at phone aspect ratios, upload assets visually, and pin scoped review notes for your external MCP agent. Tora runs no embedded model provider. The lean npm installation omits showcase asset packs; use the hosted showcase or a source checkout for demos.
+Open `http://127.0.0.1:8001/?view=new` to open or import projects, create any of six starters, test your builds at phone aspect ratios, upload assets visually, and pin scoped review notes. Creation chat saves a scoped MCP handoff containing the project and request IDs for your external agent; it does not call a model or store provider credentials. Local SSE updates surface new revisions and candidates as they arrive. The lean npm installation omits showcase asset packs; use the hosted showcase or a source checkout for demos.
 
 ---
 
@@ -115,7 +117,7 @@ npx @tora-editor/tora check tiktok.zip --network tiktok-ads-playable --confirm-r
 
 ## Built-In Showcase Demos
 
-Play all four demos in the hosted showcase or from a source checkout with `npm run dev:editor`:
+Play all five demos in the hosted showcase or from a source checkout with `npm run dev:editor`:
 
 | Demo | Engine Mode | Core Loop |
 |---|---|---|
@@ -123,6 +125,7 @@ Play all four demos in the hosted showcase or from a source checkout with `npm r
 | **Traffic Tycoon** | 2D Native + Path Economy | Tap-to-dispatch intersection management with path networks and escalating feedback |
 | **Mini Golf 3D** | 3D Native (`Stage3D` + `Physics3D`) | Drag-to-aim miniature golf with camera follow, bounces, capture zone, and celebration |
 | **Sky Blaster 3D** | 3D Native WebGL2 FPS | Aim, lock on, and clear flying security bots across floating sky islands |
+| **Vector Vault** | 3D Native Cube Maze | Orbit six cube faces and release 36 winding neon arrows before the timer expires |
 
 The `npx @tora-editor/tora editor` package stays lean by omitting these demo asset packs. Its Demos UI is hidden unless a demo is already materialized; no broken demo buttons are shown.
 

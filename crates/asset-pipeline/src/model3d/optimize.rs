@@ -30,18 +30,17 @@ enum ChannelKind {
 
 impl ChannelKind {
     fn merge(self, other: Self) -> Self {
-        if self == other {
-            self
-        } else {
-            Self::Mixed
-        }
+        if self == other { self } else { Self::Mixed }
     }
 }
 
 fn decode_data_uri(uri: &str) -> Result<(Vec<u8>, String)> {
-    let rest = uri
-        .strip_prefix("data:")
-        .ok_or_else(|| err("E_MODEL_EXTERNAL_DEPS", "external URI requires prep_assets / prep-3d"))?;
+    let rest = uri.strip_prefix("data:").ok_or_else(|| {
+        err(
+            "E_MODEL_EXTERNAL_DEPS",
+            "external URI requires prep_assets / prep-3d",
+        )
+    })?;
     let (meta, payload) = rest
         .split_once(',')
         .ok_or_else(|| err("E_MODEL_CORRUPT", "malformed data URI"))?;
@@ -54,7 +53,10 @@ fn decode_data_uri(uri: &str) -> Result<(Vec<u8>, String)> {
     if !is_b64 {
         return Err(err("E_MODEL_CORRUPT", "non-base64 data URI unsupported"));
     }
-    let clean: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let clean: String = payload
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
     let bytes = BASE64
         .decode(clean.as_bytes())
         .map_err(|_| err("E_MODEL_CORRUPT", "invalid base64 data URI"))?;
@@ -83,7 +85,11 @@ fn read_buffer_slice<'a>(
     Ok((slice, stride))
 }
 
-fn read_accessor_values(json: &Value, buffers: &[Vec<u8>], index: &Value) -> Result<(Vec<f32>, usize, usize)> {
+fn read_accessor_values(
+    json: &Value,
+    buffers: &[Vec<u8>],
+    index: &Value,
+) -> Result<(Vec<f32>, usize, usize)> {
     let a = glb::entry(glb::entries(json, "accessors")?, index)?;
     if a.get("sparse").is_some() {
         return Err(err("E_MODEL_UNSUPPORTED", "sparse accessors unsupported"));
@@ -106,7 +112,11 @@ fn read_accessor_values(json: &Value, buffers: &[Vec<u8>], index: &Value) -> Res
         _ => return Err(glb::invalid("invalid accessor type")),
     };
     let (bv_bytes, bv_stride) = read_buffer_slice(json, buffers, &a["bufferView"])?;
-    let stride = if bv_stride == 0 { size * items } else { bv_stride };
+    let stride = if bv_stride == 0 {
+        size * items
+    } else {
+        bv_stride
+    };
     let start = glb::offset(&a["byteOffset"])?;
     let count = glb::number(&a["count"])?;
     let normalized = a["normalized"].as_bool().unwrap_or(false);
@@ -164,7 +174,10 @@ fn import_gltf_document(
                 | "KHR_texture_transform"
                 | "KHR_materials_emissive_strength"
         ) {
-            return Err(err("E_MODEL_UNSUPPORTED", format!("required extension {name}")));
+            return Err(err(
+                "E_MODEL_UNSUPPORTED",
+                format!("required extension {name}"),
+            ));
         }
     }
 
@@ -222,7 +235,12 @@ fn import_gltf_document(
         let mime = match image::guess_format(&raw_bytes).map_err(|e| err("E_MODEL_TEXTURE", e))? {
             ImageFormat::Png => "image/png",
             ImageFormat::Jpeg => "image/jpeg",
-            _ => return Err(err("E_MODEL_TEXTURE", "only static PNG and JPEG textures supported")),
+            _ => {
+                return Err(err(
+                    "E_MODEL_TEXTURE",
+                    "only static PNG and JPEG textures supported",
+                ));
+            }
         };
         images.push(ImageData {
             bytes: raw_bytes,
@@ -258,7 +276,10 @@ fn import_gltf_document(
         let mut offset = [0.0_f32, 0.0];
         let mut scale = [1.0_f32, 1.0];
         let mut rotation = 0.0_f32;
-        if let Some(ext) = info.get("extensions").and_then(|e| e.get("KHR_texture_transform")) {
+        if let Some(ext) = info
+            .get("extensions")
+            .and_then(|e| e.get("KHR_texture_transform"))
+        {
             if let Some(arr) = ext.get("offset").and_then(Value::as_array)
                 && arr.len() == 2
             {
@@ -380,13 +401,21 @@ fn import_gltf_document(
             }
             let mode = prim.get("mode").and_then(Value::as_u64).unwrap_or(4);
             if mode != 4 {
-                return Err(err("E_MODEL_UNSUPPORTED", "only triangle list mode (4) supported"));
+                return Err(err(
+                    "E_MODEL_UNSUPPORTED",
+                    "only triangle list mode (4) supported",
+                ));
             }
             let attrs = prim["attributes"]
                 .as_object()
                 .ok_or_else(|| glb::invalid("missing attributes"))?;
-            let (pos_vals, vert_count, pos_items) =
-                read_accessor_values(json, &buffers, attrs.get("POSITION").ok_or_else(|| glb::invalid("missing POSITION"))?)?;
+            let (pos_vals, vert_count, pos_items) = read_accessor_values(
+                json,
+                &buffers,
+                attrs
+                    .get("POSITION")
+                    .ok_or_else(|| glb::invalid("missing POSITION"))?,
+            )?;
             if pos_items != 3 {
                 return Err(glb::invalid("POSITION must be VEC3"));
             }
@@ -414,11 +443,8 @@ fn import_gltf_document(
 
             let mut vertices = Vec::with_capacity(vert_count);
             for i in 0..vert_count {
-                let pos = ensure_finite_3([
-                    pos_vals[i * 3],
-                    pos_vals[i * 3 + 1],
-                    pos_vals[i * 3 + 2],
-                ])?;
+                let pos =
+                    ensure_finite_3([pos_vals[i * 3], pos_vals[i * 3 + 1], pos_vals[i * 3 + 2]])?;
                 let normal = norm_vals.as_ref().map(|(vals, _, _)| {
                     normalize_or_up([vals[i * 3], vals[i * 3 + 1], vals[i * 3 + 2]])
                 });
@@ -427,7 +453,12 @@ fn import_gltf_document(
                     .map(|(vals, _, _)| [vals[i * 2], vals[i * 2 + 1]]);
                 let color = col_vals.as_ref().map(|(vals, _, items)| {
                     if *items == 4 {
-                        [vals[i * 4], vals[i * 4 + 1], vals[i * 4 + 2], vals[i * 4 + 3]]
+                        [
+                            vals[i * 4],
+                            vals[i * 4 + 1],
+                            vals[i * 4 + 2],
+                            vals[i * 4 + 3],
+                        ]
                     } else {
                         [vals[i * 3], vals[i * 3 + 1], vals[i * 3 + 2], 1.0]
                     }
@@ -717,7 +748,8 @@ fn import_gltf_document(
                             let v0 = &raw_vals[base_v..base_v + stride];
                             let b0 = &raw_vals[(i * 3 + 2) * stride..(i * 3 + 3) * stride];
                             let a1 = &raw_vals[((i + 1) * 3) * stride..((i + 1) * 3 + 1) * stride];
-                            let v1 = &raw_vals[((i + 1) * 3 + 1) * stride..((i + 1) * 3 + 2) * stride];
+                            let v1 =
+                                &raw_vals[((i + 1) * 3 + 1) * stride..((i + 1) * 3 + 2) * stride];
                             for s in 1..sub_steps {
                                 let u = s as f32 / sub_steps as f32;
                                 let u2 = u * u;
@@ -729,7 +761,10 @@ fn import_gltf_document(
                                 out_t.push(raw_times[i] + dt * u);
                                 for c in 0..stride {
                                     out_v.push(
-                                        h00 * v0[c] + h10 * dt * b0[c] + h01 * v1[c] + h11 * dt * a1[c],
+                                        h00 * v0[c]
+                                            + h10 * dt * b0[c]
+                                            + h01 * v1[c]
+                                            + h11 * dt * a1[c],
                                     );
                                 }
                             }
@@ -804,7 +839,9 @@ fn compute_model_bounds(model: &SceneModel) -> ([f32; 3], [f32; 3]) {
         bmin: &mut [f32; 3],
         bmax: &mut [f32; 3],
     ) {
-        let Some(nd) = model.nodes.get(idx) else { return };
+        let Some(nd) = model.nodes.get(idx) else {
+            return;
+        };
         let world = mat4_mul(&parent, &node_matrix(nd));
         if let Some(m_idx) = nd.mesh
             && let Some(mesh) = model.meshes.get(m_idx)
@@ -842,7 +879,10 @@ pub(super) fn apply_mechanical_prep(
     let target_h = options.target_height_meters;
     let pivot = options.pivot_mode.as_deref().unwrap_or("origin");
     if !matches!(pivot, "origin" | "center" | "bottom-center") {
-        return Err(err("E_ASSET_REQUEST", "pivotMode must be origin, center, or bottom-center"));
+        return Err(err(
+            "E_ASSET_REQUEST",
+            "pivotMode must be origin, center, or bottom-center",
+        ));
     }
     if let Some(h) = target_h
         && (!h.is_finite() || h <= 0.0 || h > 1000.0)
@@ -1060,7 +1100,9 @@ fn merge_same_material_primitives(mesh: &mut MeshData) {
         }) {
             let base = target.vertices.len() as u32;
             target.vertices.extend(prim.vertices);
-            target.indices.extend(prim.indices.into_iter().map(|i| i + base));
+            target
+                .indices
+                .extend(prim.indices.into_iter().map(|i| i + base));
         } else {
             merged.push(prim);
         }
@@ -1076,9 +1118,13 @@ fn decode_image_rgba(bytes: &[u8]) -> Result<(RgbaImage, ImageFormat, bool)> {
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(96 * 1024 * 1024);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|e| err("E_MODEL_TEXTURE", e))?;
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| err("E_MODEL_TEXTURE", e))?;
     let has_icc = decoder.icc_profile().ok().flatten().is_some();
-    let orientation = decoder.orientation().map_err(|e| err("E_MODEL_TEXTURE", e))?;
+    let orientation = decoder
+        .orientation()
+        .map_err(|e| err("E_MODEL_TEXTURE", e))?;
     let mut img = DynamicImage::from_decoder(decoder).map_err(|e| err("E_MODEL_TEXTURE", e))?;
     img.apply_orientation(orientation);
     Ok((img.into_rgba8(), format, has_icc))
@@ -1107,9 +1153,9 @@ fn uniform_pixel(pixels: &RgbaImage) -> Option<[u8; 4]> {
 }
 
 fn is_flat_normal_map(pixels: &RgbaImage) -> bool {
-    pixels.pixels().all(|p| {
-        (p[0] as i32 - 128).abs() <= 1 && (p[1] as i32 - 128).abs() <= 1 && p[2] >= 253
-    })
+    pixels
+        .pixels()
+        .all(|p| (p[0] as i32 - 128).abs() <= 1 && (p[1] as i32 - 128).abs() <= 1 && p[2] >= 253)
 }
 
 fn encode_jpeg_quality(pixels: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
@@ -1243,7 +1289,8 @@ fn optimize_textures(
         }
 
         let (encoded_bytes, encoded_mime) = match (mode, kind) {
-            (OptimizeMode::Lossless, _) | (_, ChannelKind::Normal | ChannelKind::Orm | ChannelKind::Mixed) => {
+            (OptimizeMode::Lossless, _)
+            | (_, ChannelKind::Normal | ChannelKind::Orm | ChannelKind::Mixed) => {
                 let (png_bytes, enc) = best_png(&pixels)?;
                 if mode == OptimizeMode::Lossless
                     && kind == ChannelKind::Srgb
@@ -1279,6 +1326,7 @@ fn optimize_textures(
                             &OptimizeOptions {
                                 mode: OptimizeMode::Auto,
                                 preserve_resolution: true,
+                                allow_webp: false,
                             },
                         )?;
                         ops.push("tex:auto-image-pipeline".into());
@@ -1289,7 +1337,10 @@ fn optimize_textures(
                     }
                 }
             }
-            (OptimizeMode::None, _) => (model.images[old_idx].bytes.clone(), model.images[old_idx].mime.clone()),
+            (OptimizeMode::None, _) => (
+                model.images[old_idx].bytes.clone(),
+                model.images[old_idx].mime.clone(),
+            ),
         };
 
         let new_idx = new_images.len();
@@ -1331,7 +1382,9 @@ fn optimize_textures(
 fn normalize_quat_track(values: &mut [f32]) {
     let mut prev: Option<[f32; 4]> = None;
     for chunk in values.as_chunks_mut::<4>().0 {
-        let len = (chunk[0] * chunk[0] + chunk[1] * chunk[1] + chunk[2] * chunk[2] + chunk[3] * chunk[3]).sqrt();
+        let len =
+            (chunk[0] * chunk[0] + chunk[1] * chunk[1] + chunk[2] * chunk[2] + chunk[3] * chunk[3])
+                .sqrt();
         if len.is_finite() && len > 1e-8 {
             for v in chunk.iter_mut() {
                 *v /= len;
@@ -1404,13 +1457,21 @@ fn prune_animations(model: &mut SceneModel, ops: &mut Vec<String>) -> Result<()>
                 after += n;
                 continue;
             }
-            let eps = if track.path == AnimPath::Rotation { 5e-4_f32 } else { 1e-4_f32 };
+            let eps = if track.path == AnimPath::Rotation {
+                5e-4_f32
+            } else {
+                1e-4_f32
+            };
             // Collapse constant tracks (all keyframes match first keyframe within epsilon)
             let first = &track.values[0..stride];
             let all_same = (1..n).all(|i| {
                 let cur = &track.values[i * stride..(i + 1) * stride];
                 if track.path == AnimPath::Rotation {
-                    let dot = (first[0] * cur[0] + first[1] * cur[1] + first[2] * cur[2] + first[3] * cur[3]).abs();
+                    let dot = (first[0] * cur[0]
+                        + first[1] * cur[1]
+                        + first[2] * cur[2]
+                        + first[3] * cur[3])
+                        .abs();
                     (1.0 - dot.min(1.0)) <= eps * eps * 0.5
                 } else {
                     (0..stride).all(|c| (cur[c] - first[c]).abs() <= eps)
@@ -1514,7 +1575,11 @@ fn prune_animations(model: &mut SceneModel, ops: &mut Vec<String>) -> Result<()>
     Ok(())
 }
 
-fn collapse_unnamed_wrappers(model: &mut SceneModel, preserve_names: &BTreeSet<String>, preserve_named: bool) {
+fn collapse_unnamed_wrappers(
+    model: &mut SceneModel,
+    preserve_names: &BTreeSet<String>,
+    preserve_named: bool,
+) {
     // Protect nodes referenced by skins or animations as well as all named selectable nodes.
     let mut protected_indices: BTreeSet<usize> = BTreeSet::new();
     for skin in &model.skins {
@@ -1549,7 +1614,8 @@ fn collapse_unnamed_wrappers(model: &mut SceneModel, preserve_names: &BTreeSet<S
                         .as_ref()
                         .is_some_and(|n| preserve_named || preserve_names.contains(n));
                 if !child_locked {
-                    let combined = mat4_mul(&node_matrix(nd), &node_matrix(&model.nodes[child_idx]));
+                    let combined =
+                        mat4_mul(&node_matrix(nd), &node_matrix(&model.nodes[child_idx]));
                     model.nodes[child_idx].matrix = Some(combined);
                     model.roots[r_slot] = child_idx;
                     changed = true;
@@ -1606,10 +1672,12 @@ fn emit_glb(model: &SceneModel, quantize: bool) -> Result<Vec<u8>> {
         .iter()
         .filter(|n| n.mesh.is_some_and(|m| !skinned_meshes.contains(&m)))
         .count();
-    let can_quantize_pos = quantize && (model.nodes.len() + quantizable_mesh_nodes <= MODEL_MAX_NODES);
+    let can_quantize_pos =
+        quantize && (model.nodes.len() + quantizable_mesh_nodes <= MODEL_MAX_NODES);
 
     // Track per-mesh quantization AABB transform (center, half) if quantized
-    let mut mesh_quant_xform: Vec<Option<([f32; 3], [f32; 3])>> = Vec::with_capacity(model.meshes.len());
+    let mut mesh_quant_xform: Vec<Option<([f32; 3], [f32; 3])>> =
+        Vec::with_capacity(model.meshes.len());
     let mut meshes_json: Vec<Value> = Vec::with_capacity(model.meshes.len());
 
     for (mesh_idx, mesh) in model.meshes.iter().enumerate() {
@@ -1717,9 +1785,8 @@ fn emit_glb(model: &SceneModel, quantize: bool) -> Result<Vec<u8>> {
                     for v in &prim.vertices {
                         let n = normalize_or_up(v.normal.unwrap_or([0.0, 1.0, 0.0]));
                         for &val in &n {
-                            let q = (val.clamp(-1.0, 1.0) * 127.0)
-                                .round()
-                                .clamp(-127.0, 127.0) as i8;
+                            let q =
+                                (val.clamp(-1.0, 1.0) * 127.0).round().clamp(-127.0, 127.0) as i8;
                             n_buf.push(q as u8);
                         }
                         // 1-byte zero pad for glTF 2.0 4-byte vertex alignment (byteStride = 4)
@@ -1767,9 +1834,8 @@ fn emit_glb(model: &SceneModel, quantize: bool) -> Result<Vec<u8>> {
                     for v in &prim.vertices {
                         let uv = v.uv.unwrap_or([0.0, 0.0]);
                         for &val in &uv {
-                            let q = (val.clamp(0.0, 1.0) * 65535.0)
-                                .round()
-                                .clamp(0.0, 65535.0) as u16;
+                            let q =
+                                (val.clamp(0.0, 1.0) * 65535.0).round().clamp(0.0, 65535.0) as u16;
                             uv_buf.extend_from_slice(&q.to_le_bytes());
                         }
                     }
@@ -1857,7 +1923,8 @@ fn emit_glb(model: &SceneModel, quantize: bool) -> Result<Vec<u8>> {
                         q[0] = 255;
                     } else if sum != 255 {
                         let max_i = (0..4).max_by_key(|&i| q[i]).unwrap_or(0);
-                        q[max_i] = (i32::from(q[max_i]) + (255 - i32::from(sum))).clamp(0, 255) as u8;
+                        q[max_i] =
+                            (i32::from(q[max_i]) + (255 - i32::from(sum))).clamp(0, 255) as u8;
                     }
                     w_buf.extend_from_slice(&q);
                 }
@@ -2323,7 +2390,9 @@ pub(super) fn optimize_scene_model_with_cap(
     if !exact_mode
         && !options.preserve_geometry
         && options.target_triangles.is_none()
-        && best_attempt.as_ref().is_some_and(|(b, _)| b.len() > soft_target)
+        && best_attempt
+            .as_ref()
+            .is_some_and(|(b, _)| b.len() > soft_target)
         && let Some((tex_model, tex_ops)) = last_tex_model
     {
         let (base_tris, _) = count_stats(&tex_model);
@@ -2332,13 +2401,17 @@ pub(super) fn optimize_scene_model_with_cap(
             for ratio in [0.75_f32, 0.50, 0.35] {
                 let mut q_candidate = tex_model.clone();
                 let target_tris = ((base_tris as f32 * ratio).round() as u32).max(32);
-                let (b_t, a_t) = simplify::simplify_scene_model(&mut q_candidate, target_tris, err_ratio);
+                let (b_t, a_t) =
+                    simplify::simplify_scene_model(&mut q_candidate, target_tris, err_ratio);
                 if a_t < b_t {
                     let mut q_ops = tex_ops.clone();
                     q_ops.push(format!("qem:auto:{b_t}->{a_t}-tris"));
                     let glb_bytes = emit_glb(&q_candidate, quantize)?;
                     let len = glb_bytes.len();
-                    if best_attempt.as_ref().is_none_or(|(prev, _)| len < prev.len()) {
+                    if best_attempt
+                        .as_ref()
+                        .is_none_or(|(prev, _)| len < prev.len())
+                    {
                         best_attempt = Some((glb_bytes, q_ops));
                     }
                     if len <= soft_target {
@@ -2353,7 +2426,10 @@ pub(super) fn optimize_scene_model_with_cap(
     if bytes.len() > hard_cap_bytes {
         return Err(err(
             "E_NATIVE_ASSET_SIZE",
-            format!("optimized GLB {} bytes exceeds {hard_cap_bytes} byte limit", bytes.len()),
+            format!(
+                "optimized GLB {} bytes exceeds {hard_cap_bytes} byte limit",
+                bytes.len()
+            ),
         ));
     }
     let facts = validate_glb_with_limit(&bytes, hard_cap_bytes)?;

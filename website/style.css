@@ -14,9 +14,9 @@
   --muted: #4A5A73;
   --border: #0C162A;
   --border-soft: rgba(12, 22, 42, 0.16);
-  --coral: #FF5A4E;
-  --coral-hover: #E6483C;
-  --sun: #FFD449;
+  --coral: #EE4336;
+  --coral-hover: #D9362B;
+  --sun: #FCD946;
   --sun-hover: #F5C428;
   --mint-bg: #DDF7F0;
   --mint-ink: #0A5C54;
@@ -89,7 +89,7 @@ code {
   align-items: center;
   gap: 8px;
 }
-.brand img { height: 34px; width: auto; }
+.brand img { height: 38px; width: auto; }
 .nav {
   display: flex;
   align-items: center;
@@ -775,7 +775,7 @@ code {
   .nav > a:not(.btn) { display: none; }
   .nav { flex-wrap: nowrap; gap: 8px; }
   .topbar .btn { padding: 7px 11px; font-size: 12.5px; }
-  .brand img { height: 28px; }
+  .brand img { height: 32px; }
   .kicker-pill { white-space: normal; }
   .demo-actions { grid-template-columns: 1fr; }
 }
