@@ -24,6 +24,7 @@ const assets = new Map([
   ['/brand/mark.svg', ['brand/mark.svg', 'image/svg+xml']],
   ['/brand/tora-wordmark.svg', ['brand/tora-wordmark.svg', 'image/svg+xml']],
   ['/brand/tora-logo.png', ['brand/tora-logo.png', 'image/png']],
+  ['/brand/favicon.png', ['brand/favicon.png', 'image/png']],
 ]);
 
 export async function createEditorServer({store = new ProjectStore(), port = 0} = {}) {

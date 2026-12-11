@@ -483,7 +483,7 @@ if (nav) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0068E6">
 <title>Tora Editor — Live Playable Studio</title>
-<link rel="icon" href="./brand/tora-logo.png?v=v4" type="image/png">
+<link rel="icon" href="./brand/favicon.png?v=v5" type="image/png">
 <link rel="stylesheet" href="./review-editor.css?v=${cacheBust}">
 </head>
 <body class="tora-review">
