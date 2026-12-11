@@ -112,7 +112,7 @@
   min-height:66px;
   padding:10px clamp(14px,2.5vw,28px);
 }
-.review-header .review-wordmark{display:block;width:92px;height:auto;flex:0 0 auto}
+.review-header .review-wordmark{display:block;width:48px;height:48px;flex:0 0 auto}
 .review-header h1{color:var(--cream)}
 .review-header nav{margin-inline-start:auto}
 .review-actions,.review-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -914,7 +914,7 @@ dialog.tora-modal::backdrop{background:rgba(12,22,42,.58)}
   .review-header nav{margin-inline-start:0}
 }
 @media(max-width:640px){
-  .review-header .review-wordmark{width:80px}
+  .review-header .review-wordmark{width:40px;height:40px}
   .tora-slider-stops,.tora-demo-grid,.tora-matrix-choices{grid-template-columns:1fr}
   .tora-api-row{flex-direction:column;align-items:stretch}
   .tora-key-link{padding-bottom:0}

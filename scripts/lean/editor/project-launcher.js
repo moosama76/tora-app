@@ -5,7 +5,7 @@ import {errorLabels,reviewElement,reviewRequest,reviewShell} from './review-edit
 export async function openLauncher() {
   const $ = reviewShell(`
     <header class="review-header">
-      <img class="review-wordmark" src="./brand/tora-wordmark.svg" alt="Tora">
+      <img class="review-wordmark" src="./brand/tora-logo.png?v=v4" alt="Tora">
       <h1>Tora projects</h1>
       <nav class="review-actions" aria-label="Workspace actions">
         <button type="button" id="launcher-import">Import .tora.json</button>

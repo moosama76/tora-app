@@ -160,7 +160,7 @@ async function openReview(projectId, initialMetadata) {
       <span class="tora-sandbox-sub">Run <code>npx @tora-editor/tora editor</code> locally for asset compression, Creative QA, and verified ad-network packaging.</span>
     </div>
     <header class="review-header">
-      <img class="review-wordmark" src="./brand/tora-wordmark.svg" alt="Tora">
+      <img class="review-wordmark" src="./brand/tora-logo.png?v=v4" alt="Tora">
       <h1 id="review-title"></h1>
       <nav aria-label="Project actions" class="review-actions">
         <a class="review-button" id="review-new-link" href="?view=new&amp;from=${encodeURIComponent(projectId)}">+ New</a>
