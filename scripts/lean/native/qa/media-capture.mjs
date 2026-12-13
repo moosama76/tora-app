@@ -239,6 +239,7 @@ export function createMediaCapture({context,browser,networkTarget,hostInit,url,h
      bytes:bytes.length,
      viewport:normalizeViewport(viewport),
      triageOnly:true,
+     audioCaptured:false,
      reachedEndCard:ending.available,
     };
    }finally{

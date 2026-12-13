@@ -49,7 +49,7 @@ test('browser-pool reuses connected browser, recovers on disconnect, and closes 
  assert.equal(b4.isConnected(),false);
 });
 
-test('CREATIVE_QA_CHECKER_VERSION incorporates the QA runner, QA submodules, demo playthroughs, and mock hosts',async()=>{
+test('CREATIVE_QA_CHECKER_VERSION incorporates the QA runner, QA submodules, provenance and audio checks, demo playthroughs, and mock hosts',async()=>{
  const files=await Promise.all([
   readFile('scripts/lean/native/creative-qa.mjs'),
   readFile('scripts/lean/native/qa/report.mjs'),
@@ -58,6 +58,8 @@ test('CREATIVE_QA_CHECKER_VERSION incorporates the QA runner, QA submodules, dem
   readFile('scripts/lean/native/qa/browser-session.mjs'),
   readFile('scripts/lean/native/qa/media-capture.mjs'),
   readFile('scripts/lean/native/outcome-playthrough.mjs'),
+  readFile('scripts/lean/native/asset-catalog.mjs'),
+  readFile('scripts/lean/native/audio-analysis.mjs'),
   readFile('packages/test-harness/src/mraid-host.ts'),
   readFile('packages/test-harness/src/vendor-hosts.ts'),
  ]);

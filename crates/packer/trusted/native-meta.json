@@ -59,7 +59,7 @@
     "scripts/lean/native/runtime/grid-and-sequences.mjs",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 209305,
-  "sha256": "sha256:da156c4a1b44cafc4230b0771be349e196055b0cca19a86136ecd32ee0df8d62",
+  "javascriptBytes": 215661,
+  "sha256": "sha256:b7e91d2f499410184e913d46aab763eaaf36e7759fa6c749cc685507d8e2b108",
   "externalImports": []
 }

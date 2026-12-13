@@ -124,28 +124,29 @@ async function detectEncoder() {
   return undefined;
 }
 
-async function encodeMp3(input, output, bitrate, encoder, preparedWav) {
+async function encodeMp3(input, output, bitrate, encoder, preparedWav, sampleRate = 44100) {
   if (encoder === 'gst-launch-1.0') {
     const parser = preparedWav ? 'wavparse' : 'decodebin';
-    await run(encoder, ['-q', 'filesrc', `location=${input}`, '!', parser, '!', 'audioconvert', '!', 'audioresample', '!', 'audio/x-raw,format=S16LE,channels=1,rate=22050', '!', 'lamemp3enc', 'target=bitrate', `bitrate=${bitrate}`, 'cbr=true', '!', 'filesink', `location=${output}`], {timeout: 30000, maxBuffer: 65536, windowsHide: true});
+    await run(encoder, ['-q', 'filesrc', `location=${input}`, '!', parser, '!', 'audioconvert', '!', 'audioresample', '!', `audio/x-raw,format=S16LE,channels=1,rate=${sampleRate}`, '!', 'lamemp3enc', 'target=bitrate', `bitrate=${bitrate}`, 'cbr=true', '!', 'filesink', `location=${output}`], {timeout: 30000, maxBuffer: 65536, windowsHide: true});
   } else {
-    const args = ['-v', 'error', '-y', '-i', input, '-map_metadata', '-1', '-ac', '1', '-ar', '22050', '-c:a', 'libmp3lame', '-b:a', `${bitrate}k`, '-write_xing', '0', output];
+    const args = ['-v', 'error', '-y', '-i', input, '-map_metadata', '-1', '-ac', '1', '-ar', String(sampleRate), '-c:a', 'libmp3lame', '-b:a', `${bitrate}k`, '-write_xing', '0', output];
     await run('ffmpeg', args, {timeout: 30000, maxBuffer: 65536, windowsHide: true});
   }
   const bytes = await readFile(output);
   validateMp3(bytes, 'E_NATIVE_ASSET_DECODE');
   if (bytes.length > MAX_AUDIO_BYTES) invalid('E_NATIVE_ASSET_SIZE');
-  return {bytes, operations: [`mp3:${bitrate}kbps-cbr;22050hz-mono`, ...(preparedWav ? ['normalized-wav-source'] : [])]};
+  return {bytes, operations: [`mp3:${bitrate}kbps-cbr;${sampleRate}hz-mono`, ...(preparedWav ? ['normalized-wav-source'] : [])]};
 }
 
-export async function optimizeAudio(input, mime, {mode = 'auto', stagingDir} = {}) {
+export async function optimizeAudio(input, mime, {mode = 'auto', stagingDir, sampleRate: requestedRate, bitrates: requestedBitrates} = {}) {
   if (!(input instanceof Uint8Array) || !input.length || input.length > 8 * 1024 * 1024 || !['auto', 'lossless', 'none'].includes(mode)) invalid('E_NATIVE_ASSET_SIZE');
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   if (mime === 'audio/mpeg') validateMp3(bytes, 'E_NATIVE_ASSET_DECODE', 8 * 1024 * 1024);
   else if (mime === 'audio/wav') validateWav(bytes);
   else invalid('E_NATIVE_ASSET_MIME');
   const unchanged = (operations = ['retain-original-audio']) => ({bytes, mime, operations, originalBytes: bytes.length, optimizedBytes: bytes.length, encoder: 'none'});
-  if (mode === 'none' || mode === 'lossless' || (mime === 'audio/mpeg' && bytes.length <= 250_000)) {
+  const forceReencode = Boolean(requestedRate || requestedBitrates?.length);
+  if (mode === 'none' || mode === 'lossless' || (!forceReencode && mime === 'audio/mpeg' && bytes.length <= 250_000)) {
     if (bytes.length > MAX_AUDIO_BYTES) invalid('E_NATIVE_ASSET_SIZE');
     return unchanged(mode === 'none' ? ['validate-only;original-bytes'] : undefined);
   }
@@ -157,10 +158,11 @@ export async function optimizeAudio(input, mime, {mode = 'auto', stagingDir} = {
   if (!encoder) {
     if (mime !== 'audio/wav') invalid('E_NATIVE_ASSET_SIZE');
     const operations = [], wav = parseWav(bytes), samples = prepareSamples(bytes, wav, operations);
-    for (const [sampleRate, bits] of [[22050, 16], [16000, 16], [16000, 8], [11025, 16], [11025, 8]]) {
-      const output = encodeWav(resample(samples, wav.sampleRate, sampleRate), sampleRate, bits);
+    for (const [sampleRate, bits] of [[44100, 16], [22050, 16], [16000, 16], [16000, 8], [11025, 16], [11025, 8]]) {
+      const rate = Math.min(wav.sampleRate, sampleRate);
+      const output = encodeWav(resample(samples, wav.sampleRate, rate), rate, bits);
       if (output.length <= MAX_AUDIO_BYTES) {
-        operations.push(`pcm-wav:${sampleRate}hz-mono-${bits}bit`);
+        operations.push(`pcm-wav:${rate}hz-mono-${bits}bit`);
         return {bytes: output, mime: 'audio/wav', operations, originalBytes: bytes.length, optimizedBytes: output.length, encoder: 'node-pcm'};
       }
     }
@@ -171,20 +173,25 @@ export async function optimizeAudio(input, mime, {mode = 'auto', stagingDir} = {
   try {
     const operations = [];
     let inputPath = resolve(stage, 'source');
-    if (mime === 'audio/wav') {
-      const wav = parseWav(bytes), samples = prepareSamples(bytes, wav, operations), normalized = encodeWav(resample(samples, wav.sampleRate, 22050), 22050, 16);
+    const wavInfo = mime === 'audio/wav' ? parseWav(bytes) : null;
+    const duration = wavInfo ? wavInfo.data.size / wavInfo.alignment / wavInfo.sampleRate : 0;
+    const targetSampleRate = requestedRate ?? (wavInfo ? (wavInfo.sampleRate >= 32000 ? 44100 : 22050) : 44100);
+    if (wavInfo) {
+      const samples = prepareSamples(bytes, wavInfo, operations), normalized = encodeWav(resample(samples, wavInfo.sampleRate, targetSampleRate), targetSampleRate, 16);
       inputPath = resolve(stage, 'normalized.wav');
       await writeFile(inputPath, normalized);
     } else {
       await writeFile(inputPath, bytes);
     }
-    const duration = mime === 'audio/wav' ? parseWav(bytes).data.size / parseWav(bytes).alignment / parseWav(bytes).sampleRate : 0;
-    for (const bitrate of [...new Set(duration > 15 ? [32, 48] : [48, 32])]) {
+    const ladder = requestedBitrates?.length ? requestedBitrates : (duration > 15 ? [64, 48, 32] : [96, 64, 48, 32]);
+    const uniqueBitrates = [...new Set(ladder)];
+    for (let i = 0; i < uniqueBitrates.length; i++) {
+      const bitrate = uniqueBitrates[i];
       try {
-        const result = await encodeMp3(inputPath, resolve(stage, `output-${bitrate}.mp3`), bitrate, encoder, mime === 'audio/wav');
+        const result = await encodeMp3(inputPath, resolve(stage, `output-${bitrate}.mp3`), bitrate, encoder, Boolean(wavInfo), targetSampleRate);
         return {bytes: result.bytes, mime: 'audio/mpeg', operations: [...operations, ...result.operations], originalBytes: bytes.length, optimizedBytes: result.bytes.length, encoder};
       } catch (error) {
-        if (bitrate === 32) throw error;
+        if (i === uniqueBitrates.length - 1) throw error;
       }
     }
     invalid('E_NATIVE_ASSET_SIZE');

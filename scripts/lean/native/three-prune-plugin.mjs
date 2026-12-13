@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {readFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
@@ -16,7 +17,6 @@ const PRUNED_FEATURE_CHUNKS=new Set([
  'anisotropy_pars_fragment','anisotropy_fragment',
  'sheen_pars_fragment','sheen_fragment',
  'morphtarget_pars_vertex','morphtarget_vertex','morphnormal_vertex','morphcolor_vertex','morphinstance_vertex',
- 'fog_pars_vertex','fog_vertex','fog_pars_fragment','fog_fragment',
  'logdepthbuf_pars_vertex','logdepthbuf_vertex','logdepthbuf_pars_fragment','logdepthbuf_fragment',
  'bumpmap_pars_fragment','displacementmap_pars_vertex','displacementmap_vertex',
  'lightmap_pars_fragment','lightmap_fragment',
@@ -30,6 +30,7 @@ export const threePruneMetadata=Object.freeze({
  retainedShaderLib:RETAINED_SHADER_LIB,
  stubbedShaderLib:STUBBED_SHADER_LIB,
  webXRStubbed:true,
+ coreJsonSerializersPruned:true,
  clippingAndMorphsStubbed:true,
 });
 
@@ -146,10 +147,24 @@ export function pruneThreeModule(source,{version=THREE_VERSION}={}){
  }};
 }
 
+// Tora loads GLB and saves declarative projects. It never imports or exports
+// Three scene JSON. Keeping Object3D and Material serialization also retains
+// their texture conversion and scene export dependencies in every playable.
+export function pruneThreeCore(source){
+ const digest=createHash('sha256').update(source).digest('hex');
+ if(digest!=='9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6')fail('three.core.js source mismatch');
+ const serializers=/^\t(?:static )?(?:toJSON|fromJSON)\([^\n]*\) \{\n[\s\S]*?^\t\}$/gm;
+ if(source.match(serializers)?.length!==91)fail('three.core.js serialization methods');
+ return source.replace(serializers,'');
+}
+
 export function threePrunePlugin({onMetadata}={}){
  return {
   name:'three-0.186.1-prune',
   setup(build){
+   build.onLoad({filter:/[\\/]node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/},async({path})=>({
+    contents:pruneThreeCore(await readFile(path,'utf8')),loader:'js',
+   }));
    build.onLoad({filter:/[\\/]node_modules[\\/]three[\\/]build[\\/]three\.module\.js$/},async({path})=>{
     const packageJson=JSON.parse(await readFile(resolve(dirname(path),'../package.json'),'utf8'));
     if(packageJson.name!=='three'||packageJson.version!==THREE_VERSION)throw Error(`E_THREE_PRUNE_VERSION: expected three@${THREE_VERSION}`);

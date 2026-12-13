@@ -41,9 +41,26 @@ export function layoutStandardText(ctx,text,p){
 }
 export function drawStandardText(ctx,text,p,language='en'){
  const metrics=layoutStandardText(ctx,text,p),padding=metrics.padding,rtl=p.direction==='rtl'||p.direction!=='ltr'&&/^(ar|fa|he|iw|ps|sd|ug|ur|yi)(?:-|$)/.test(language),align=rtl&&p.direction!=='rtl'?(p.align==='left'?'right':p.align==='right'?'left':p.align):p.align;
+ ctx.save();
  ctx.fillStyle=p.color;ctx.font=p.fontWeight+' '+metrics.fontSize+'px '+resolvedFontFamily(p);ctx.direction=rtl?'rtl':'ltr';ctx.textAlign=align;ctx.textBaseline='middle';
  const x=align==='left'?padding:align==='right'?p.width-padding:p.width/2,top=(p.height-metrics.renderedHeight)/2;
+ const hasStroke=Boolean(p.strokeColor&&(p.strokeWidth??0)>0);
+ if(p.shadowColor){
+  ctx.shadowColor=p.shadowColor;
+  ctx.shadowOffsetX=p.shadowOffsetX??0;
+  ctx.shadowOffsetY=p.shadowOffsetY??2;
+  ctx.shadowBlur=p.shadowBlur??4;
+ }
+ if(hasStroke){
+  ctx.strokeStyle=p.strokeColor;
+  ctx.lineWidth=p.strokeWidth;
+  ctx.lineJoin='round';
+  ctx.miterLimit=2;
+  metrics.lines.forEach((line,index)=>ctx.strokeText(line,x,top+(index+.5)*metrics.lineHeight));
+  ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
+ }
  metrics.lines.forEach((line,index)=>ctx.fillText(line,x,top+(index+.5)*metrics.lineHeight));
+ ctx.restore();
  return {...metrics,direction:rtl?'rtl':'ltr',resolvedAlign:align,clipped:metrics.overflowsHeight};
 }
 

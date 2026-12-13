@@ -50,8 +50,9 @@ export function createStage3dBehavior(host){
   body={id:c.id,sourceId:behavior.componentId,stageId:stageComp?.id,x:p.x??0,y:p.y??0,z:p.z??0,vx:0,vy:0,vz:0,spin:0,atRest:true,captured:false,captureElapsed:0,airborne:false,restElapsed:0,movingTime:0,lastSafe:{x:p.x??0,y:p.y??0,z:p.z??0},...behavior.parameters,...fitted};
   bodies3d.set(c.id,body);return body;
  }
- const laneRunners=new Map(),crowdSwarms=new Map();
+ const laneRunners=new Map(),crowdSwarms=new Map(),projectiles3d=new Map(),arrived3d=new Set();
  let laneInput;
+ function resetCombat3d(){projectiles3d.clear();arrived3d.clear();}
  function gateBehaviorForRunner(stageComp){
   return project.gameplay.filter(behavior=>behavior.kind==='gate-3d'&&byId.get(behavior.componentId)?.sceneId===host.getScene()&&findStage3dOf(byId.get(behavior.componentId),object)?.id===stageComp.id);
  }
@@ -216,9 +217,14 @@ export function createStage3dBehavior(host){
    let st=oscillations3d.get(source.id);if(!st){const p=props(source);st={x:p.x??0,y:p.y??0,z:p.z??0};oscillations3d.set(source.id,st);}
    const bp=behavior.parameters,arg=host.getTime()*bp.angularSpeed+bp.phase,offset=Math.sin(arg)*bp.amplitude,vel=Math.cos(arg)*bp.amplitude*bp.angularSpeed;
    const body=bodies3d.get(source.id)??(behaviorOn('physics-3d',source.id)?body3dState(source,behaviorOn('physics-3d',source.id)):undefined);
-   const nx=st.x+(bp.axis==='x'?offset:0),ny=st.y+(bp.axis==='y'?offset:0),nz=st.z+(bp.axis==='z'?offset:0);
-   if(body){body.x=nx;body.y=ny;body.z=nz;body.vx=bp.axis==='x'?vel:0;body.vy=bp.axis==='y'?vel:0;body.vz=bp.axis==='z'?vel:0;}
-   else{const o=overrides.get(source.id)??{transform:[...source.transform],parameters:{}};o.parameters.x=nx;o.parameters.y=ny;o.parameters.z=nz;overrides.set(source.id,o);}
+   // A bob or sway owns only its axis. Preserve simultaneous travel and physics.
+   const axis=bp.axis,position=st[axis]+offset;
+   if(body){body[axis]=position;body['v'+axis]=vel;}
+   else{
+    const o=overrides.get(source.id)??{transform:[...source.transform],parameters:{}};
+    o.parameters[axis]=position;
+    overrides.set(source.id,o);
+   }
   }
   const {bodies,walls,zones}=collect3d();
   stepPhysics3d({bodies,walls,zones,dt,onEvent:(kind,body,other)=>{
@@ -226,6 +232,7 @@ export function createStage3dBehavior(host){
   }});
   for(const body of bodies)if(body.captured)body.captureElapsed=(body.captureElapsed??0)+dt;
   tickFps3d(dt,walls);
+  tickProjectiles3d(dt);
   tickOrbit3d(dt);
   stage3dMgr.stepAnimations(dt,(compId,sourceId,clipName)=>{
    emit({kind:'modelAnimationEnd',componentId:sourceId,...(compId!==sourceId?{selfInstanceId:compId,instanceId:compId}:{}),clipName});
@@ -361,7 +368,7 @@ export function createStage3dBehavior(host){
   if(picked){
    const meshChain=[];
    for(let cur=picked;cur&&cur.contract==='native.mesh3d.v1';cur=cur.parentId?object(cur.parentId):undefined)meshChain.push(cur);
-   for(const c of meshChain)emit({kind:'click',componentId:c.prototypeId??c.id,instanceId:c.instanceId,targetId:c.id,pointerId});
+   for(const c of meshChain)emit({kind:'click',componentId:c.prototypeId??c.id,instanceId:c.instanceId,...(c.instanceId?{selfInstanceId:c.instanceId}:{}),targetId:c.id,pointerId});
   }
   if(project.events.some(event=>event.kind==='click'&&event.componentId===stageComp.id)){
    emit({kind:'click',componentId:stageComp.id,targetId:stageComp.id,pointerId});
@@ -417,21 +424,239 @@ export function createStage3dBehavior(host){
   for(const behavior of project.gameplay.filter(b=>b.kind==='steer-3d')){
    const source=byId.get(behavior.componentId);if(!source||source.sceneId!==host.getScene())continue;
    const p=behavior.parameters;
+   const inferredTargetMode=p.targetMode??(p.targetComponentId?'component':p.targetTeam?'nearest-team':['approach','orbit'].includes(p.mode)?'point':'camera');
    for(const c of targetsFor(source)){
     if(!visible(c))continue;
-    const stageComp=findStage3dOf(c,object),fps=stageComp?fpsStates.get(stageComp.id):undefined;if(!fps)continue;
-    const mp=props(c),cx=mp.x??0,cy=mp.y??0,cz=mp.z??0,dx=fps.x-cx,dz=fps.z-cz,dist=Math.hypot(dx,dz),stop=p.stopDistance??2.5;
+    const stageComp=findStage3dOf(c,object);if(!stageComp)continue;
+    const mp=props(c),cx=mp.x??0,cy=mp.y??0,cz=mp.z??0;
+    let targetPos=null;
+    if(inferredTargetMode==='camera'){
+     const fps=fpsStates.get(stageComp.id);
+     if(fps)targetPos={x:fps.x,y:fps.y-.14,z:fps.z};
+     else if(p.mode!=='patrol')continue;
+    }else if(inferredTargetMode==='component'){
+     const tc=p.targetComponentId?object(p.targetComponentId):undefined;
+     if(!tc||!visible(tc))continue;
+     targetPos=worldPose3d(tc,{object,props,bodies3d});
+    }else if(inferredTargetMode==='nearest-team'){
+     const wantTeam=p.targetTeam??'player';
+     let best=null,bestD=Infinity;
+     for(const n of [...project.components,...host.getInstances()]){
+      if(n.id===c.id||n.contract!=='native.mesh3d.v1'||n.sceneId!==host.getScene()||n.prototype||!visible(n))continue;
+      const st=instanceState(n);
+      if(!st||st.hp<=0||st.team!==wantTeam)continue;
+      const pose=worldPose3d(n,{object,props,bodies3d}),d=Math.hypot(pose.x-cx,pose.z-cz);
+      if(d<bestD){bestD=d;best=pose;}
+     }
+     if(!best)continue;
+     targetPos=best;
+    }else{
+     targetPos={x:p.targetX??0,y:p.targetY??cy,z:p.targetZ??0};
+    }
+    const tx=targetPos?.x??cx,ty=targetPos?.y??cy,tz=targetPos?.z??cz;
+    const dx=tx-cx,dz=tz-cz,dist=Math.hypot(dx,dz),stop=p.stopDistance??2.5;
     let nx=cx,ny=cy,nz=cz;
-    const homingBolt=p.mode==='chase-camera'&&stop<=.5;
-    if(p.mode==='chase-camera'&&dist>stop&&dist>1e-4){const step=Math.min(dist-stop,p.speed*dt);nx+=dx/dist*step;nz+=dz/dist*step;if(homingBolt)ny+=(fps.y-.14-cy)*(step/dist);}
-    else if(p.mode==='strafe-camera'&&dist>1e-4){const tx=-dz/dist,tz=dx/dist;nx+=tx*p.speed*dt;nz+=tz*p.speed*dt;}
-    else if(p.mode==='patrol'){nx+=Math.cos(host.getTime()*1.5)*p.speed*dt;}
+    const homingBolt=p.mode==='chase-camera'&&inferredTargetMode==='camera'&&stop<=.5;
+    const arriveKey=behavior.id+':'+c.id;
+    if((p.mode==='chase-camera'||p.mode==='approach')&&dist>stop&&dist>1e-4){
+     const step=Math.min(dist-stop,p.speed*dt);nx+=dx/dist*step;nz+=dz/dist*step;
+     if(homingBolt)ny+=(ty-cy)*(step/dist);
+    }else if((p.mode==='chase-camera'||p.mode==='approach')&&dist<=stop+.05){
+     if(!arrived3d.has(arriveKey)){arrived3d.add(arriveKey);emit(instanceEvent('arrive3d',c));}
+    }else if((p.mode==='strafe-camera'||p.mode==='orbit')&&dist>1e-4){
+     const txDir=-dz/dist,tzDir=dx/dist;
+     if(p.mode==='orbit'&&dist>stop+.35){
+      const radial=Math.min(dist-stop,p.speed*dt*.65);
+      nx+=(dx/dist)*radial+txDir*p.speed*dt*.75;
+      nz+=(dz/dist)*radial+tzDir*p.speed*dt*.75;
+     }else{
+      nx+=txDir*p.speed*dt;nz+=tzDir*p.speed*dt;
+      if(p.mode==='orbit'&&stop>0){
+       const nd=Math.hypot(nx-tx,nz-tz);
+       if(nd>1e-4){nx=tx+(nx-tx)/nd*stop;nz=tz+(nz-tz)/nd*stop;}
+      }
+     }
+    }else if(p.mode==='patrol'){nx+=Math.cos(host.getTime()*1.5)*p.speed*dt;}
     const stageWalls=homingBolt?[]:walls.filter(w=>w.stageId===stageComp.id&&w.id!==c.id);
     const resolved=homingBolt?{x:nx,z:nz}:resolveWallSlide3d(nx,nz,.45,stageWalls,p.boundsX??12,p.boundsZ??12);
     const o=overrides.get(c.id)??{transform:[...c.transform],parameters:{}};
     o.parameters.x=resolved.x;if(homingBolt)o.parameters.y=ny;o.parameters.z=resolved.z;
-    if(p.faceCamera!==false)o.parameters.ry=Math.atan2(fps.x-resolved.x,fps.z-resolved.z);
+    const moveDx=resolved.x-cx,moveDz=resolved.z-cz,yawOff=p.yawOffset??0;
+    if(p.orientToMove&&Math.hypot(moveDx,moveDz)>1e-4)o.parameters.ry=Math.atan2(moveDx,moveDz)+yawOff;
+    else if(p.faceCamera!==false&&targetPos)o.parameters.ry=Math.atan2(tx-resolved.x,tz-resolved.z)+yawOff;
     overrides.set(c.id,o);
+   }
+  }
+ }
+ function launchAction3d(a,event={}){
+  const proto=byId.get(a.prototypeId);
+  if(!proto||!proto.prototype||proto.contract!=='native.mesh3d.v1'||proto.sceneId!==host.getScene())return;
+  const beh=behaviorOn('projectile-3d',proto.id)?.parameters??{};
+  const fromMode=a.fromMode??(a.fromComponentId?'component':'self');
+  let sx,sy,sz,fromNode=null;
+  if(fromMode==='self'||fromMode==='other'){
+   const eid=fromMode==='other'?event.otherInstanceId:(event.selfInstanceId??event.instanceId);
+   fromNode=(eid?object(eid):undefined)??(fromMode==='self'&&event.targetId?object(event.targetId):undefined)??(a.fromComponentId?object(a.fromComponentId):undefined);
+   if(!fromNode&&fromMode==='self'&&event.componentId)fromNode=object(event.componentId);
+   if(!fromNode||fromNode.contract!=='native.mesh3d.v1'||!visible(fromNode))return;
+   const pose=worldPose3d(fromNode,{object,props,bodies3d});
+   const co=Math.cos(pose.ry),si=Math.sin(pose.ry),ox=a.offsetX??0,oy=a.offsetY??0,oz=a.offsetZ??0;
+   sx=pose.x+ox*co+oz*si;sy=pose.y+oy;sz=pose.z-ox*si+oz*co;
+  }else if(fromMode==='component'){
+   const src=a.fromComponentId?byId.get(a.fromComponentId):undefined;
+   const candidates=src&&src.sceneId===host.getScene()?targetsFor(src).filter(n=>visible(n)&&(instanceState(n)?.hp??1)>0):[];
+   fromNode=candidates[0];
+   if(!fromNode||fromNode.contract!=='native.mesh3d.v1')return;
+   const pose=worldPose3d(fromNode,{object,props,bodies3d});
+   const co=Math.cos(pose.ry),si=Math.sin(pose.ry),ox=a.offsetX??0,oy=a.offsetY??0,oz=a.offsetZ??0;
+   sx=pose.x+ox*co+oz*si;sy=pose.y+oy;sz=pose.z-ox*si+oz*co;
+  }else{
+   sx=(a.x??0)+(a.offsetX??0);sy=(a.y??0)+(a.offsetY??0);sz=(a.z??0)+(a.offsetZ??0);
+  }
+  const targetMode=a.targetMode??(a.targetComponentId?'component':a.targetTeam?'nearest-team':a.targetX!==undefined||a.targetZ!==undefined?'point':'self');
+  let targetNode=null,tx=a.targetX??0,ty=a.targetY??0,tz=a.targetZ??0;
+  if(targetMode==='self'||targetMode==='other'){
+   const eid=targetMode==='other'?event.otherInstanceId:(event.selfInstanceId??event.instanceId);
+   targetNode=(eid?object(eid):undefined)??(targetMode==='self'&&event.targetId?object(event.targetId):undefined)??(event.componentId?object(event.componentId):undefined);
+   if(!targetNode||targetNode.contract!=='native.mesh3d.v1')return;
+   const pose=worldPose3d(targetNode,{object,props,bodies3d});
+   tx=pose.x;ty=pose.y+.35;tz=pose.z;
+  }else if(targetMode==='component'){
+   const tc=a.targetComponentId?byId.get(a.targetComponentId):undefined;
+   const list=tc&&tc.sceneId===host.getScene()?targetsFor(tc).filter(n=>visible(n)):[];
+   targetNode=list.find(n=>(instanceState(n)?.hp??1)>0);
+   if(!targetNode||targetNode.contract!=='native.mesh3d.v1')return;
+   const pose=worldPose3d(targetNode,{object,props,bodies3d});
+   tx=pose.x;ty=pose.y+.35;tz=pose.z;
+  }else if(targetMode==='nearest-team'){
+   const wantTeam=a.targetTeam??beh.targetTeam??'enemy';
+   let best=null,bestD=Infinity;
+   for(const n of [...project.components,...host.getInstances()]){
+    if(n.id===fromNode?.id||n.contract!=='native.mesh3d.v1'||n.sceneId!==host.getScene()||n.prototype||!visible(n))continue;
+    const st=instanceState(n);
+    if(!st||st.hp<=0||(wantTeam!=='any'&&st.team!==wantTeam))continue;
+    const pose=worldPose3d(n,{object,props,bodies3d}),d=Math.hypot(pose.x-sx,pose.z-sz);
+    if(d<bestD){bestD=d;best={node:n,pose};}
+   }
+   if(!best)return;
+   targetNode=best.node;tx=best.pose.x;ty=best.pose.y+.35;tz=best.pose.z;
+  }
+  const node=spawnPrototype3d(proto.id,sx,sy,sz);
+  if(!node)return;
+  const speed=Math.max(.5,a.speed??beh.speed??14);
+  const arcHeight=Math.max(0,a.arcHeight??beh.arcHeight??2);
+  const horizDist=Math.hypot(tx-sx,tz-sz);
+  const duration=Math.max(.08,horizDist/speed);
+  projectiles3d.set(node.id,{
+   id:node.id,node,fromId:fromNode?.id,start:{x:sx,y:sy,z:sz},targetId:targetNode?.id,targetPos:{x:tx,y:ty,z:tz},
+   speed,arcHeight,homing:Boolean(beh.homing),hitRadius:beh.hitRadius??.8,
+   maxLifetime:beh.maxLifetimeSeconds??5,targetTeam:a.targetTeam??beh.targetTeam??'any',
+   damage:beh.damage??1,despawnOnHit:beh.despawnOnHit!==false,orientToVelocity:beh.orientToVelocity!==false,
+   elapsed:0,duration,pendingDespawn:false,
+  });
+ }
+ function tickProjectiles3d(dt){
+  for(const [id,proj]of [...projectiles3d]){
+   if(proj.pendingDespawn){
+    projectiles3d.delete(id);
+    host.despawn?.(id);
+    continue;
+   }
+   const node=object(id);
+   if(!node||!runtimeNodes.has(id)){projectiles3d.delete(id);continue;}
+   proj.elapsed+=dt;
+   if(proj.homing&&proj.targetId){
+    const liveTarget=object(proj.targetId);
+    if(liveTarget&&visible(liveTarget)&&(instanceState(liveTarget)?.hp??1)>0){
+     const pose=worldPose3d(liveTarget,{object,props,bodies3d});
+     proj.targetPos={x:pose.x,y:pose.y+.35,z:pose.z};
+    }
+   }
+   const u=Math.min(1,proj.elapsed/Math.max(.05,proj.duration));
+   const prevPose=worldPose3d(node,{object,props,bodies3d});
+   const nx=proj.start.x+(proj.targetPos.x-proj.start.x)*u;
+   const nz=proj.start.z+(proj.targetPos.z-proj.start.z)*u;
+   const ny=proj.start.y+(proj.targetPos.y-proj.start.y)*u+4*proj.arcHeight*u*(1-u);
+   const o=overrides.get(id)??{transform:[...node.transform],parameters:{}};
+   o.parameters.x=nx;o.parameters.y=ny;o.parameters.z=nz;
+   if(proj.orientToVelocity){
+    const vx=nx-prevPose.x,vy=ny-prevPose.y,vz=nz-prevPose.z;
+    if(Math.hypot(vx,vz)>1e-4)o.parameters.ry=Math.atan2(vx,vz);
+    if(Math.hypot(vx,vy,vz)>1e-4)o.parameters.rx=-Math.atan2(vy,Math.max(1e-4,Math.hypot(vx,vz)));
+   }
+   overrides.set(id,o);
+   let hitTarget=null;
+   if(proj.targetId){
+    const tc=object(proj.targetId);
+    if(tc&&visible(tc)&&(instanceState(tc)?.hp??1)>0){
+     const tp=worldPose3d(tc,{object,props,bodies3d});
+     const d=Math.hypot(nx-tp.x,ny-(tp.y+.35),nz-tp.z);
+     if(d<=proj.hitRadius)hitTarget=tc;
+    }
+   }
+   if(!hitTarget&&proj.targetTeam!=='any'){
+    for(const n of [...project.components,...host.getInstances()]){
+     if(n.id===id||n.id===proj.fromId||n.contract!=='native.mesh3d.v1'||n.sceneId!==host.getScene()||n.prototype||!visible(n))continue;
+     const st=instanceState(n);
+     if(!st||st.hp<=0||st.team!==proj.targetTeam)continue;
+     const tp=worldPose3d(n,{object,props,bodies3d});
+     if(Math.hypot(nx-tp.x,ny-(tp.y+.35),nz-tp.z)<=proj.hitRadius){hitTarget=n;break;}
+    }
+   }
+   if(hitTarget||u>=1){
+    if(hitTarget&&proj.damage>0&&instanceState(hitTarget))host.modifyInstance?.(hitTarget,'hp','sub',proj.damage);
+    if(hitTarget)emit(instanceEvent('projectileHit3d',node,hitTarget));
+    if(proj.despawnOnHit){
+     o.parameters.visible=false;o.parameters.opacity=0;overrides.set(id,o);
+     proj.pendingDespawn=true;
+    }else{
+     projectiles3d.delete(id);
+    }
+    continue;
+   }
+   if(proj.elapsed>=proj.maxLifetime){
+    projectiles3d.delete(id);
+    host.despawn?.(id);
+   }
+  }
+ }
+ function draw3dHpBars(){
+  if(!stage3dMgr)return;
+  for(const behavior of project.gameplay.filter(b=>b.kind==='instance-state'&&b.parameters.showHpBar)){
+   const source=byId.get(behavior.componentId);
+   if(!source||source.contract!=='native.mesh3d.v1'||source.sceneId!==host.getScene())continue;
+   const bp=behavior.parameters;
+   const bw=bp.hpBarWidth??54,bh=bp.hpBarHeight??7,offY=bp.hpBarOffsetY??-12;
+   for(const c of targetsFor(source)){
+    if(!visible(c))continue;
+    const st=instanceState(c);
+    if(!st||st.hp<=0||st.maxHp<=0)continue;
+    if(!bp.showHpBarWhenFull&&st.hp>=st.maxHp)continue;
+    const proj=projectMeshBoundsToStage(c);
+    if(!proj||proj.behindCamera)continue;
+    const ratio=Math.max(0,Math.min(1,st.hp/st.maxHp));
+    const cx=proj.anchors.top.x,cy=proj.anchors.top.y+offY;
+    const x=cx-bw/2,y=cy-bh/2,r=Math.min(bh/2,3);
+    ctx.save();
+    ctx.fillStyle=bp.hpBarBgColor??'#1b120ecc';
+    ctx.beginPath();
+    if(typeof ctx.roundRect==='function')ctx.roundRect(x-1.5,y-1.5,bw+3,bh+3,r+1);
+    else ctx.rect(x-1.5,y-1.5,bw+3,bh+3);
+    ctx.fill();
+    ctx.fillStyle=bp.hpBarColor??(ratio>.5?'#5ee06a':ratio>.25?'#f5b841':'#e85046');
+    const fw=Math.max(2,bw*ratio);
+    ctx.beginPath();
+    if(typeof ctx.roundRect==='function')ctx.roundRect(x,y,fw,bh,r);
+    else ctx.rect(x,y,fw,bh);
+    ctx.fill();
+    if(bp.hpBarBorderColor){
+     ctx.strokeStyle=bp.hpBarBorderColor;ctx.lineWidth=1.2;
+     ctx.beginPath();
+     if(typeof ctx.roundRect==='function')ctx.roundRect(x-1,y-1,bw+2,bh+2,r+1);
+     else ctx.rect(x-1,y-1,bw+2,bh+2);
+     ctx.stroke();
+    }
+    ctx.restore();
    }
   }
  }
@@ -621,21 +846,28 @@ export function createStage3dBehavior(host){
   let w=Math.max(minSz,Math.min(maxSz,tb.width+pad*2)),h=Math.max(minSz,Math.min(maxSz,tb.height+pad*2));
   if(cfg.squareBounds){const side=Math.max(w,h);w=side;h=side;}
   const cx=tb.centerX,cy=tb.centerY,style=cfg.highlightStyle??'pulse-ring',col=cfg.highlightColor??'#fff0bd';
-  const pulse=style==='pulse-ring'&&!reducedMotion?.matches?Math.sin(host.getAmbientTime()*4.2):0;
+  if(style==='none')return;
+  const pulse=(style==='pulse-ring'||style==='reticle')&&!reducedMotion?.matches?Math.sin(host.getAmbientTime()*4.2):0;
   const wave=style==='pulse-ring'&&!reducedMotion?.matches?(host.getAmbientTime()*.9)%1:0;
   ctx.save();
-  if(style==='box'){
-   const halfW=w/2,halfH=h/2,l=cx-halfW,t=cy-halfH,r=cx+halfW,b=cy+halfH,arm=Math.max(8,Math.min(18,Math.min(w,h)*.28));
+  if(style==='box'||style==='reticle'){
+   const grow=style==='reticle'?1+pulse*.04:1;
+   const halfW=(w/2)*grow,halfH=(h/2)*grow,l=cx-halfW,t=cy-halfH,r=cx+halfW,b=cy+halfH,arm=Math.max(8,Math.min(18,Math.min(w,h)*.28));
    const drawBrackets=(strokeStyle,lineWidth)=>{
     ctx.strokeStyle=strokeStyle;ctx.lineWidth=lineWidth;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
     ctx.moveTo(l,t+arm);ctx.lineTo(l,t);ctx.lineTo(l+arm,t);
     ctx.moveTo(r-arm,t);ctx.lineTo(r,t);ctx.lineTo(r,t+arm);
     ctx.moveTo(r,b-arm);ctx.lineTo(r,b);ctx.lineTo(r-arm,b);
     ctx.moveTo(l+arm,b);ctx.lineTo(l,b);ctx.lineTo(l,b-arm);
+    if(style==='reticle'){
+     const tick=Math.max(4,Math.min(9,Math.min(w,h)*.14));
+     ctx.moveTo(cx-tick,cy);ctx.lineTo(cx+tick,cy);
+     ctx.moveTo(cx,cy-tick);ctx.lineTo(cx,cy+tick);
+    }
     ctx.stroke();
    };
-   drawBrackets('#00000066',6);
-   drawBrackets(col,3);
+   drawBrackets('#00000077',5.5);
+   drawBrackets(col,2.6);
   }else{
    const rx=Math.max(22,(w/2)*(1+pulse*.035)),ry=Math.max(22,(h/2)*(1+pulse*.035));
    if(style==='pulse-ring'&&!reducedMotion?.matches){
@@ -711,36 +943,43 @@ export function createStage3dBehavior(host){
   if(!clickMeshIds.size)return result;
   const stageBounds=anchorBounds(viewport()),syncedStages=new Map();
   for(const id of clickMeshIds){
-   const comp=byId.get(id);
-   if(!comp||comp.sceneId!==host.getScene()||comp.prototype||!visible(comp))continue;
-   const stageComp=findStage3dOf(comp,object);if(!stageComp||!visible(stageComp))continue;
-   let stInfo=syncedStages.get(stageComp.id);
-   if(!stInfo){
-    const sp=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
-    const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
-    const {entry}=stage3dMgr.syncStage(stageComp,{time:host.getTime(),ambientTime:host.getAmbientTime(),propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(host.getAiming3d()),runnerPose:runnerPoseFor(stageComp),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:sp.width*sx,worldHeight:useBleed?prev.lastHeight:sp.height*sy,designHeight:useBleed?prev.lastDesignH:sp.height*sy});
-    stInfo={entry,sp,inv:inverseMatrix(m),useBleed,prev};
-    syncedStages.set(stageComp.id,stInfo);
+   const authored=byId.get(id);
+   if(!authored||authored.sceneId!==host.getScene())continue;
+   const liveList=targetsFor(authored).filter(c=>visible(c)&&(instanceState(c)?.hp??1)>0);
+   for(const comp of liveList){
+    const stageComp=findStage3dOf(comp,object);if(!stageComp||!visible(stageComp))continue;
+    let stInfo=syncedStages.get(stageComp.id);
+    if(!stInfo){
+     const sp=props(stageComp),m=world(stageComp),sx=Math.hypot(m[0],m[1]),sy=Math.hypot(m[2],m[3]);
+     const prev=stage3dMgr.getStage(stageComp),useBleed=Boolean(prev?.isFullBleed&&prev.lastWidth>0&&prev.lastHeight>0);
+     const {entry}=stage3dMgr.syncStage(stageComp,{time:host.getTime(),ambientTime:host.getAmbientTime(),propsOf:props,bodies3d,fpsPose:fpsStates.get(stageComp.id),orbitPose:orbitPoseFor(stageComp),instances3d:live3dInstances(stageComp.id),aimLocked:Boolean(host.getAiming3d()),runnerPose:runnerPoseFor(stageComp),groundFn:ground3d,worldWidth:useBleed?prev.lastWidth:sp.width*sx,worldHeight:useBleed?prev.lastHeight:sp.height*sy,designHeight:useBleed?prev.lastDesignH:sp.height*sy});
+     stInfo={entry,sp,inv:inverseMatrix(m),useBleed,prev};
+     syncedStages.set(stageComp.id,stInfo);
+    }
+    const proj=projectMeshBoundsToStage(comp);
+    if(!proj||proj.behindCamera)continue;
+    const pt=proj.anchors.center;
+    if(pt.x<stageBounds.left||pt.x>stageBounds.right||pt.y<stageBounds.top||pt.y>stageBounds.bottom)continue;
+    let ndcX,ndcY;
+    if(stInfo.useBleed){
+     ndcX=(pt.x-stInfo.prev.lastX)/Math.max(1,stInfo.prev.lastWidth)*2-1;
+     ndcY=1-(pt.y-stInfo.prev.lastY)/Math.max(1,stInfo.prev.lastHeight)*2;
+    }else{
+     const local=point(stInfo.inv,pt.x,pt.y);
+     ndcX=local.x/Math.max(1,stInfo.sp.width)*2-1;
+     ndcY=1-local.y/Math.max(1,stInfo.sp.height)*2;
+    }
+    const hit=stInfo.entry.pickNode?.(ndcX,ndcY,200,true);
+    const picked=hit?object(hit.nodeId)??object(hit.rootId)??null:null;
+    if(!picked)continue;
+    let matches=false;
+    for(let cur=picked;cur;cur=cur.parentId?object(cur.parentId):undefined){if(cur.id===comp.id){matches=true;break;}}
+    if(matches){
+     const row={x:pt.x,y:pt.y,width:proj.bounds.width,height:proj.bounds.height,...(comp.instanceId?{instanceId:comp.id}:{})};
+     result[comp.id]=row;
+     if(!result[authored.id])result[authored.id]=row;
+    }
    }
-   const proj=projectMeshBoundsToStage(comp);
-   if(!proj||proj.behindCamera)continue;
-   const pt=proj.anchors.center;
-   if(pt.x<stageBounds.left||pt.x>stageBounds.right||pt.y<stageBounds.top||pt.y>stageBounds.bottom)continue;
-   let ndcX,ndcY;
-   if(stInfo.useBleed){
-    ndcX=(pt.x-stInfo.prev.lastX)/Math.max(1,stInfo.prev.lastWidth)*2-1;
-    ndcY=1-(pt.y-stInfo.prev.lastY)/Math.max(1,stInfo.prev.lastHeight)*2;
-   }else{
-    const local=point(stInfo.inv,pt.x,pt.y);
-    ndcX=local.x/Math.max(1,stInfo.sp.width)*2-1;
-    ndcY=1-local.y/Math.max(1,stInfo.sp.height)*2;
-   }
-   const hit=stInfo.entry.pickNode?.(ndcX,ndcY,200,true);
-   const picked=hit?object(hit.nodeId)??object(hit.rootId)??null:null;
-   if(!picked)continue;
-   let matches=false;
-   for(let cur=picked;cur;cur=cur.parentId?object(cur.parentId):undefined){if(cur.id===comp.id){matches=true;break;}}
-   if(matches)result[comp.id]={x:pt.x,y:pt.y,width:proj.bounds.width,height:proj.bounds.height};
   }
   return result;
  }
@@ -753,6 +992,7 @@ export function createStage3dBehavior(host){
    fps:Object.fromEntries([...fpsStates].map(([id,s])=>[id,{x:s.x,y:s.y,z:s.z,yaw:s.yaw,pitch:s.pitch}])),
    orbit:Object.fromEntries([...orbitStates].map(([id,s])=>[id,{yaw:s.yaw,pitch:s.pitch,targetYaw:s.targetYaw,targetPitch:s.targetPitch,distance:s.distance,dragging:Boolean(s.dragging)}])),
    pickable:pickableMesh3dSnapshot(),
+   projectiles:[...projectiles3d.values()].filter(p=>!p.pendingDespawn).map(p=>({id:p.id,prototypeId:p.node.prototypeId,targetId:p.targetId??null,elapsed:p.elapsed})),
    laneRunner:laneRunnerSnapshot(),gates:gateSnapshot(),crowdSwarms:crowdSnapshot(),
    cubeMaze:Object.fromEntries([...cubeMazes].filter(([id])=>byId.get(id)?.sceneId===host.getScene()).map(([id,maze])=>{
     const r=maze.lastStageRect;
@@ -762,5 +1002,5 @@ export function createStage3dBehavior(host){
   };
  }
 
- return {body3dState,collect3d,tick3d,ensureOrbitState,initOrbitControllers,orbitPoseFor,ensureCubeMaze,initCubeMazes,stageHas3dMeshes,cubeMazePoseFor,applyCubeMazeResult,tapCubeMazeAt,tickOrbit3d,stage3dNdc,pickMesh3dAt,emitMesh3dClick,ensureFpsState,initFpsControllers,live3dInstances,applyFpsLookDelta,tickFps3d,spawnAction3d,spawnPrototype3d,performRaycast3d,projectMeshBoundsToStage,syncStagesAndAnchors3d,drawAnchor3dHighlight,project3dToStage,aim3dVelocity,updateAim3d,pickableMesh3dSnapshot,physics3dSnapshot,runnerPoseFor,resetLaneFeatures,beginLaneRunnerInput,moveLaneRunnerInput,endLaneRunnerInput};
+ return {body3dState,collect3d,tick3d,ensureOrbitState,initOrbitControllers,orbitPoseFor,ensureCubeMaze,initCubeMazes,stageHas3dMeshes,cubeMazePoseFor,applyCubeMazeResult,tapCubeMazeAt,tickOrbit3d,stage3dNdc,pickMesh3dAt,emitMesh3dClick,ensureFpsState,initFpsControllers,live3dInstances,applyFpsLookDelta,tickFps3d,spawnAction3d,spawnPrototype3d,launchAction3d,draw3dHpBars,resetCombat3d,performRaycast3d,projectMeshBoundsToStage,syncStagesAndAnchors3d,drawAnchor3dHighlight,project3dToStage,aim3dVelocity,updateAim3d,pickableMesh3dSnapshot,physics3dSnapshot,runnerPoseFor,resetLaneFeatures,beginLaneRunnerInput,moveLaneRunnerInput,endLaneRunnerInput};
 }

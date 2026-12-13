@@ -16,6 +16,14 @@ async function sourcedAsset(mime='image/png'){
 test('generated art and rights prose cannot authorize an unsourced production asset',()=>{
  assert.throws(()=>validateAssetPolicy({id:'generated',data:'YWk=',rights:'Original AI image, declared licensed'},{role:'visual',styleFamily:'painted'}),/E_ASSET_POLICY_PROVENANCE/);
 });
+test('the OFL exception is restricted to verified WOFF2 assets',async()=>{
+ const asset=await sourcedAsset('font/woff2');
+ const receipt=validateAssetPolicy(asset,{role:'font'});
+ assert.equal(receipt.license,'OFL-1.1');
+ assert.throws(()=>validateAssetPolicy(asset,{role:'visual',styleFamily:asset.provenance.styleFamily}),/E_ASSET_POLICY_LICENSE/);
+ assert.throws(()=>validateAssetPolicy({...asset,mime:'audio/wav'},{role:'font'}),/E_ASSET_POLICY_MEDIA/);
+ assert.throws(()=>validateAssetPolicy({...asset,data:Buffer.from('tampered').toString('base64')},{role:'font'}),/E_ASSET_POLICY_BYTES/);
+});
 test('a licensed raw asset is bound to its reviewed source bytes and style family',async()=>{
  const asset=await sourcedAsset(),styleFamily=asset.provenance.styleFamily;
  const receipt=validateAssetPolicy(asset,{role:'visual',styleFamily});

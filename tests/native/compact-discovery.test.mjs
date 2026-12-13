@@ -79,8 +79,8 @@ test('compactCapabilities preserves every contract, behavior, event, action, bou
   assert.deepEqual(Object.keys(compact.behaviors[bid]).sort(),Object.keys(params).sort(),bid);
   for(const [k,desc]of Object.entries(params))verifyDescriptor(compact.behaviors[bid][k],desc,`${bid}.${k}`);
  }
- assert.equal(totalUnitBearing,293,`Expected 293 unit-bearing fields, checked ${totalUnitBearing}`);
- assert.equal(nonScalarUnitBearing,110,`Expected 110 non-scalar unit-bearing fields, checked ${nonScalarUnitBearing}`);
+ assert.equal(totalUnitBearing,334,`Expected 334 unit-bearing fields, checked ${totalUnitBearing}`);
+ assert.equal(nonScalarUnitBearing,140,`Expected 140 non-scalar unit-bearing fields, checked ${nonScalarUnitBearing}`);
 
  const fullBytes=Buffer.byteLength(JSON.stringify(full)),compactBytes=Buffer.byteLength(JSON.stringify(compact));
  const coreFullBytes=Buffer.byteLength(JSON.stringify(capabilitiesForPacks(['core']))),coreCompactBytes=Buffer.byteLength(JSON.stringify(compactCapabilities({packs:['core']})));

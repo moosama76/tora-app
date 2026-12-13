@@ -7,6 +7,7 @@ import {ProjectStore} from '../../scripts/lean/project-store.mjs';
 import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
 import {createMcpServer} from '../../scripts/lean/native/mcp-server.mjs';
+import {assertSingleVisualStyleFamily} from '../../scripts/lean/native/cc0-staging.mjs';
 import {RemoteCc0Fetcher} from '../../scripts/lean/native/remote-cc0-fetcher.mjs';
 import {exportProjectFile} from '../../scripts/lean/native/local-bundle.mjs';
 import {createEditorServer} from '../../scripts/lean/editor.mjs';
@@ -122,11 +123,11 @@ test('MCP tora_prep_assets binds provenance into tora_upload_assets, survives ex
  const call=await mcpSession(server);
 
  assert.equal((await call('tora_brief',{})).isError,false);
- const listRes=await call('tora_list_assets',{kind:'sprite'});
+ const listRes=await call('tora_list_assets',{kind:'sprite',includeLegacyDemos:true});
  assert.equal(listRes.isError,false);
  const racingSprite=listRes.value.assets.find(a=>a.styleFamily==='kenney-racing-pack');
  const otherFamilySprite=listRes.value.assets.find(a=>a.styleFamily!==racingSprite.styleFamily);
- const audioList=await call('tora_list_assets',{kind:'audio'});
+ const audioList=await call('tora_list_assets',{kind:'audio',includeLegacyDemos:true});
  const sfxAsset=audioList.value.assets[0];
  assert.ok(racingSprite&&otherFamilySprite&&sfxAsset,'local catalog has >=2 visual style families and audio');
 
@@ -223,11 +224,17 @@ test('MCP and HTTP expose the same remote 3D fetch, search and staging options',
  const base=`http://127.0.0.1:${server.address().port}`;
  const headers={'content-type':'application/json',origin:base};
 
- const catRes=await globalThis.fetch(`${base}/api/assets/catalog?kind=sprite&limit=5`);
+ const clean=await (await globalThis.fetch(base+'/api/assets/catalog?kind=sprite&limit=5')).json();
+ assert.ok(clean.assets.every(item=>!item.legacyDemo));
+ const font=await (await globalThis.fetch(base+'/api/assets/catalog?kind=font&query=pirata')).json();
+ assert.equal(font.assets[0].license,'OFL-1.1');
+ const catRes=await globalThis.fetch(`${base}/api/assets/catalog?kind=sprite&limit=5&includeLegacyDemos=true`);
  assert.equal(catRes.status,200);
  const catJson=await catRes.json();
  assert.ok(catJson.assets.length>=1);
  const sprite=catJson.assets[0];
+ assert.equal(sprite.usageScope,'legacy-demo');
+ assert.ok(catJson.advisory);
 
  const prepRes=await globalThis.fetch(`${base}/api/assets/prep`,{
   method:'POST',headers,
@@ -253,6 +260,19 @@ test('MCP and HTTP expose the same remote 3D fetch, search and staging options',
  const staged=await stageRes.json();
  assert.equal(staged.assets[0].id,'http-sprite');
  assert.ok(JSON.parse(staged.assets[0].provenance).styleFamily);
+
+ const examples=await (await globalThis.fetch(base+'/api/starters')).json();
+ const sample=examples.starters.find(row=>row.id==='tap-targets');
+ const adaptation={id:'http-adaptation',starter:sample.id,art:{red:sample.roles.art.red.sourceId}};
+ const adapt=body=>globalThis.fetch(base+'/api/starters/compose',{method:'POST',headers,body:JSON.stringify(body)});
+ const omitted=await adapt(adaptation);
+ assert.equal(omitted.status,422);
+ const missing=await omitted.json();
+ assert.equal(missing.error,'E_STARTER_INHERITED_ROLES');
+ assert.ok(missing.detail.inheritedRoles.includes('audio.music'));
+ const retained=await adapt({...adaptation,includeLegacyDemos:true});
+ assert.equal(retained.status,201);
+ assert.ok((await retained.json()).inheritedRoles.includes('ui.cta'));
 
  // Verify NativeService + EditorState keep store isolated to ws.
  const svc=new NativeService(store,new EditorState(store));
@@ -301,4 +321,13 @@ test('MCP and HTTP expose the same remote 3D fetch, search and staging options',
  assert.notEqual(httpAsset.hash,mesh.sha256);
  assert.equal(httpAsset.optimization.originalHash,mesh.masterSha256);
  assert.ok(httpAsset.optimization.decodedTextureBytes<=64*64*4);
+});
+
+test('visual style checks include mixed mesh and image batches while audio and fonts are independent',()=>{
+ const mesh={mime:'model/gltf-binary',styleFamily:'harbor'};
+ const art={mime:'image/png',provenance:JSON.stringify({styleFamily:'harbor'})};
+ const music={mime:'audio/mpeg',styleFamily:'strings'};
+ const type={mime:'font/woff2',styleFamily:'display'};
+ assert.equal(assertSingleVisualStyleFamily([mesh],[art,music,type]),'harbor');
+ assert.throws(()=>assertSingleVisualStyleFamily([mesh],[{...art,styleFamily:'bakery'}]),/E_ASSET_STYLE_FAMILY/);
 });

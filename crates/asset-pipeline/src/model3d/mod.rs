@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const MODEL_MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
-pub const MODEL_SOFT_BYTES: usize = 250_000;
+pub const MODEL_SOFT_BYTES: usize = 450_000;
 pub const MODEL_MAX_TRIANGLES: u32 = 50_000;
 pub const MODEL_MAX_VERTICES_PER_PRIMITIVE: usize = 65_535;
 pub const MODEL_MAX_NODES: usize = 128;

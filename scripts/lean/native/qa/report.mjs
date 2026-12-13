@@ -12,7 +12,7 @@ export const DEFAULT_VIEWPORTS=Object.freeze([
  Object.freeze({width:768,height:1024}),
  Object.freeze({width:844,height:390}),
 ]);
-export const stateOrder=['opening','after-first-input','end-card','timeout'];
+export const stateOrder=['opening','after-first-input','end-card','timeout','defeat'];
 export const canonical=value=>{
  if(typeof value==='number'&&!Number.isFinite(value))return null;
  if(Array.isArray(value))return value.map(canonical);

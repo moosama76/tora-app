@@ -349,3 +349,82 @@ test('virtual-joystick, fps-controller-3d, raycast3d, and spawnAt3d reject inval
  assert.throws(()=>applyOperations(emptyProject({id:'bad-ray',name:'Bad ray'}),[comp('box','native.rectangle.v1'),binding('b',{kind:'click',componentId:'box'},[{kind:'raycast3d',stageId:'box'}])]),/E_NATIVE_PHYSICS/);
  assert.throws(()=>applyOperations(emptyProject({id:'bad-spawn3d',name:'Bad spawn3d'}),[comp('box','native.rectangle.v1',{},{prototype:true}),binding('b',{kind:'sceneEnter',sceneId:'scene.play'},[{kind:'spawnAt3d',prototypeId:'box',x:0,y:0,z:0}])]),/E_NATIVE_PROTOTYPE/);
 });
+
+test('3D projectiles distinguish real contact, homing, missed endpoints and removed targets',()=>{
+ for(const scenario of ['stationary','moved','hidden','homing','empty','expired']){
+  const launch={kind:'launch3d',prototypeId:'ball',fromMode:'point',x:0,y:1,z:5,
+   ...(scenario==='empty'?{targetMode:'point',targetX:4,targetY:1,targetZ:0}:{targetComponentId:'target'})};
+  const actions=[launch];
+  if(['moved','homing'].includes(scenario))actions.push({kind:'setComponent',componentId:'target',key:'x',value:5});
+  if(scenario==='hidden')actions.push({kind:'setComponent',componentId:'target',key:'visible',value:false});
+  const h=harness([
+   variable('hits'),variable('depleted'),
+   comp('stage','native.stage3d.v1',{width:390,height:700}),
+   comp('target','native.mesh3d.v1',{primitive:'box',x:0,y:0,z:0},{parentId:'stage'}),
+   comp('ball','native.mesh3d.v1',{primitive:'sphere'},{parentId:'stage',prototype:true}),
+   behavior('target.hp','target','instance-state',{hp:1,maxHp:1,team:'enemy',tag:'ship',value:0}),
+   behavior('flight','ball','projectile-3d',{speed:10,arcHeight:1,hitRadius:.1,homing:scenario==='homing',maxLifetimeSeconds:scenario==='expired'?.1:2}),
+   binding('launch',{kind:'sceneEnter',sceneId:'scene.play'},actions),
+   binding('count',{kind:'projectileHit3d',componentId:'ball'},[{kind:'add',variableId:'hits',value:1}]),
+   binding('damage',{kind:'instanceDepleted',componentId:'target'},[{kind:'add',variableId:'depleted',value:1}]),
+  ]);
+  try{
+   h.advance(.24);
+   assert.equal(h.runtime.state().variables.hits,0,scenario);
+   h.advance(1);
+   const {variables,diagnostics,instances}=h.runtime.state(),expected=Number(['stationary','homing'].includes(scenario));
+   assert.deepEqual(diagnostics,[],scenario);
+   assert.equal(variables.hits,expected,scenario);
+   assert.equal(variables.depleted,expected,scenario);
+   assert.equal(instances.length,0,scenario);
+  }finally{h.close();}
+ }
+});
+
+test('manual timers pause, resume, reset and return to authored defaults on restart',()=>{
+ const click=componentId=>({kind:'click',componentId});
+ const h=harness([
+  variable('fired'),
+  ...['play','pause','reset'].map((id,i)=>comp(id,'native.button.v1',{width:70,height:60},{transform:[1,0,0,1,20+100*i,30]})),
+  behavior('alarm','play','timer',{seconds:.6,repeat:false,autoplay:false}),
+  ...['startTimer','stopTimer','resetTimer'].map((kind,i)=>binding('control'+i,click(['play','pause','reset'][i]),[{kind,behaviorId:'alarm'}])),
+  binding('count',{kind:'timer',behaviorId:'alarm'},[{kind:'add',variableId:'fired',value:1}]),
+ ]);
+ const tap=x=>{h.event('pointerdown',x,50);h.event('pointerup',x,50);};
+ const count=()=>h.runtime.state().variables.fired;
+ try{
+  h.advance(.8);assert.equal(count(),0);
+  tap(40);h.advance(.35);tap(140);h.advance(.7);assert.equal(count(),0);
+  tap(40);h.advance(.35);assert.equal(count(),1);
+  tap(40);h.advance(.33);tap(240);h.advance(.35);assert.equal(count(),1);
+  h.advance(.4);assert.equal(count(),2);
+  tap(40);h.runtime.restart();h.advance(1);assert.equal(count(),0);
+ }finally{h.close();}
+});
+
+test('bobbing does not undo travel or override other coordinates of the mesh',()=>{
+ const h=harness([
+  comp('stage','native.stage3d.v1',{width:390,height:700}),
+  comp('ship','native.mesh3d.v1',{x:1,y:2,z:-4},{parentId:'stage'}),
+  behavior('bob','ship','oscillate-3d',{axis:'y',amplitude:.2,angularSpeed:2,phase:0}),
+  behavior('arrival','ship','animation-sequence',{loop:false,steps:[{property:'z',from:-4,to:0,seconds:.3,easing:'linear'}]}),
+  binding('start',{kind:'sceneEnter',sceneId:'scene.play'},[{kind:'animate',behaviorId:'arrival'}]),
+ ]);
+ try{
+  h.advance(.6);
+  const p=h.runtime.state().components.ship.parameters;
+  assert.ok(p.y>2);
+  assert.equal(p.z,0);
+ }finally{h.close();}
+});
+
+test('transparent controls opt in to each styled paint effect explicitly',()=>{
+ const {project}=applyOperations(emptyProject({id:'invisible-button',name:'Control'}),[
+  comp('hit','native.button.v1',{fill:'#00000000',stroke:'#00000000'}),
+  comp('badge','native.rectangle.v1',{gradientTo:'#c9aa00',shadowColor:'#26420044'}),
+ ]);
+ const [hit,badge]=project.components;
+ for(const key of ['innerStroke','shadowColor','gradientTo'])assert.equal(hit.parameters[key],undefined);
+ assert.equal(badge.parameters.gradientTo,'#c9aa00');
+ assert.equal(badge.parameters.shadowColor,'#26420044');
+});

@@ -14,6 +14,8 @@ import {EditorState} from '../../scripts/lean/editor-state.mjs';
 import {NativeService} from '../../scripts/lean/native/service.mjs';
 import {NativeReview} from '../../scripts/lean/native/review.mjs';
 import {createMcpServer} from '../../scripts/lean/native/mcp-server.mjs';
+import {AssetCatalog} from '../../scripts/lean/native/asset-catalog.mjs';
+import {exportProjectFile,importProjectFile} from '../../scripts/lean/native/local-bundle.mjs';
 
 async function client(t,{isolatedWorkspace=false}={}){
  await mkdir('reports',{recursive:true});const root=await mkdtemp(resolve('reports/tora-mcp-test-'));
@@ -62,6 +64,8 @@ test('MCP exposes current briefs and discoverable native tools from any working 
  assert.ok(uploadSchema.properties.items.items.properties.asset.properties.mime.enum.includes('font/woff2'));
  const brief=await c.call('tora_brief');assert.notEqual(brief.result.isError,true);const text=JSON.stringify(brief.result);assert.ok(text.includes('preserve rewarding feedback'));assert.ok(text.includes('Mandatory visual-method selection'));assert.ok(text.includes('generated/custom assets'));assert.ok(!text.includes('Asset creation and image generation are outside this authoring workflow'));
  const winGuidance=resolve('skills/tora-playables/references/win-effects-and-cta.md');
+ assert.match(c.value(brief).documents.find(item=>item.name==='authoring').text,/Listen to the packaged mix/);
+ assert.match(c.value(brief).instructions,/Start original themes with tora_create/);
  assert.deepEqual(c.value(brief).documents.find(document=>document.name==='winEffectsAndCta'),{
   name:'winEffectsAndCta',path:winGuidance,text:await readFile(winGuidance,'utf8'),
  });
@@ -103,6 +107,85 @@ test('MCP roundtrip preserves edits, revisions, preview and editable exports',as
  const html=resolve(c.root,'playable.html');c.value(await c.call('tora_export',{id,output:'playable.html'}));assert.match(await readFile(html,'utf8'),/MCP roundtrip/);
  const bundle=resolve(c.root,'project.tora.json');c.value(await c.call('tora_export',{id,format:'project',output:bundle}));assert.ok(JSON.stringify(JSON.parse(await readFile(bundle,'utf8'))).includes('MCP roundtrip'));
  c.value(await c.call('tora_history',{id,expected:edited.expected,action:'undo'}));assert.equal(c.value(await c.call('tora_inspect',{id,full:true})).project.components.length,0);
+});
+
+test('new work excludes demos, preserves direct IDs and recognizes renamed or prepared samples',async t=>{
+ const c=await directClient(t);
+ const listed=params=>c.call('tora_list_assets',params).then(c.value);
+ const fresh=await listed({kind:'audio',query:'arcade'});
+ assert.deepEqual(fresh.assets,[]);
+ assert.match(fresh.advisory,/original|studio|theme/i);
+ const samples=await listed({kind:'audio',query:'arcade',includeLegacyDemos:true});
+ assert.ok(samples.assets.length);
+ assert.ok(samples.assets.every(item=>item.legacyDemo&&item.usageScope==='legacy-demo'));
+ assert.ok(samples.advisory);
+ const [cue]=samples.assets;
+ const catalog=new AssetCatalog();
+ await Promise.all([catalog.load(),catalog.load()]);
+ assert.equal(catalog.get([cue.id])[0].sha256,cue.sha256);
+ assert.equal(catalog.legacyDemoSource({id:'renamed',hash:cue.sha256}),cue.sourceId);
+ assert.equal(catalog.legacyDemoSource({provenance:JSON.stringify({preparedFrom:cue.sha256})}),cue.sourceId);
+ assert.equal(catalog.legacyDemoSource({deliveryHash:cue.sha256}),cue.sourceId);
+ assert.equal(catalog.legacyDemoSource({processing:{sourceSha256:cue.sha256}}),cue.sourceId);
+ assert.equal(catalog.isLegacyDemo({author:cue.author,styleFamily:cue.styleFamily}),false);
+ const lean=await new AssetCatalog({root:c.root,catalogPath:resolve('assets/free-assets/catalog.json'),packNames:[]}).load();
+ assert.equal(lean.legacyDemoSource({hash:cue.sha256}),cue.sourceId);
+ assert.throws(()=>lean.get([cue.id]),/E_ASSET_NOT_FOUND/);
+ assert.ok(catalog.list({kind:'sprite'}).every(item=>!item.legacyDemo));
+ assert.ok(catalog.list({kind:'mesh'}).every(item=>!item.legacyDemo));
+ const id='clean-example';
+ c.value(await c.call('tora_create',{id,name:'New original theme'}));
+ const {project}=await c.server.service.read(id);
+ assert.deepEqual(project.assets,[]);
+ assert.deepEqual(project.components,[]);
+});
+
+test('bundled fonts carry the complete license through staging, HTML, upload and project import',async t=>{
+ const c=await directClient(t),id='font-evidence';
+ const {assets}=c.value(await c.call('tora_list_assets',{kind:'font'}));
+ assert.equal(assets.length,4);
+ assert.ok(assets.every(item=>item.kind==='font'&&item.usageScope==='reusable-font'&&!item.legacyDemo&&item.license==='OFL-1.1'));
+ const notice=await readFile('assets/free-fonts/OFL-1.1.txt','utf8');
+ const {expected}=c.value(await c.call('tora_create',{id,name:'Font evidence'}));
+ const sources=assets.map(({id:sourceId},index)=>({sourceId,assetId:'display-'+index}));
+ const staged=c.value(await c.call('tora_stage_cc0_assets',{id,expected,items:sources}));
+ for(const asset of staged.assets){
+  assert.equal(asset.rights,notice);
+  const source=JSON.parse(asset.provenance);
+  assert.equal(source.origin,'local-ofl');
+  assert.equal(source.sourceHash,asset.hash);
+  assert.ok(source.sourceUrl.endsWith('.woff2')&&source.licenseUrl.endsWith('/OFL.txt'));
+ }
+ const {project}=await c.server.service.read(id);
+ const html=(await c.server.service.build(id,project)).html;
+ assert.match(html,/Reserved Font Name 'Pirata'/);
+ assert.match(html,/OTHER DEALINGS IN THE FONT SOFTWARE/);
+ const bundle=await exportProjectFile(c.server.service,id);
+ const imported=await importProjectFile(c.server.service,bundle,{copy:true});
+ assert.equal((await c.server.service.read(imported.projectId)).project.assets[0].rights,notice);
+ const data=JSON.parse(bundle).assets[staged.assets[0].hash];
+ const uploaded=c.value(await c.call('tora_upload_assets',{id,expected:staged.expected,items:[{asset:{id:'font-upload',mime:'font/woff2',data,rights:notice}}]}));
+ assert.equal(uploaded.assets[0].rights,notice);
+});
+
+test('starter media overrides identify omitted sources and require deliberate sample reuse',async t=>{
+ const c=await directClient(t);
+ const starter=c.value(await c.call('tora_starters')).starters.find(item=>item.id==='tap-targets-3d');
+ assert.match(starter.roles.ui.input,/rings/);
+ const partial={id:'partial-example',starter:starter.id,audio:{music:starter.roles.audio.music.sourceId}};
+ const response=await c.call('tora_compose_starter',partial);
+ assert.equal(response.result.isError,true);
+ const {code,detail}=JSON.parse(response.result.content[0].text);
+ assert.equal(code,'E_STARTER_INHERITED_ROLES');
+ assert.ok(detail.inheritedRoles.includes('art.target1')&&detail.inheritedRoles.includes('audio.loss'));
+ assert.ok(!detail.inheritedRoles.includes('audio.music'));
+ assert.equal(detail.roles.audio.loss.sourceFile,'arcade-pop/loss.wav');
+ const demo=c.value(await c.call('tora_compose_starter',{...partial,includeLegacyDemos:true}));
+ assert.equal(demo.roles.audio.music.inherited,false);
+ assert.ok(demo.inheritedRoles.includes('audio.loss')&&demo.inheritedRoles.includes('ui.hud'));
+ const overrides=kind=>Object.fromEntries(Object.entries(starter.roles[kind]).map(([role,item])=>[role,item.sourceId]));
+ const complete=c.value(await c.call('tora_compose_starter',{id:'all-roles',starter:starter.id,art:overrides('art'),audio:overrides('audio')}));
+ assert.ok(complete.inheritedRoles.every(role=>role.startsWith('ui.')));
 });
 
 test('MCP composes complete editable drafts with verified starter assets and payout transitions',async t=>{
@@ -258,8 +341,10 @@ test('MCP prompts, resources, strict IDs, and upload preference schemas work end
  const createPrompt=await c.request('prompts/get',{name:'create-playable',arguments:{brief:'A sunny sorting game'}});
  assert.match(createPrompt.result.messages[0].content.text,/A sunny sorting game/);
  assert.match(createPrompt.result.messages[0].content.text,/tora_qa/);
+ assert.match(createPrompt.result.messages[0].content.text,/Listen to the packaged mix/);
  const reviewPrompt=await c.request('prompts/get',{name:'review-and-repair',arguments:{id:'mcp-resources',requestId:randomUUID()}});
  assert.match(reviewPrompt.result.messages[0].content.text,/tora_review_claim/);
+ assert.match(reviewPrompt.result.messages[0].content.text,/Listen to the packaged mix/);
  const matrixPrompt=await c.request('prompts/get',{name:'localize-and-export-matrix',arguments:{id:'mcp-resources',locales:'es,fr',targets:'unity-ads-ua-playable'}});
  assert.match(matrixPrompt.result.messages[0].content.text,/es,fr/);
  for(const params of [

@@ -65,7 +65,7 @@ async function startStaticDir(dir, prefix = '') {
   };
 }
 
-test('local editor exposes all 4 Tora demos from intake, header menu, and direct ?project URLs', async t => {
+test('local editor exposes Tora demos from intake, header menu, and direct ?project URLs', async t => {
   const root = await mkdtemp(resolve('reports/demo-editor-local-'));
   let server, browser;
   t.after(async () => {
@@ -114,7 +114,7 @@ test('local editor exposes all 4 Tora demos from intake, header menu, and direct
   assert.deepEqual(errors, []);
 });
 
-test('hosted static editor serves all 4 demos via ?project and Demos menu with exports', async t => {
+test('hosted static editor serves Tora demos via ?project and Demos menu with exports', async t => {
   const pagesDir = resolve('dist/pages-editor');
   const exists = await stat(resolve(pagesDir, 'demos.json')).then(() => true, () => false);
   if (!exists) {
@@ -139,6 +139,7 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
     ['mini-golf', 'mini-golf', /Mini Golf/i],
     ['sky-blaster', 'sky-blaster', /Sky Blaster/i],
     ['vector-vault', 'vector-vault', /Vector Vault/i],
+    ['cannon-keep-signal', 'cannon-keep-signal', /Cannon Keep/i],
     ['cube-arrow', 'vector-vault', /Vector Vault/i],
     ['tiny-harvest-win-cta', 'tiny-harvest', /Tiny Harvest/i],
   ]) {
@@ -259,7 +260,7 @@ test('hosted static editor serves all 4 demos via ?project and Demos menu with e
   assert.deepEqual(errors, []);
 });
 
-test('all 3 showcase playables use compressed unique MP3 audio and longer celebratory win fanfares', async t => {
+test('showcase playables use compressed unique MP3 audio and celebratory win fanfares', async t => {
   const root = await mkdtemp(resolve('reports/demo-audio-audit-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const store = new ProjectStore(root);
@@ -275,7 +276,11 @@ test('all 3 showcase playables use compressed unique MP3 audio and longer celebr
       assert.ok(!seenAudioHashes.has(asset.hash), `Duplicate audio hash between ${demo.id}:${asset.id} and ${seenAudioHashes.get(asset.hash)}`);
       seenAudioHashes.set(asset.hash, `${demo.id}:${asset.id}`);
     }
-    const winMeta = audioAssets.find(a => /(?:win|victory)/i.test(a.id));
+    const winAudio = project.gameplay.find(behavior => behavior.kind === 'audio' && behavior.parameters.role === 'win');
+    const winComponent = project.components.find(component => component.id === winAudio?.componentId);
+    const winAssetId = winComponent?.assetSlots.find(slot => slot.slotId === 'source')?.assetId;
+    const winMeta = audioAssets.find(a => a.id === winAssetId)
+      ?? audioAssets.find(a => /(?:win|victory)/i.test(a.id));
     assert.ok(winMeta, `${demo.id} must define a win/victory audio asset`);
     const [lowered] = await lowerAssets(resolve(root, demo.id), [winMeta]);
     const bytes = Buffer.from(lowered.data, 'base64');

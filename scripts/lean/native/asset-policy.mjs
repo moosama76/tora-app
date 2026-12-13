@@ -103,21 +103,21 @@ export function preparePngSource(input){
 
 /** The checked-in source catalog is the trust boundary, independent of concept declarations. */
 export function validateAssetPolicy(asset,{role,styleFamily}={}){
- check(role==='visual'||role==='audio','E_ASSET_POLICY_ROLE');
+ check(role==='visual'||role==='audio'||role==='font','E_ASSET_POLICY_ROLE');
  const provenance=asset?.provenance;
  check(provenance?.origin==='third-party-free','E_ASSET_POLICY_PROVENANCE');
  const source=readCatalog().sources.find(source=>source.id===provenance.sourceId);
  check(source&&Array.isArray(source.files),'E_ASSET_POLICY_SOURCE');
  check(source.author&&publicUrl(source.sourceUrl)&&publicUrl(source.licenseUrl)&&publicUrl(source.archive?.url)&&/^sha256:[a-f0-9]{64}$/.test(source.archive?.sha256),'E_ASSET_POLICY_SOURCE');
- check(['CC0-1.0','CC-BY-4.0','CC-BY-3.0'].includes(source.license),'E_ASSET_POLICY_LICENSE');
- check(source.license==='CC0-1.0'||typeof source.attribution==='string'&&source.attribution.trim().length>0,'E_ASSET_POLICY_ATTRIBUTION');
+ check(['CC0-1.0','CC-BY-4.0','CC-BY-3.0',...(role==='font'?['OFL-1.1']:[])].includes(source.license),'E_ASSET_POLICY_LICENSE');
+ check(source.license==='CC0-1.0'||source.license==='OFL-1.1'||typeof source.attribution==='string'&&source.attribution.trim().length>0,'E_ASSET_POLICY_ATTRIBUTION');
  check(hash(sourceBytes(source.licenseFile))===source.licenseSha256,'E_ASSET_POLICY_LICENSE');
  for(const field of ['author','license','sourceUrl','styleFamily'])check(provenance[field]===source[field],'E_ASSET_POLICY_PROVENANCE');
  if(role==='visual')check(typeof styleFamily==='string'&&styleFamily.length>0&&source.styleFamily===styleFamily,'E_ASSET_POLICY_STYLE');
  const files=source.files.filter(file=>file.path===provenance.sourceFile);
  check(files.length===1,'E_ASSET_POLICY_SOURCE_FILE');
  const file=files[0],bytes=Buffer.from(asset.data??'','base64');
- check(file.mime===asset.mime&&((role==='visual'&&/^image\/(png|jpeg)$/.test(file.mime))||(role==='audio'&&isAudioMime(file.mime))),'E_ASSET_POLICY_MEDIA');
+ check(file.mime===asset.mime&&((role==='visual'&&/^image\/(png|jpeg)$/.test(file.mime))||(role==='audio'&&isAudioMime(file.mime))||(role==='font'&&file.mime==='font/woff2')),'E_ASSET_POLICY_MEDIA');
  check(provenance.sourceHash===file.sha256&&hash(bytes)===file.sha256&&hash(sourceBytes(file.file))===file.sha256,'E_ASSET_POLICY_BYTES');
  if(file.audioMeta!==undefined){
   check(role==='audio','E_ASSET_POLICY_AUDIO_META');

@@ -6,7 +6,7 @@ import test from 'node:test';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import {runtime3dBundle,runtimeBundle,reviewRuntimeBundle} from '../../scripts/lean/native/compiler.mjs';
-import {pruneThreeModule,threePruneMetadata,threePrunePlugin} from '../../scripts/lean/native/three-prune-plugin.mjs';
+import {pruneThreeCore,pruneThreeModule,threePruneMetadata,threePrunePlugin} from '../../scripts/lean/native/three-prune-plugin.mjs';
 
 const trusted=name=>resolve('crates/packer/trusted',name);
 const readJson=async name=>JSON.parse(await readFile(trusted(name),'utf8'));
@@ -29,6 +29,18 @@ test('native 3D trusted bundle stays within 760000 bytes and exports pruning met
  assert.equal(meta.preprocessor.target,'es2020');
  assert.equal(meta.preprocessor.transpile,false);
  for(const bundle of [script,reviewScript])assert.doesNotMatch(bundle,/\beval\s*\(|\bnew\s+Function\b|\bblob\s*:|WebAssembly/);
+});
+
+test('pinned Three core strips only serialization methods and rejects source drift',async()=>{
+ const source=await readFile(resolve('node_modules/three/build/three.core.js'),'utf8');
+ const stripped=pruneThreeCore(source);
+ assert.doesNotMatch(stripped,/^\t(?:static )?(?:toJSON|fromJSON)\(/m);
+ for(const method of ['clone','copy','raycast','updateMatrixWorld','dispose']){
+  const pattern=new RegExp('^\\t'+method+'\\(','gm');
+  assert.ok(stripped.match(pattern)?.length);
+  assert.equal(stripped.match(pattern).length,source.match(pattern).length);
+ }
+ assert.throws(()=>pruneThreeCore(source+' '),/E_THREE_PRUNE_ANCHOR/);
 });
 
 test('Three.js pruning is deterministic and preserves retained shader roots',async()=>{

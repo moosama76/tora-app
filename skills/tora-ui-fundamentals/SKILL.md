@@ -7,6 +7,8 @@ description: Apply mobile game and playable-ad UI fundamentals when designing, c
 
 Apply these rules on the first generation and on every UI revision. Functional layout that passes clipping tests can still look awkward, cramped, or amateur—design for visual balance, hierarchy, and thumb ergonomics from the start.
 
+Start with the [first-draft process](../../docs/reference/CORE_AUTHORING.md#first-draft-even-for-a-one-line-concept). Pick an object or motif in this game that can show what the player risks, earns or changes. Sketch it in the opening, busiest moment and ending. Check whether each tap changes the intended state, whether the change is clear without text or audio and whether its sound lands at the right moment. Redesign interchangeable demo HUDs and endings even when the colors, fonts or filenames changed.
+
 ## 0. Experience Over Tutorial (Minimal Text Discipline)
 Playable ads are an **interactive visual experience, not a tutorial or slideshow**. More text actively hurts immersion and conversion:
 - **Show, don't narrate:** Communicate affordances and progress through animation (tutorial hand, pulsing legal move, world transformation, particles, and sound) rather than commentary banners describing what the player already sees.

@@ -472,3 +472,42 @@ fn skinned_animated_glb_prunes_collinear_keyframes_resamples_cubicspline_and_val
     // Resampled flex clip uses LINEAR
     assert_eq!(out_json["animations"][1]["samplers"][0]["interpolation"], "LINEAR");
 }
+
+#[test]
+fn three_pbr_maps_fit_the_master_budget_without_dropping_material_channels() {
+    let tmp = TempDir::new();
+    let path = make_two_part_obj_fixture(&tmp.0);
+    let mut model = obj::import_obj(
+        &fs::read(path).unwrap(),
+        Some(&tmp.0),
+        None,
+        &mut BTreeMap::new(),
+    )
+    .unwrap();
+    let mut pixels = RgbaImage::from_pixel(1024, 1024, Rgba([15, 105, 204, 255]));
+    pixels.put_pixel(3, 3, Rgba([215, 111, 115, 255]));
+    let image = ImageData {
+        mime: "image/png".into(),
+        bytes: encode_baseline_png(&pixels).unwrap(),
+    };
+    model.images = vec![image; 3];
+    model.materials[0].normal_texture = Some((TextureRef::identity(1), 1.0));
+    model.materials[0].metallic_roughness_texture = Some(TextureRef::identity(2));
+    let mut options = OptimizeModelOptions {
+        mode: OptimizeMode::Lossless,
+        ..Default::default()
+    };
+    let result = optimize::optimize_scene_model_with_cap(
+        model.clone(),
+        &options,
+        MODEL_MAX_SOURCE_BYTES as usize,
+    )
+    .unwrap();
+    assert_eq!(result.textures, 3);
+    assert_eq!(result.decoded_texture_bytes, 3 * 836 * 836 * 4);
+    assert!(result.decoded_texture_bytes <= MODEL_MAX_DECODED_TEXTURE_BYTES);
+    options.preserve_resolution = true;
+    let preserved =
+        optimize::optimize_scene_model_with_cap(model, &options, MODEL_MAX_SOURCE_BYTES as usize);
+    assert_eq!(preserved.unwrap_err().code, "E_MODEL_TEXTURE");
+}

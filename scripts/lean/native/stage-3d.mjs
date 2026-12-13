@@ -1,7 +1,7 @@
 /* global atob,document,Image */
 import {parseGlb, cloneModelTemplate, createModelAnimator} from './glb-loader.mjs';
 import {
-  Scene, Color, PerspectiveCamera, WebGLRenderer, BufferGeometry, Float32BufferAttribute,
+  Scene, Color, Fog, PerspectiveCamera, WebGLRenderer, BufferGeometry, Float32BufferAttribute,
   Mesh, InstancedMesh, Matrix4, MeshLambertMaterial, MeshStandardMaterial, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group,
   BoxGeometry, CylinderGeometry, SphereGeometry, RingGeometry, CircleGeometry, Shape, Path,
   ShapeGeometry, Texture, SRGBColorSpace, Vector3, Vector2, Plane, Raycaster, PCFSoftShadowMap, DoubleSide,
@@ -384,11 +384,12 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       sharedRenderer = new WebGLRenderer({
         canvas: sharedGlCanvas,
         antialias: true,
-        alpha: false,
+        alpha: true,
         preserveDrawingBuffer: false,
         powerPreference: 'default',
       });
       sharedRenderer.shadowMap.type = PCFSoftShadowMap;
+      sharedRenderer.shadowMap.autoUpdate = false;
       return sharedRenderer;
     } catch {
       sharedRenderer = null;
@@ -1099,6 +1100,22 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         obj.rotation.set(mp.rx ?? 0, mp.ry ?? 0, mp.rz ?? 0);
         obj.scale.set(mp.sx ?? 1, mp.sy ?? 1, mp.sz ?? 1);
       }
+      if ((mp.uvScrollX || mp.uvScrollY) && waveTime >= 0) {
+        const scrollU = (mp.uvScrollX ?? 0) * waveTime;
+        const scrollV = (mp.uvScrollY ?? 0) * waveTime;
+        obj.traverse(child => {
+          const mats = child.isMesh && child.material ? (Array.isArray(child.material) ? child.material : [child.material]) : [];
+          for (const mat of mats) {
+            for (const mapKey of ['map', 'normalMap', 'roughnessMap']) {
+              if (mat[mapKey]) {
+                mat[mapKey].wrapS = mat[mapKey].wrapT = RepeatWrapping;
+                mat[mapKey].offset.set(scrollU % 1, scrollV % 1);
+              }
+            }
+          }
+        });
+        poseParts += `uv:${(scrollU * 60) | 0},${(scrollV * 60) | 0}|`;
+      }
       poseParts += `${id}:${+obj.visible},${obj.position.x * 1e2 | 0},${obj.position.y * 1e2 | 0},${obj.position.z * 1e2 | 0},${obj.rotation.x * 1e2 | 0},${obj.rotation.y * 1e2 | 0},${obj.rotation.z * 1e2 | 0},${obj.scale.x * 1e2 | 0},${(mp.opacity ?? 1) * 1e2 | 0},${mp.color ?? ''},${mp.tintColor ?? ''}|`;
     }
 
@@ -1176,7 +1193,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         const y = firstSync ? baseY : (dt === 0 ? entry.camera.position.y : entry.camera.position.y + (baseY - entry.camera.position.y) * (1 - Math.exp(-6 * dt)));
         entry.camera.position.set(baseX, y, baseZ + entry.focusZ);
         entry.camera.fov = camFov;
-        entry.camera.lookAt(p.lookAtX ?? 0, p.lookAtY ?? 0.15, entry.focusZ);
+        entry.camera.lookAt((portrait ? p.lookAtX : p.landscapeLookAtX ?? p.lookAtX) ?? 0, p.lookAtY ?? 0.15, entry.focusZ);
       }
       poseParts += `a:${camAspect * 1e3 | 0},${camFov * 1e2 | 0}`;
     }
@@ -1203,6 +1220,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     }
     const maxDim = Math.max(pixelWidth, pixelHeight, 1);
     const p = options.propsOf(stageComp);
+    const hasHorizon = typeof p.skyHorizonColor === 'string' && p.skyHorizonColor.length > 0;
     const toneMapping = {none: NoToneMapping, neutral: NeutralToneMapping, aces: ACESFilmicToneMapping}[p.toneMapping] ?? NoToneMapping;
     renderer.toneMapping = toneMapping;
     const shadows = !!p.shadowsEnabled, size = Number(p.shadowMapSize ?? 512);
@@ -1213,6 +1231,18 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       entry.sun.shadow.map?.dispose();
       entry.sun.shadow.map = null;
     }
+    if (typeof p.fogColor === 'string' && p.fogColor.length > 0) {
+      const fNear = p.fogNear ?? 18, fFar = Math.max(fNear + 1, p.fogFar ?? 95);
+      if (!entry.scene.fog || entry.fogKey !== `${p.fogColor}/${fNear}/${fFar}`) {
+        entry.scene.fog = new Fog(p.fogColor, fNear, fFar);
+        entry.fogKey = `${p.fogColor}/${fNear}/${fFar}`;
+        entry.textureDirty = true;
+      }
+    } else if (entry.scene.fog) {
+      entry.scene.fog = null;
+      entry.fogKey = '';
+      entry.textureDirty = true;
+    }
     const intensity = p.envIntensity ?? 0.8;
     if (entry.textureDirty || !entry.compiled) {
       entry.usesPbr = false;
@@ -1221,7 +1251,7 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
     if (entry.usesPbr && intensity > 0) environment ??= studioEnvironment(renderer);
     entry.scene.environment = entry.usesPbr && intensity > 0 ? environment?.texture : null;
     entry.scene.environmentIntensity = intensity;
-    const lightingKey = [toneMapping, shadows, size, intensity].join('/');
+    const lightingKey = [toneMapping, shadows, size, intensity, hasHorizon, p.skyColor, p.skyHorizonColor ?? '', entry.fogKey ?? ''].join('/');
     if (entry.lightingKey !== lightingKey) { entry.textureDirty = true; entry.lightingKey = lightingKey; }
     const maxTarget = p.renderMaxDim ?? 520;
     const cap = maxDim > maxTarget ? maxTarget / maxDim : 1;
@@ -1275,9 +1305,17 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
         for (const flag of entry.wavingFlags) waveFlagGeometry(flag.geo, flag.rest, flagStep / 20);
         entry.lastFlagStep = flagStep;
       }
-      renderer.setClearColor(entry.skyColor, 1);
+      if (shadows) renderer.shadowMap.needsUpdate = true;
+      if (hasHorizon) {
+        entry.scene.background = null;
+        renderer.setClearColor(0x000000, 0);
+      } else {
+        entry.scene.background = new Color(p.skyColor || entry.skyColor || '#b8e2ed');
+        renderer.setClearColor(p.skyColor || entry.skyColor || '#b8e2ed', 1);
+      }
       renderer.render(entry.scene, entry.camera);
       if (sharedGlCanvas.width > 0 && sharedGlCanvas.height > 0) {
+        sharedCacheCtx.clearRect(0, 0, rw, rh);
         sharedCacheCtx.drawImage(sharedGlCanvas, 0, 0, rw, rh);
         sharedStageId = stageComp.id;
       }
@@ -1288,6 +1326,14 @@ export function createStage3dManager(project, assetsMap, onTextureReady, overrid
       entry.guideDirty = false;
       entry.textureDirty = false;
       entry.animDirty = false;
+    }
+    if (hasHorizon) {
+      const grad = ctx2d.createLinearGradient(drawX, drawY, drawX, drawY + stageHeight);
+      grad.addColorStop(0, p.skyColor || entry.skyColor || '#b8e2ed');
+      grad.addColorStop(0.62, p.skyHorizonColor);
+      grad.addColorStop(1, p.skyHorizonColor);
+      ctx2d.fillStyle = grad;
+      ctx2d.fillRect(drawX, drawY, stageWidth, stageHeight);
     }
     if (sharedCacheCanvas.width > 0 && sharedCacheCanvas.height > 0) {
       ctx2d.drawImage(sharedCacheCanvas, drawX, drawY, stageWidth, stageHeight);

@@ -133,7 +133,7 @@ export async function registerSource(root,input,options={}){
  return registerSourceBytes(root,metadata,bytes,options);
 }
 export async function registerSourceBytes(root,input,raw,options={}){
- check(exact(input,['id','mime','rights','optimize','preserveResolution','preferWebp','maxTextureSide','preserveGeometry','targetTriangles'])&&identifier(input.id)&&typeof input.rights==='string'&&input.rights.trim().length>0&&input.rights.length<=2048,'E_NATIVE_ASSET');
+ check(exact(input,['id','mime','rights','optimize','preserveResolution','preferWebp','maxTextureSide','preserveGeometry','targetTriangles'])&&identifier(input.id)&&typeof input.rights==='string'&&input.rights.trim().length>0&&input.rights.length<=(input.mime==='font/woff2'?6144:2048),'E_NATIVE_ASSET');
  const provenanceText=options.provenance!==undefined?options.provenance:'Public API upload; content hash and decoded media verified by Tora.';
  check(typeof provenanceText==='string'&&provenanceText.length>0&&provenanceText.length<=2048,'E_NATIVE_ASSET');
  const optimize=input.optimize??'auto',preserveResolution=input.preserveResolution??false;

@@ -21,7 +21,7 @@ export {
 };
 
 const hash=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
-const [qaSourceBytes,qaReportBytes,qaStaticBytes,qaLayoutBytes,qaBrowserBytes,qaMediaBytes,playthroughBytes,mraidHostBytes,vendorHostBytes]=await Promise.all([
+const checkerSources=await Promise.all([
  readFile(new URL(import.meta.url)),
  readFile(new URL('./qa/report.mjs',import.meta.url)),
  readFile(new URL('./qa/static-preflight.mjs',import.meta.url)),
@@ -29,16 +29,26 @@ const [qaSourceBytes,qaReportBytes,qaStaticBytes,qaLayoutBytes,qaBrowserBytes,qa
  readFile(new URL('./qa/browser-session.mjs',import.meta.url)),
  readFile(new URL('./qa/media-capture.mjs',import.meta.url)),
  readFile(new URL('./outcome-playthrough.mjs',import.meta.url)),
+ readFile(new URL('./asset-catalog.mjs',import.meta.url)),
+ readFile(new URL('./audio-analysis.mjs',import.meta.url)),
  readFile(new URL(IS_SOURCE_CHECKOUT?'../../../packages/test-harness/src/mraid-host.ts':'../../../crates/packer/trusted/mraid-host.iife.js',import.meta.url)),
  readFile(new URL(IS_SOURCE_CHECKOUT?'../../../packages/test-harness/src/vendor-hosts.ts':'../../../crates/packer/trusted/vendor-hosts.iife.js',import.meta.url)),
 ]);
-export const CREATIVE_QA_CHECKER_VERSION='tora-creative-qa-1:'+hash(Buffer.concat([qaSourceBytes,qaReportBytes,qaStaticBytes,qaLayoutBytes,qaBrowserBytes,qaMediaBytes,playthroughBytes,mraidHostBytes,vendorHostBytes]));
+export const CREATIVE_QA_CHECKER_VERSION='tora-creative-qa-1:'+hash(Buffer.concat(checkerSources));
+
+// Fitting can remove unused assets or change the codec, size and digest under
+// the same ID. Only use author records for provenance, never for playback data.
+function qaInputs(html,options){
+ const embedded=html?projectFromHtml(html):undefined;
+ if(!embedded)return {project:options.project,options};
+ return {project:embedded,options:{...options,authoredAssets:options.project?.assets,packaged:true,assetBytes:undefined}};
+}
 
 export async function runCreativeQa(options={}){
  if(!options.outputDir)throw Error('A deterministic output directory is required');
  const html=typeof options.html==='string'?options.html:typeof options.htmlString==='string'?options.htmlString:options.htmlPath?await readFile(options.htmlPath,'utf8'):undefined;
- const project=options.project??(html?projectFromHtml(html):undefined);
- const staticReport=project?await runStaticPreflight(project,{...options,requireEndCards:options.requireEndCards??(options.autoEndCard!==false)}):formatCreativeQaReport({scope:'static',warnings:[issue('warning','static-preflight-unavailable',null,'Supply the native project or embed it in the HTML artifact to enable static preflight.')],checks:{project:false}});
+ const {project,options:preflight}=qaInputs(html,options);
+ const staticReport=project?await runStaticPreflight(project,{...preflight,requireEndCards:options.requireEndCards??(options.autoEndCard!==false)}):formatCreativeQaReport({scope:'static',warnings:[issue('warning','static-preflight-unavailable',null,'Supply the native project or embed it in the HTML artifact to enable static preflight.')],checks:{project:false}});
  const browserReport=await runBrowserQa({...options,html,project});
  const staticMissing=new Set(staticReport.blockers.map(b=>b.defectKind).filter(k=>k==='end-card-win-missing'||k==='end-card-loss-missing'));
  const browserBlockers=browserReport.blockers.filter(b=>!staticMissing.has(b.defectKind));
@@ -68,12 +78,13 @@ export async function runCli(argv=process.argv.slice(2),{log=globalThis.console.
   if(!args.outputDir)throw Error(usage);
   if(!args.htmlPath&&!args.projectPath)throw Error(usage);
   const html=args.htmlPath?await readFile(args.htmlPath,'utf8'):undefined;
-  const project=args.projectPath?JSON.parse(await readFile(args.projectPath,'utf8')):projectFromHtml(html);
+  const project=args.projectPath?JSON.parse(await readFile(args.projectPath,'utf8')):undefined;
   const catalog=args.catalogPath?JSON.parse(await readFile(args.catalogPath,'utf8')):undefined;
   let report;
   if(args.static){
-   if(!project)throw Error('Static preflight requires a native project or embedded project JSON');
-   report=await runStaticPreflight(project,{...(catalog!==undefined?{catalog}:{})});await writeCreativeQaReport(report,args.outputDir);
+   const inputs=qaInputs(html,{project,catalog});
+   if(!inputs.project)throw Error('Static preflight requires a native project or embedded project JSON');
+   report=await runStaticPreflight(inputs.project,inputs.options);await writeCreativeQaReport(report,args.outputDir);
   }else report=await runCreativeQa({htmlPath:args.htmlPath,html,project,...(catalog!==undefined?{catalog}:{}),outputDir:args.outputDir,stateHook:args.stateHook,network:args.network??'standalone'});
   log(formatCreativeQaReportJson(report));return report.ok?0:1;
  }catch(failure){error(failure.message);return 2;}

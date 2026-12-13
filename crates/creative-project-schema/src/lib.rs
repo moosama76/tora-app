@@ -1119,11 +1119,24 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                 require(path_ids.contains(hid), "E_NATIVE_REFERENCE")?;
             }
         }
-        if ["steer-3d", "animate-3d"].contains(&s(b, "kind")) {
+        if ["steer-3d", "animate-3d", "projectile-3d"].contains(&s(b, "kind")) {
             require(
                 s(objects[s(b, "componentId")], "contract") == "native.mesh3d.v1",
                 "E_NATIVE_PHYSICS",
             )?;
+            if s(b, "kind") == "steer-3d"
+                && let Some(tid) = b["parameters"]
+                    .get("targetComponentId")
+                    .and_then(|v| v.as_str())
+                && !tid.is_empty()
+            {
+                require(
+                    objects
+                        .get(tid)
+                        .is_some_and(|o| s(o, "contract") == "native.mesh3d.v1"),
+                    "E_NATIVE_REFERENCE",
+                )?;
+            }
         }
         if s(b, "kind") == "ui-anchor-3d" {
             let owner = objects[s(b, "componentId")];
@@ -1635,6 +1648,34 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     "E_NATIVE_PROTOTYPE",
                 )?;
             }
+            if kind == "launch3d" {
+                require(
+                    objects.get(s(a, "prototypeId")).is_some_and(|o| {
+                        o["prototype"] == true && s(o, "contract") == "native.mesh3d.v1"
+                    }),
+                    "E_NATIVE_PROTOTYPE",
+                )?;
+                for comp_key in ["fromComponentId", "targetComponentId"] {
+                    if let Some(cid) = a.get(comp_key).and_then(Value::as_str) {
+                        require(
+                            objects
+                                .get(cid)
+                                .is_some_and(|o| s(o, "contract") == "native.mesh3d.v1"),
+                            "E_NATIVE_PROTOTYPE",
+                        )?;
+                    }
+                }
+            }
+            if kind == "floatingText"
+                && let Some(fid) = a.get("fontAssetId").and_then(Value::as_str)
+            {
+                require(
+                    assets
+                        .get(fid)
+                        .is_some_and(|asset| s(asset, "mime") == "font/woff2"),
+                    "E_NATIVE_ACTION",
+                )?;
+            }
             if kind == "playModelAnimation" {
                 require(
                     objects
@@ -1852,6 +1893,7 @@ fn native_semantics(v: &Value) -> Result<(), Error> {
                     "setPathEdge" => "path-network",
                     "setPathGate" => "path-gate",
                     "spawnInGrid" => "merge-grid",
+                    "startTimer" | "stopTimer" | "resetTimer" => "timer",
                     _ => "",
                 };
                 require(

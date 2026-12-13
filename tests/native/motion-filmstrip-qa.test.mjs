@@ -115,6 +115,7 @@ test('runCreativeQa captures 8-frame interaction & 4-frame real-play end-card mo
  assert.equal(videoReport.ok,true,JSON.stringify(videoReport.blockers));
  assert.ok(videoReport.video&&videoReport.video.path==='screenshots/gameplay.webm');
  assert.equal(videoReport.video.triageOnly,true);
+ assert.equal(videoReport.video.audioCaptured,false);
  const webmBytes=await readFile(resolve(outVideo,videoReport.video.path));
  assert.ok(webmBytes.length>1000,'gameplay.webm should be non-empty');
  assert.equal(sha256(webmBytes),videoReport.video.sha256);

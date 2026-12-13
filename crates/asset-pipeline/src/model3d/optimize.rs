@@ -1172,6 +1172,16 @@ fn encode_jpeg_quality(pixels: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+fn fitted_dimensions((w, h): (u32, u32), max_side: u32) -> (u32, u32) {
+    let longest = w.max(h);
+    if longest <= max_side {
+        return (w, h);
+    }
+    let scale = max_side as f64 / longest as f64;
+    let fit = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    (fit(w), fit(h))
+}
+
 fn optimize_textures(
     model: &mut SceneModel,
     mode: OptimizeMode,
@@ -1239,6 +1249,45 @@ fn optimize_textures(
         }
     }
 
+    // The master and the delivery both have an aggregate RGBA budget. Find the
+    // largest side that fits before encoding. Three 1k PBR maps exceed 8 MiB
+    // even though each passes the individual dimension check.
+    let mut max_side = max_side;
+    if !preserve_resolution && mode != OptimizeMode::None && usage.len() > 2 {
+        let mut unique = BTreeSet::new();
+        let dimensions: Vec<_> = usage
+            .iter()
+            .filter_map(|(&idx, &kind)| {
+                let image = &decoded[idx].0;
+                unique
+                    .insert((kind as u8, image.dimensions(), image.as_raw()))
+                    .then_some(image.dimensions())
+            })
+            .collect();
+        let fits = |side| {
+            dimensions
+                .iter()
+                .map(|&dims| {
+                    let (w, h) = fitted_dimensions(dims, side);
+                    u64::from(w) * u64::from(h) * 4
+                })
+                .sum::<u64>()
+                <= super::MODEL_MAX_DECODED_TEXTURE_BYTES
+        };
+        if !fits(max_side) {
+            let mut lo = 1;
+            while lo < max_side {
+                let mid = (lo + max_side).div_ceil(2);
+                if fits(mid) {
+                    lo = mid;
+                } else {
+                    max_side = mid - 1;
+                }
+            }
+            ops.push(format!("texture-budget:max-side={max_side}"));
+        }
+    }
+
     // 3. Optimize + deduplicate by normalized RGBA hash + channel kind
     let mut new_images: Vec<ImageData> = Vec::new();
     let mut old_to_new: HashMap<usize, usize> = HashMap::new();
@@ -1256,9 +1305,7 @@ fn optimize_textures(
                 ));
             }
             if !preserve_resolution {
-                let scale = max_side as f64 / longest as f64;
-                let w = ((pixels.width() as f64 * scale).round() as u32).max(1);
-                let h = ((pixels.height() as f64 * scale).round() as u32).max(1);
+                let (w, h) = fitted_dimensions(pixels.dimensions(), max_side);
                 let old = (pixels.width(), pixels.height());
                 pixels = resize_upload(&pixels, w, h);
                 if kind == ChannelKind::Normal {
@@ -2340,21 +2387,27 @@ pub(super) fn optimize_scene_model_with_cap(
         .min(hard_cap_bytes);
     let initial_side = options
         .max_texture_side
-        .unwrap_or(if exact_mode {
-            MODEL_MAX_TEXTURE_SIDE
-        } else {
-            512
-        })
+        .unwrap_or(MODEL_MAX_TEXTURE_SIDE)
         .clamp(16, MODEL_MAX_TEXTURE_SIDE);
 
     let quantize = options.mode == OptimizeMode::Auto;
     let ladder: Vec<(u32, u8)> = if exact_mode || options.preserve_resolution {
-        vec![(initial_side, 84)]
+        vec![(initial_side, 88)]
     } else {
-        let mut steps = vec![(initial_side, 84)];
-        for &(side, q) in &[(256_u32, 76_u8), (192, 72), (128, 68)] {
-            if side < initial_side || q < 84 {
-                steps.push((side.min(initial_side), q));
+        let mut steps = vec![(initial_side, 88)];
+        for &(side, q) in &[
+            (768_u32, 84_u8),
+            (512, 82),
+            (384, 78),
+            (256, 74),
+            (192, 70),
+            (128, 66),
+        ] {
+            if side < initial_side || q < 88 {
+                let capped = side.min(initial_side);
+                if steps.last().is_none_or(|&(ps, pq)| ps != capped || pq != q) {
+                    steps.push((capped, q));
+                }
             }
         }
         steps
@@ -2398,7 +2451,7 @@ pub(super) fn optimize_scene_model_with_cap(
         let (base_tris, _) = count_stats(&tex_model);
         if base_tris > 200 {
             let err_ratio = options.max_geometric_error.or(Some(0.005));
-            for ratio in [0.75_f32, 0.50, 0.35] {
+            for ratio in [0.82_f32, 0.65, 0.48] {
                 let mut q_candidate = tex_model.clone();
                 let target_tris = ((base_tris as f32 * ratio).round() as u32).max(32);
                 let (b_t, a_t) =

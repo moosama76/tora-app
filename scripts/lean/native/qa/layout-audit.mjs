@@ -56,46 +56,50 @@ function addLayoutReport(audit,viewport,state,blockers,warnings,expectedCopy){
  for(const id of audit.missing??[])blockers.push(issue('blocker','layout-component-missing',id,'Ensure the audited component is visible and present in the current scene.',{viewport,detail:`${id} was missing during ${state}.`,metrics:{state}}));
 }
 async function interact(session,viewport,target,openingState,blockers){
- const result={viewport:normalizeViewport(viewport),componentId:target.componentId,within150Ms:false,deltaType:null,maxResponseMs:INTERACTION_LIMIT_MS};
- const beforeState=openingState??await session.getState(),beforeScreenshot=hash(await session.screenshot());
- if(typeof session.prepareClick==='function')await session.prepareClick(target);
- await session.armResponseMeasurement?.();
- const deadline=Date.now()+INTERACTION_LIMIT_MS;
- try{await session.click(target);}catch(error){
-  const timedOut=error?.name==='TimeoutError'||error?.code==='ETIMEDOUT'||error?.timedOut===true;
-  const kind=timedOut?'interaction-timeout':'interaction-error';
-  blockers.push(issue('blocker',kind,target.componentId,'Restore a trusted pointer path to the primary target and ensure its click binding executes promptly.',{viewport,detail:error.message,metrics:{limitMs:INTERACTION_LIMIT_MS}}));
+ const renderer=await session.getWebglInfo?.()??{};
+ const result={viewport:normalizeViewport(viewport),componentId:target.componentId,within150Ms:false,deltaType:null,maxResponseMs:INTERACTION_LIMIT_MS,...renderer};
+ const fail=(kind,detail)=>{
+  const remediation=kind==='interaction-zero-delta'?'Provide immediate, visible gameplay feedback for the primary action.':'Keep the trusted input path working and display the response within 150 ms.';
+  const metrics={limitMs:INTERACTION_LIMIT_MS,stateCommitMs:result.stateCommitMs,frameMs:result.frameMs,visibleResponseMs:result.visibleResponseMs,...renderer};
+  blockers.push(issue('blocker',kind,target.componentId,remediation,{viewport,detail,metrics}));
   result.error=kind;return result;
- }
- if(Date.now()>deadline&&typeof session.readResponseMeasurement!=='function'){
-  blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The primary pointer action completed after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS}}));
-  result.error='interaction-timeout';return result;
- }
+ };
+ const measured=typeof session.readResponseMeasurement==='function';
+ const beforeState=openingState??await session.getState(),beforeScreenshot=measured?null:hash(await session.screenshot());
+ const animated=!measured&&(hash(await session.screenshot())!==beforeScreenshot||stateChanged(beforeState,await session.getState()));
+ await session.prepareClick?.(target);
+ await session.armResponseMeasurement?.();
+ const started=Date.now();
  try{
-  while(true){
-   const afterState=await session.getState(),stateDelta=stateChanged(beforeState,afterState);
-   if(stateDelta){
-    const browserMs=await session.readResponseMeasurement?.();
-    const onTime=Number.isFinite(browserMs)?browserMs<=INTERACTION_LIMIT_MS:Date.now()<=deadline;
-    if(onTime){result.within150Ms=true;result.deltaType='state';return result;}
-    blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The first observable response arrived after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS,...(Number.isFinite(browserMs)?{browserMs:Math.round(browserMs)}:{})}}));
-    result.error='interaction-timeout';return result;
-   }
-   const screenshotDelta=hash(await session.screenshot())!==beforeScreenshot;
-   if(screenshotDelta){
-    if(Date.now()<=deadline){result.within150Ms=true;result.deltaType='screenshot';return result;}
-    blockers.push(issue('blocker','interaction-timeout',target.componentId,'Produce immediate state or visual feedback within 150 ms of pointer input.',{viewport,detail:'The first observable response arrived after the 150 ms response budget.',metrics:{limitMs:INTERACTION_LIMIT_MS}}));
-    result.error='interaction-timeout';return result;
-   }
-   if(Date.now()>=deadline)break;
-   await delay(Math.min(16,Math.max(1,deadline-Date.now())));
+  await session.click(target);
+  if(measured){
+   const timing=await session.readResponseMeasurement();
+   const {stateCommitMs,frameMs,visibleResponseMs}=timing??{};
+   for(const [key,value]of Object.entries({stateCommitMs,frameMs,visibleResponseMs}))result[key]=Number.isFinite(value)?Math.ceil(value):null;
+   if([stateCommitMs,frameMs,visibleResponseMs].some(ms=>ms>INTERACTION_LIMIT_MS))return fail('interaction-timeout','The gameplay change or rendered feedback exceeded 150 ms.');
+   if(![stateCommitMs,frameMs,visibleResponseMs].every(ms=>Number.isFinite(ms)&&ms>=0))return fail('interaction-zero-delta','No input-driven state change with a visible frame was observed.');
+   result.within150Ms=true;result.deltaType='state';return result;
   }
+  // External adapters without in-page probes can supply controlled static
+  // screenshots. Spontaneous changes invalidate a screenshot-only result.
+  if(Date.now()-started>INTERACTION_LIMIT_MS)return fail('interaction-timeout','The primary pointer action exceeded 150 ms.');
+  while(Date.now()-started<=INTERACTION_LIMIT_MS){
+   const stateDelta=stateChanged(beforeState,await session.getState());
+   if(stateDelta&&result.stateCommitMs===undefined)result.stateCommitMs=Date.now()-started;
+   if(!animated&&hash(await session.screenshot())!==beforeScreenshot){
+    const elapsed=Date.now()-started;
+    if(elapsed>INTERACTION_LIMIT_MS)return fail('interaction-timeout','The first observed response exceeded 150 ms.');
+    result.within150Ms=true;result.deltaType=stateDelta?'state':'screenshot';
+    result.visibleResponseMs=elapsed;
+    return result;
+   }
+   await delay(16);
+  }
+  return fail('interaction-zero-delta','No response to the primary action was observed within 150 ms.');
  }catch(error){
-  blockers.push(issue('blocker','interaction-error',target.componentId,'Keep runtime state and screenshot inspection available after primary input.',{viewport,detail:error.message,metrics:{limitMs:INTERACTION_LIMIT_MS}}));
-  result.error='interaction-error';return result;
+  const timedOut=error?.name==='TimeoutError'||error?.code==='ETIMEDOUT'||error?.timedOut===true;
+  return fail(timedOut?'interaction-timeout':'interaction-error',error.message);
  }
- blockers.push(issue('blocker','interaction-zero-delta',target.componentId,'Add an immediate functional state change or visible feedback to the primary click binding.',{viewport,detail:'No state or PNG screenshot delta was observed within 150 ms.',metrics:{limitMs:INTERACTION_LIMIT_MS}}));
- result.error='interaction-zero-delta';return result;
 }
 
 export async function runBrowserQa(options={}){
@@ -134,23 +138,23 @@ export async function runBrowserQa(options={}){
  const session=await createSession(browserAdapter,{html,htmlPath,project,network,primaryComponentId,stateHook,browser:options.browser});
  let primaryMotionTarget=null;
  const motionViewport=options.motionViewport??DEFAULT_VIEWPORTS[1];
- const capture=async(viewport,state)=>{
-  const bytes=await session.screenshot(),filename=`${viewport.width}x${viewport.height}-${state}.png`;
+ const capture=async(viewport,state,targetSession=session)=>{
+  const bytes=await targetSession.screenshot(),filename=`${viewport.width}x${viewport.height}-${state}.png`;
   await writeFile(resolve(screenshotDir,filename),bytes);
   const entry={viewport:normalizeViewport(viewport),state,path:`screenshots/${filename}`,sha256:hash(bytes)};
   screenshots.push(entry);return entry;
  };
- const audit=async(viewport,state)=>{
+ const audit=async(viewport,state,targetSession=session)=>{
   let result;
   try{
-   const sceneId=(await session.getState())?.scene??project?.base?.startScene;
+   const sceneId=(await targetSession.getState())?.scene??project?.base?.startScene;
    const components=project?.components??[],byId=new Map(components.map(component=>[component.id,component]));
    const active=new Set(components.filter(component=>{
     if(component.sceneId!==sceneId)return false;
     for(let current=component;current;current=byId.get(current.parentId))if(current.prototype)return false;
     return true;
    }).map(component=>component.id));
-   result=await session.auditLayout({ids:[...active],interactiveIds:[...new Set([...(project?.events??[]).filter(event=>event.kind==='click'&&active.has(event.componentId)).map(event=>event.componentId),...(project?.gameplay??[]).filter(behavior=>['aim-launch','drag','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind)&&active.has(behavior.componentId)).map(behavior=>behavior.componentId)])],network,minTouchPx:MIN_TOUCH_PX});
+   result=await targetSession.auditLayout({ids:[...active],interactiveIds:[...new Set([...(project?.events??[]).filter(event=>event.kind==='click'&&active.has(event.componentId)).map(event=>event.componentId),...(project?.gameplay??[]).filter(behavior=>['aim-launch','drag','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind)&&active.has(behavior.componentId)).map(behavior=>behavior.componentId)])],network,minTouchPx:MIN_TOUCH_PX});
   }catch(error){
    blockers.push(issue('blocker','layout-audit-failed',null,'Repair the runtime layout audit so every key state can be inspected.',{viewport,detail:`${state}: ${error.message}`,metrics:{state}}));return;
   }
@@ -179,7 +183,8 @@ export async function runBrowserQa(options={}){
     states.push({viewport:normalizeViewport(viewport),state:'after-first-input',status:'unavailable',reason:'primary-interaction-missing'});
    }else{
     if(viewport.width===motionViewport.width&&viewport.height===motionViewport.height)primaryMotionTarget=target;
-    interactions.push(await interact(session,viewport,target,openingState,blockers));
+    const interaction=await interact(session,viewport,target,openingState,blockers);
+    interactions.push(interaction);
     const settleUntil=Date.now()+1200;
     while(Date.now()<settleUntil){
      const state=await session.getState();
@@ -188,6 +193,8 @@ export async function runBrowserQa(options={}){
     }
     states.push({viewport:normalizeViewport(viewport),state:'after-first-input',status:'checked',componentId:target.componentId});
     await capture(viewport,'after-first-input');await audit(viewport,'after-first-input');
+    const duration=await session.readPointerDuration?.();
+    if(Number.isFinite(duration))interaction.pointerEventDurationMs=duration;
    }
    for(const state of ['end-card','timeout']){
     if(!stateHook){
@@ -221,7 +228,7 @@ export async function runBrowserQa(options={}){
      reason==='end-card-win-missing'
       ?'Add a win end-card scene (role: "end-card", e.g. scene.win) reachable from gameplay with an artwork showcase, a visible payoff, and a clear Store CTA.'
       :'Make the winning action reach the end card in the packaged playable. Start any reveal delay on the winning action.',
-     {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'end-card'}}));
+     {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'end-card',...discovered.progress}}));
    }else if(discovered?.available){
     if(wantFilmstrip&&discovered.mode==='real-play'&&typeof session.captureMotionFilmstrip==='function'){
      try{
@@ -233,49 +240,40 @@ export async function runBrowserQa(options={}){
     }
     for(const viewport of DEFAULT_VIEWPORTS){
      await session.setViewport(viewport);
-     states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'checked',mode:discovered.mode});
+     states.push({viewport:normalizeViewport(viewport),state:'end-card',status:'checked',mode:discovered.mode,...discovered.progress});
      await capture(viewport,'end-card');await audit(viewport,'end-card');
     }
     await session.setViewport(DEFAULT_VIEWPORTS[1]);
     await checkStore(session,'end-card');
    }
-   if(typeof session.enterTimeout==='function'){
-    await session.setViewport(DEFAULT_VIEWPORTS[1]);await session.load();
-    let timedOut;
-    try{timedOut=await session.enterTimeout();}catch(error){
-     for(const viewport of DEFAULT_VIEWPORTS){
-      states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'failed',reason:'auto-timeout-error'});
-      blockers.push(issue('blocker','state-hook-failed',null,'Repair the playable timeout progression or layout.',{viewport,detail:`timeout: ${error.message}`,metrics:{state:'timeout'}}));
-     }
-     timedOut=null;
+   if(typeof session.enterTimeout==='function')for(const state of ['timeout','defeat']){
+    let outcome;
+    try{outcome=await session.enterTimeout(state);}catch(error){
+     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state,status:'failed',reason:'auto-'+state+'-error'});
+     blockers.push(issue('blocker','state-hook-failed',null,'Repair the playable loss progression or layout.',{viewport:DEFAULT_VIEWPORTS[1],detail:state+': '+error.message,metrics:{state}}));
+     continue;
     }
-    if(timedOut&&!timedOut.available){
-     const reason=timedOut.reason??(timedOut.required?'timeout-unreachable':'timeout-not-declared');
-     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'unavailable',reason});
-     if(timedOut.required)blockers.push(issue('blocker',reason,null,
+    if(!outcome)continue;
+    if(!outcome.available){
+     const reason=outcome.reason??(state+(outcome.required?'-unreachable':'-not-declared'));
+     for(const viewport of DEFAULT_VIEWPORTS)states.push({viewport:normalizeViewport(viewport),state,status:'unavailable',reason,...outcome.progress});
+     if(outcome.required)blockers.push(issue('blocker',reason,null,
       reason==='end-card-loss-missing'
-       ?'Add a lose or timeout end-card scene (role: "end-card", e.g. scene.timeout or scene.loss) reachable via a deadline timer or loss condition, with artwork, recovery copy, and a clear Store CTA.'
-       :'Make a gameplay deadline timer reach the lose/timeout end card in the packaged playable so idle players and automated QA can verify the lose state across all viewports.',
-      {viewport:DEFAULT_VIEWPORTS[1],metrics:{state:'timeout'}}));
-    }else if(timedOut?.available){
-     const targetSession=timedOut.auditLayout?timedOut:session;
-     try{
-      for(const viewport of DEFAULT_VIEWPORTS){
-       await targetSession.setViewport(viewport);
-       states.push({viewport:normalizeViewport(viewport),state:'timeout',status:'checked',mode:timedOut.mode});
-       const bytes=await targetSession.screenshot(),filename=`${viewport.width}x${viewport.height}-timeout.png`;
-       await writeFile(resolve(screenshotDir,filename),bytes);
-       screenshots.push({viewport:normalizeViewport(viewport),state:'timeout',path:`screenshots/${filename}`,sha256:hash(bytes)});
-       const sceneId=(await targetSession.getState())?.scene??project?.base?.startScene;
-       const components=project?.components??[],byId=new Map(components.map(c=>[c.id,c]));
-       const active=new Set(components.filter(c=>{if(c.sceneId!==sceneId)return false;for(let cur=c;cur;cur=byId.get(cur.parentId))if(cur.prototype)return false;return true;}).map(c=>c.id));
-       const res=await targetSession.auditLayout({ids:[...active],interactiveIds:[...new Set([...(project?.events??[]).filter(e=>e.kind==='click'&&active.has(e.componentId)).map(e=>e.componentId),...(project?.gameplay??[]).filter(behavior=>['aim-launch','drag','swipe-input','hold-charge','virtual-joystick','draw-stroke','erase-mask'].includes(behavior.kind)&&active.has(behavior.componentId)).map(behavior=>behavior.componentId)])],network,minTouchPx:MIN_TOUCH_PX});
-       addLayoutReport(res,viewport,'timeout',blockers,warnings,options.expectedCopyChecks?.timeout);
-      }
-      await targetSession.setViewport(DEFAULT_VIEWPORTS[1]);
-      await checkStore(targetSession,'timeout');
-     }finally{await timedOut.close?.();}
+       ?'Add a loss end card reachable via a deadline or loss condition, with artwork, recovery copy and a clear Store CTA.'
+       :state==='defeat'?'Verify the defeat path after a first play action followed by inactivity.':'Make the idle deadline reach its own loss state in the packaged playable.',
+      {viewport:DEFAULT_VIEWPORTS[1],metrics:{state,...outcome.progress}}));
+     continue;
     }
+    try{
+     for(const viewport of DEFAULT_VIEWPORTS){
+      await outcome.setViewport(viewport);
+      states.push({viewport:normalizeViewport(viewport),state,status:'checked',mode:outcome.mode,...outcome.progress});
+      await capture(viewport,state,outcome);
+      await audit(viewport,state,outcome);
+     }
+     await outcome.setViewport(DEFAULT_VIEWPORTS[1]);
+     await checkStore(outcome,state);
+    }finally{await outcome.close();}
    }
   }
   if(wantFilmstrip&&typeof session.captureMotionFilmstrip==='function'){

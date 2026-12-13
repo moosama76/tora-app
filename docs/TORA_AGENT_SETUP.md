@@ -35,10 +35,10 @@ The workspace anchors `.tora/native-projects`, `.tora/editor-state`, `.tora/remo
 
 1. Call `tora_brief` and save its digests for `alreadyRead` on later calls.
 2. Call `tora_capabilities({summary:true})`, then request only required packs with `format:"compact"`.
-3. Author strictly inside Tora (`tora_create` / `tora_compose_starter` → `tora_edit` → `tora_qa` → `tora_export`). Never bypass Tora by hand-writing standalone HTML/JS/Canvas/WebGL runtimes; if a requested mechanic is not supported by `tora_capabilities`, stop and report the exact engine gap instead of silently writing off-engine HTML.
+3. Follow the [first-draft process](reference/CORE_AUTHORING.md#first-draft-even-for-a-one-line-concept) even when the prompt omits UI and sound. Author strictly inside Tora (`tora_create` → `tora_edit` → `tora_qa` → `tora_export`). Use `tora_compose_starter` for explicit examples. Never bypass Tora by hand-writing standalone HTML/JS/Canvas/WebGL runtimes. If a requested mechanic is unsupported, report the exact engine gap.
 4. Prepare assets with `tora_list_assets`, `tora_fetch_cc0_pack`, `tora_stage_cc0_assets`, `tora_prep_assets`, and one or more `tora_upload_assets` items.
 5. Inspect with `tora_inspect({id,tree:true})`, then edit with exact expected identity and scope. Review `PREVIEW` effects before committing `commitPreviewDigest`.
-6. Run `tora_qa` and inspect individual full-size screenshots and actual playback. Export the editable bundle and required network artifacts with `tora_export`.
+6. Run `tora_qa` and inspect individual full-size screenshots and actual playback. Export the editable bundle and required network artifacts with `tora_export`. Listen to the packaged mix and compare muted play.
 
 The complete 20-tool contract and review protocol are in [`TORA_CREATION_API.md`](TORA_CREATION_API.md). The small stdin adapter is documented in [`NATIVE_AGENT_TOOLS.md`](NATIVE_AGENT_TOOLS.md).
 

@@ -8,6 +8,7 @@ import {canonical,projectContent} from '../../../packages/creative-project/src/c
 import {check,exact,applyOperations,validateDocument,references} from './document.mjs';
 import {compileNative,hash,projectUses3d,runtime3dBundle,runtimeBundle} from './compiler.mjs';
 import {lowerAssets,modelSourceTypes,readOriginal,registerSource,registerSourceBytes,registerSourceFromFile,safeFile} from './assets.mjs';
+import {optimizeAudio} from './audio-optimize.mjs';
 import {readRevisionLineage,saveRevisionLineage} from './asset-lineage.mjs';
 import {resolvePreparedProvenance} from './asset-prep.mjs';
 import {capabilities} from './contracts.mjs';
@@ -115,7 +116,7 @@ function artifactCheckFailure(report,cause){
 }
 function expectedCopyFor(project,variant){
  if(!variant?.language)return undefined;
- const checks={opening:new Set(),'after-first-input':new Set(),'end-card':new Set(),timeout:new Set()},components=new Map(project.components.map(component=>[component.id,component])),sceneStates=new Map(project.scenes.map(scene=>[scene.id,scene.role==='end-card'?(/fail|loss|timeout/i.test(scene.id)?'timeout':'end-card'):'opening']));
+ const checks={opening:new Set(),'after-first-input':new Set(),'end-card':new Set(),timeout:new Set(),defeat:new Set()},components=new Map(project.components.map(component=>[component.id,component])),sceneStates=new Map(project.scenes.map(scene=>[scene.id,scene.role==='end-card'?(/defeat|fail|loss|lose/i.test(scene.id)&&project.scenes.some(s=>/timeout/i.test(s.id))?'defeat':/fail|loss|lose|defeat|timeout/i.test(scene.id)?'timeout':'end-card'):'opening']));
  const effectivelyVisible=component=>{for(let current=component;current;current=components.get(current.parentId))if(current.parameters.visible===false)return false;return true;};
  const rendered=component=>component?.parameters.text?.replace(/\{\{([a-z0-9_.-]+)\}\}/g,(_,key)=>String(project.variables.find(variable=>variable.id===key)?.initial??''));
  const descendants=id=>{const ids=new Set([id]);for(let changed=true;changed;){changed=false;for(const component of project.components)if(component.parentId&&ids.has(component.parentId)&&!ids.has(component.id)){ids.add(component.id);changed=true;}}return ids;};
@@ -289,6 +290,34 @@ export class NativeService{
      catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
     }
    }
+   if(fitTargetBudget){
+    const audioIds=workingAssets.filter(a=>isAudioMime(a.mime)&&a.bytes>16384).sort((a,b)=>b.bytes-a.bytes||a.id.localeCompare(b.id)).map(a=>a.id);
+    for(const tier of [{sampleRate:22050,bitrates:[48,32]},{sampleRate:22050,bitrates:[32]}]){
+     for(const assetId of audioIds){
+      const idx=workingAssets.findIndex(a=>a.id===assetId);
+      if(idx<0)continue;
+      const current=workingAssets[idx],entry=lineage[assetId];
+      let sourceBytes=Buffer.from(current.data,'base64'),source='delivery-fallback',srcMime=current.mime;
+      if(entry?.masterAvailable&&entry?.originalHash){
+       try{
+        sourceBytes=await readOriginal(projectRoot,entry.originalHash);
+        source='master';
+        srcMime=entry.originalMime??current.mime;
+       }catch(err){if(err.code!=='ENOENT')throw err;}
+      }
+      let fitted;
+      try{
+       fitted=await optimizeAudio(sourceBytes,srcMime,{mode:'auto',stagingDir:stage,sampleRate:tier.sampleRate,bitrates:tier.bitrates});
+      }catch{continue;} // Try the next candidate if the encoder cannot fit this source.
+      if(fitted.bytes.length>=current.bytes)continue;
+      const fittedHash=hash(fitted.bytes);
+      workingAssets[idx]={...current,data:fitted.bytes.toString('base64'),bytes:fitted.bytes.length,hash:fittedHash,mime:fitted.mime};
+      steps.push({assetId,kind:'audio',source,fromBytes:current.bytes,toBytes:fitted.bytes.length,fittedHash,sampleRate:tier.sampleRate,bitrates:tier.bitrates});
+      try{return await compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});}
+      catch(error){if(error.message!=='E_UPLOAD_SIZE')throw error;}
+     }
+    }
+   }
   }finally{await rm(stage,{recursive:true,force:true});}
   return compileNative(makeProject(),{assets:workingAssets,target,sourceContentHash:origContentHash,optimizationReport:makeReport()});
  }
@@ -357,12 +386,15 @@ export class NativeService{
   const isDefaultRunner=this.qaRunner===defaultQaRunner,cacheEnabled=this.useVerifyCache??isDefaultRunner;
   const qaRoot=resolve(this.store.root,id,'qa'),byArtifactRoot=resolve(qaRoot,'by-artifact');await mkdir(byArtifactRoot,{recursive:true});
   let browserVersion,receiptKey,scenarioHash;
-  const scenario=qaScenarioTag({motionFilmstrip,recordVideo})+(fitTargetBudget?';fit=1':'')+(preferWebp?';webp=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):'');
+  const lineage=await readRevisionLineage(resolve(this.store.root,id),current.project.revisionId);
+  const provenanceTag=Object.keys(lineage).length?';lineage='+hash(canonical(lineage)):'';
+  const scenarioFor=video=>qaScenarioTag({motionFilmstrip,recordVideo:video})+(fitTargetBudget?';fit=1':'')+(preferWebp?';webp=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):'')+provenanceTag;
+  const scenario=scenarioFor(recordVideo);
   if(cacheEnabled)browserVersion=await getPlaywrightBrowserVersion();
   const checkerVersion=`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion??'not-loaded'}`;
   scenarioHash=hash(canonical({artifactHash,target,checkerVersion,scenario}));
   const immutableDir=resolve(byArtifactRoot,`${artifactHash.slice(7,23)}-${scenarioHash.slice(7,19)}`),resolvedOut=resolve(outputDir??immutableDir);
-  const keyFor=video=>this.verifyCache.receiptKey({artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,scenario:qaScenarioTag({motionFilmstrip,recordVideo:video})+(fitTargetBudget?';fit=1':'')+(preferWebp?';webp=1':'')+(expectedCopyChecks?';copy='+hash(canonical(expectedCopyChecks)):''),qaTier:'full'});
+  const keyFor=video=>this.verifyCache.receiptKey({artifactHash,checkerVersion:`${CREATIVE_QA_CHECKER_VERSION}:${browserVersion}`,kind:'creative-qa',host:target,scenario:scenarioFor(video),qaTier:'full'});
   if(cacheEnabled){
    receiptKey=keyFor(recordVideo);
    for(const key of [receiptKey,...(reuseVideoReceipt&&!recordVideo?[keyFor(true)]:[])]){
@@ -376,7 +408,7 @@ export class NativeService{
    let report,lastError;
    for(let attempt=0;attempt<2;attempt++){
     const browser=isDefaultRunner&&(this.browserProvider??browserProvider)?await (this.browserProvider??browserProvider)():undefined;
-    try{report=await this.qaRunner({html:artifact.html,project,outputDir:stage,network:target,motionFilmstrip,recordVideo,...(expectedCopyChecks?{expectedCopyChecks}:{}),...(browser?{browser}:{})});lastError=undefined;break;}
+    try{report=await this.qaRunner({html:artifact.html,project,lineage,outputDir:stage,network:target,motionFilmstrip,recordVideo,...(expectedCopyChecks?{expectedCopyChecks}:{}),...(browser?{browser}:{})});lastError=undefined;break;}
     catch(error){lastError=error;if(!isDefaultRunner||attempt||!/disconnect|closed|crash/i.test(error?.message??''))throw error;}
    }
    if(lastError)throw lastError;

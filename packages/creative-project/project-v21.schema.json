@@ -301,6 +301,33 @@
                   "pixelFrame": {
                     "type": "boolean"
                   },
+                  "gradientTo": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowBlur": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "shadowOffsetY": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "innerStroke": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "innerStrokeWidth": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 32
+                  },
                   "radius": {
                     "type": "number",
                     "minimum": 0,
@@ -430,6 +457,33 @@
                   },
                   "pixelFrame": {
                     "type": "boolean"
+                  },
+                  "gradientTo": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowBlur": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "shadowOffsetY": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "innerStroke": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "innerStrokeWidth": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 32
                   }
                 },
                 "required": [
@@ -554,6 +608,33 @@
                   },
                   "pixelFrame": {
                     "type": "boolean"
+                  },
+                  "gradientTo": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowBlur": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "shadowOffsetY": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "innerStroke": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "innerStrokeWidth": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 32
                   },
                   "commands": {
                     "type": "array",
@@ -806,6 +887,26 @@
                   },
                   "smoothing": {
                     "type": "boolean"
+                  },
+                  "sliceLeft": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceRight": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceTop": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceBottom": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
                   }
                 },
                 "required": [
@@ -1218,6 +1319,34 @@
                     "type": "string",
                     "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
                   },
+                  "strokeColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "strokeWidth": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 32
+                  },
+                  "shadowColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowOffsetX": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "shadowOffsetY": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "shadowBlur": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
                   "wrap": {
                     "type": "boolean"
                   },
@@ -1383,6 +1512,53 @@
                   "pixelFrame": {
                     "type": "boolean"
                   },
+                  "gradientTo": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "shadowBlur": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "shadowOffsetY": {
+                    "type": "number",
+                    "minimum": -64,
+                    "maximum": 64
+                  },
+                  "innerStroke": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "innerStrokeWidth": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 32
+                  },
+                  "sliceLeft": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceRight": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceTop": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
+                  "sliceBottom": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 512
+                  },
                   "radius": {
                     "type": "number",
                     "minimum": 0,
@@ -1523,6 +1699,11 @@
                     "minimum": 0,
                     "maximum": 1
                   },
+                  "landscapeLookAtX": {
+                    "type": "number",
+                    "minimum": -200,
+                    "maximum": 200
+                  },
                   "shadowsEnabled": {
                     "type": "boolean"
                   },
@@ -1530,7 +1711,8 @@
                     "enum": [
                       "256",
                       "512",
-                      "1024"
+                      "1024",
+                      "2048"
                     ]
                   },
                   "toneMapping": {
@@ -1548,7 +1730,25 @@
                   "renderMaxDim": {
                     "type": "integer",
                     "minimum": 320,
-                    "maximum": 1024
+                    "maximum": 1440
+                  },
+                  "skyHorizonColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "fogColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "fogNear": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "fogFar": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1000
                   },
                   "skyColor": {
                     "type": "string",
@@ -1832,6 +2032,16 @@
                       "center",
                       "bottom-center"
                     ]
+                  },
+                  "uvScrollX": {
+                    "type": "number",
+                    "minimum": -20,
+                    "maximum": 20
+                  },
+                  "uvScrollY": {
+                    "type": "number",
+                    "minimum": -20,
+                    "maximum": 20
                   },
                   "primitive": {
                     "enum": [
@@ -2660,6 +2870,9 @@
                   },
                   "repeat": {
                     "type": "boolean"
+                  },
+                  "autoplay": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3202,6 +3415,39 @@
                       "hazard",
                       "pickup"
                     ]
+                  },
+                  "showHpBar": {
+                    "type": "boolean"
+                  },
+                  "hpBarWidth": {
+                    "type": "number",
+                    "minimum": 20,
+                    "maximum": 220
+                  },
+                  "hpBarHeight": {
+                    "type": "number",
+                    "minimum": 3,
+                    "maximum": 24
+                  },
+                  "hpBarOffsetY": {
+                    "type": "number",
+                    "minimum": -160,
+                    "maximum": 160
+                  },
+                  "hpBarColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "hpBarBgColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "hpBarBorderColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                  },
+                  "showHpBarWhenFull": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5118,8 +5364,46 @@
                     "enum": [
                       "chase-camera",
                       "strafe-camera",
-                      "patrol"
+                      "patrol",
+                      "approach",
+                      "orbit"
                     ]
+                  },
+                  "targetMode": {
+                    "enum": [
+                      "camera",
+                      "component",
+                      "point",
+                      "nearest-team"
+                    ]
+                  },
+                  "targetComponentId": {
+                    "type": "string",
+                    "maxLength": 96
+                  },
+                  "targetTeam": {
+                    "enum": [
+                      "neutral",
+                      "player",
+                      "enemy",
+                      "hazard",
+                      "pickup"
+                    ]
+                  },
+                  "targetX": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "targetY": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
+                  },
+                  "targetZ": {
+                    "type": "number",
+                    "minimum": -500,
+                    "maximum": 500
                   },
                   "speed": {
                     "type": "number",
@@ -5134,6 +5418,14 @@
                   "faceCamera": {
                     "type": "boolean"
                   },
+                  "orientToMove": {
+                    "type": "boolean"
+                  },
+                  "yawOffset": {
+                    "type": "number",
+                    "minimum": -6.2832,
+                    "maximum": 6.2832
+                  },
                   "boundsX": {
                     "type": "number",
                     "minimum": 0.5,
@@ -5147,6 +5439,82 @@
                 },
                 "required": [
                   "mode",
+                  "speed"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "componentId",
+              "kind",
+              "parameters"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "projectile-3d"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "speed": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 200
+                  },
+                  "arcHeight": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50
+                  },
+                  "homing": {
+                    "type": "boolean"
+                  },
+                  "hitRadius": {
+                    "type": "number",
+                    "minimum": 0.05,
+                    "maximum": 25
+                  },
+                  "maxLifetimeSeconds": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 30
+                  },
+                  "targetTeam": {
+                    "enum": [
+                      "any",
+                      "neutral",
+                      "player",
+                      "enemy",
+                      "hazard",
+                      "pickup"
+                    ]
+                  },
+                  "damage": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "despawnOnHit": {
+                    "type": "boolean"
+                  },
+                  "orientToVelocity": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
                   "speed"
                 ]
               }
@@ -5226,7 +5594,9 @@
                     "enum": [
                       "ring",
                       "pulse-ring",
-                      "box"
+                      "box",
+                      "reticle",
+                      "none"
                     ]
                   },
                   "highlightColor": {
@@ -6281,6 +6651,28 @@
                 "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
               },
               "kind": {
+                "const": "arrive3d"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
                 "const": "bodyBounce"
               },
               "componentId": {
@@ -6412,6 +6804,32 @@
               },
               "kind": {
                 "const": "raycastHit3d"
+              },
+              "componentId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "otherId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "componentId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "const": "projectileHit3d"
               },
               "componentId": {
                 "type": "string",
@@ -7812,6 +8230,22 @@
                       "type": "number",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "strokeColor": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                    },
+                    "fontFamily": {
+                      "enum": [
+                        "sans-serif",
+                        "serif",
+                        "monospace",
+                        "pixel"
+                      ]
+                    },
+                    "fontAssetId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
                     }
                   },
                   "required": [
@@ -7943,6 +8377,113 @@
                   "additionalProperties": false,
                   "properties": {
                     "kind": {
+                      "const": "launch3d"
+                    },
+                    "prototypeId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "fromMode": {
+                      "enum": [
+                        "component",
+                        "self",
+                        "other",
+                        "point"
+                      ]
+                    },
+                    "fromComponentId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "offsetX": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
+                    },
+                    "offsetY": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
+                    },
+                    "offsetZ": {
+                      "type": "number",
+                      "minimum": -50,
+                      "maximum": 50
+                    },
+                    "targetMode": {
+                      "enum": [
+                        "component",
+                        "self",
+                        "other",
+                        "nearest-team",
+                        "point"
+                      ]
+                    },
+                    "targetComponentId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    },
+                    "targetTeam": {
+                      "enum": [
+                        "any",
+                        "neutral",
+                        "player",
+                        "enemy",
+                        "hazard",
+                        "pickup"
+                      ]
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "z": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "targetX": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "targetY": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "targetZ": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "speed": {
+                      "type": "number",
+                      "minimum": 0.5,
+                      "maximum": 200
+                    },
+                    "arcHeight": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 50
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "prototypeId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
                       "const": "playModelAnimation"
                     },
                     "componentId": {
@@ -8003,6 +8544,57 @@
                   "properties": {
                     "kind": {
                       "const": "stopAnimation"
+                    },
+                    "behaviorId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "behaviorId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "startTimer"
+                    },
+                    "behaviorId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "behaviorId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "stopTimer"
+                    },
+                    "behaviorId": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "behaviorId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "resetTimer"
                     },
                     "behaviorId": {
                       "type": "string",
@@ -8096,7 +8688,7 @@
           "rights": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 2048
+            "maxLength": 6144
           },
           "provenance": {
             "type": "string",
@@ -8110,7 +8702,22 @@
           "mime",
           "bytes",
           "rights"
-        ]
+        ],
+        "if": {
+          "properties": {
+            "mime": {
+              "const": "font/woff2"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "rights": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          }
+        }
       },
       "maxItems": 256
     },

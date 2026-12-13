@@ -9,7 +9,7 @@ import {check,exact} from './document.mjs';
 import {NativeReview} from './review.mjs';
 import {reviewRuntimeBundle} from './compiler.mjs';
 import {listDemosWithStatus,materializeDemo} from './demos.mjs';
-import {AssetCatalog} from './asset-catalog.mjs';
+import {AssetCatalog,discoverAssets} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
 import {fetchCc0Properties} from './cc0-inputs.mjs';
@@ -39,7 +39,7 @@ export function nativeApi(service,{catalog,remoteFetcher}={}){
  };
  const availableTemplates=async()=>{
   const starterInfo=listStarters();
-  return {starters:starterInfo.starters,defaults:starterInfo.defaults,templates:starterInfo.starters.map(item=>({
+  return {starters:starterInfo.starters,defaults:starterInfo.defaults,guidance:starterInfo.guidance,templates:starterInfo.starters.map(item=>({
    id:item.id,kind:'starter',name:item.name,genre:item.genre,description:item.tagline,
    mechanic:item.mechanic,previews:[],defaults:starterInfo.defaults,
   }))};
@@ -163,14 +163,15 @@ export function nativeApi(service,{catalog,remoteFetcher}={}){
   const limitParam=url.searchParams.get('limit');
   const limit=limitParam!==null?Number(limitParam):40;
   check(Number.isInteger(limit)&&limit>=1&&limit<=100,'E_NATIVE_ARGUMENT');
-  const result=await cc0Fetcher.search({
+  const result=await discoverAssets(assetCatalog,cc0Fetcher,{
    query:url.searchParams.get('query')??'',
    kind:url.searchParams.get('kind')??undefined,
    styleFamily:url.searchParams.get('styleFamily')??undefined,
    includeRemote:url.searchParams.get('includeRemote')==='1'||url.searchParams.get('includeRemote')==='true',
+   includeLegacyDemos:['1','true'].includes(url.searchParams.get('includeLegacyDemos')),
    limit,
   });
-  json(200,{summary:assetCatalog.summary(),online:result.online,...(result.warning?{warning:result.warning}:{}),assets:result.assets,cachedRemoteCount:result.cachedRemoteMatches?.length??0,remotePacks:result.remotePacks});
+  json(200,result);
   return true;
  }
  if(demosRoute){
@@ -185,7 +186,7 @@ export function nativeApi(service,{catalog,remoteFetcher}={}){
  if(req.method==='GET'){if(url.pathname==='/api/open'){const id=url.searchParams.get('project'),opened=await service.store.open(id);if(opened.project.base.kind!=='native-scene')return false;const result=await service.read(id);json(200,{...result,projectId:id,inputKind:'native-scene-document'});return true;}if(url.pathname==='/api/creation/capabilities'){const summary=url.searchParams.get('summary'),format=url.searchParams.get('format'),packsParam=url.searchParams.get('packs'),namesParam=url.searchParams.get('names');if(summary==='1'||summary==='true'){json(200,capabilitySummary());return true;}check(format===null||format==='full'||format==='compact','E_NATIVE_ARGUMENT');const packs=packsParam?packsParam.split(',').filter(Boolean):undefined,names=namesParam?namesParam.split(',').filter(Boolean):undefined;if(format==='compact'){json(200,compactCapabilities({packs,names}));return true;}if(names){const tools=new NativeAgentTools(service);json(200,await tools.run({command:'contracts',packs,names}));return true;}json(200,packs?capabilitiesForPacks(packs):capabilities());return true;}else if(url.pathname==='/api/projects'){const projects=await service.store.list();for(const p of projects)if(p.kind==='native-scene'){const r=await service.read(p.id);p.workingRevision=r.revisionId;}json(200,{projects});}else if(matrixJob){const job=matrixJobs.get(matrixJob[2]);check(job&&job.projectId===matrixJob[1],'E_NATIVE_NOT_FOUND');json(200,job);return true;}else if(match?.[2]==='budget'){const target=url.searchParams.get('target')??'standalone-browser-draft',variantId=url.searchParams.get('variant')??undefined,fitTargetBudget=url.searchParams.get('fit')==='1'||url.searchParams.get('fit')==='true',preferWebp=url.searchParams.get('webp')==='1'||url.searchParams.get('webp')==='true';json(200,await service.estimateBudget(match[1],{target,variantId,revisionId:url.searchParams.get('revision')??undefined,fitTargetBudget,preferWebp}));}else if(match?.[2]==='variants'){const variantId=url.searchParams.get('variant');json(200,variantId?await service.diffVariant(match[1],variantId,{revisionId:url.searchParams.get('revision')??undefined}):await service.listVariants(match[1]));}else if(match?.[2]==='render')json(200,await service.render(match[1],url.searchParams.get('revision')));else if(match?.[2]?.startsWith('assets/')){const r=await service.read(match[1]),asset=r.project.assets.find(a=>a.id===match[2].slice(7));check(asset,'E_NATIVE_NOT_FOUND');json(200,asset);}else if(match&&!match[2]){const current=await service.read(match[1],url.searchParams.get('revision')??undefined);const tree=url.searchParams.get('tree');json(200,tree==='1'||tree==='true'?buildInspectTree(match[1],current,url.searchParams.get('sceneId')??undefined):current);}else check(false,'E_NATIVE_METHOD');return true;}
  check(req.method==='POST','E_NATIVE_METHOD');check(req.headers.origin==='http://127.0.0.1:'+port,'E_NATIVE_ORIGIN');check(req.headers['content-type']==='application/json','E_NATIVE_CONTENT_TYPE');req.setTimeout(15000,()=>req.destroy());let bytes=0;const chunks=[];const assetUpload=match?.[2]==='assets',maxBytes=importProjectRoute?BUNDLE_LIMIT+1024*1024:assetUpload?12*1024*1024:limits.transactionBytes;for await(const chunk of req){bytes+=chunk.length;check(bytes<=maxBytes,'E_NATIVE_SIZE');chunks.push(chunk);}req.setTimeout(0);const body=parseAuthoringJson(Buffer.concat(chunks).toString(),{bytes:maxBytes,nodes:limits.nodes,depth:limits.depth,allowNull:match?.[2]==='review'});
  if(startersComposeRoute){
-  check(exact(body,['starter','id','name','ctaLabel','winTitle','timeoutTitle','durationSeconds','winHoldSeconds','palette','androidUrl'])&&typeof body.starter==='string','E_NATIVE_ARGUMENT');
+  check(exact(body,['starter','id','name','ctaLabel','winTitle','timeoutTitle','durationSeconds','winHoldSeconds','palette','androidUrl','art','audio','includeLegacyDemos'])&&typeof body.starter==='string','E_NATIVE_ARGUMENT');
   const resolvedId=body.id?String(body.id):await uniqueSlug(body.name||body.starter,body.starter);
   const composed=await composeStarter({...body,id:resolvedId,deliver:false},{service,catalog:assetCatalog,remoteFetcher:cc0Fetcher,workspaceRoot:service.store.workspaceRoot});
   const read=await service.read(composed.projectId);
@@ -207,7 +208,7 @@ export function nativeApi(service,{catalog,remoteFetcher}={}){
   return true;
  }
  if(assetsFetchRoute){
-  check(exact(body,Object.keys(fetchCc0Properties))&&typeof body.sourceUrl==='string','E_NATIVE_ARGUMENT');
+  check(exact(body,Object.keys(fetchCc0Properties))&&typeof body.sourceUrl==='string'&&(body.includeLegacyDemos===undefined||typeof body.includeLegacyDemos==='boolean'),'E_NATIVE_ARGUMENT');
   json(200,await cc0Fetcher.fetchPackWithFallback(body));
   return true;
  }

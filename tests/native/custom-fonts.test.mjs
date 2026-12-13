@@ -61,6 +61,8 @@ test('WOFF2 upload preserves verified bytes and reports media and font budget fa
     1000,
   );
   assert.equal(budget.fontBytes, bytes.length);
+  await assert.rejects(registerSource(root, {id:'bad-notice',mime:'font/woff2',data:bytes.toString('base64'),rights:'a'.repeat(6145)}), /E_NATIVE_ASSET/);
+  await assert.rejects(registerSource(root, {id:'bad-notice',mime:'image/png',data:bytes.toString('base64'),rights:'a'.repeat(2049)}), /E_NATIVE_ASSET$/);
   await assert.rejects(registerSource(root, {id: 'bad-font', mime: 'font/woff2', data: bytes.subarray(0, 47).toString('base64'), rights: 'Bad fixture'}), /E_NATIVE_ASSET_DECODE/);
   await assert.rejects(registerSource(root, {id: 'large-font', mime: 'font/woff2', data: Buffer.alloc(256001).toString('base64'), rights: 'Oversize fixture'}), /E_NATIVE_ASSET_SIZE/);
 });

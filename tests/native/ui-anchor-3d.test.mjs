@@ -322,6 +322,7 @@ test('tap-targets-3d starter delivers a QA-passing 3D multi-target playable and 
     id: 'bistro-custom-art',
     starter: 'tap-targets-3d',
     name: 'Custom Counter',
+    includeLegacyDemos: true,
     art: {target1: plateEntry.id},
   }, {service, catalog, workspaceRoot: root});
   assert.equal(swapped.status, 'DRAFT');

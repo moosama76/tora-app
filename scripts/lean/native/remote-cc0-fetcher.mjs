@@ -13,6 +13,7 @@ import {promisify} from 'node:util';
 import {inflateRawSync} from 'node:zlib';
 import {registerSource,safeFile} from './assets.mjs';
 import {AssetCatalog,inspectMedia} from './asset-catalog.mjs';
+import {fetchProviderPack,isProviderTransfer,polyHavenCredit,polyHavenLicenseEvidence,providerForSource,searchInstruments,searchKayKit,searchPolyHaven,verifyInstrumentArchive,verifyPolyHavenEvidence} from './cc0-providers.mjs';
 import {mapWithConcurrency} from './concurrency.mjs';
 import {validateGlbHeader} from './media-validate.mjs';
 import {requireNativeTool} from './native-bin.mjs';
@@ -20,6 +21,9 @@ import {assertStorePath} from './store-path.mjs';
 import {PACKAGE_ROOT,resolveRemoteCacheRoot} from '../runtime-paths.mjs';
 
 const run=promisify(execFile);
+const legacyAdvisory='Legacy demo assets are samples for existing projects. Choose fresh, theme-specific visuals, sound and music for new work.';
+const cachedAdvisory='Cached files can come from a different project. Search for the intended theme or sound, then check the match before staging.';
+const emptyAdvisory='No reusable matches. Try a different search, use a rights-cleared workspace asset, or design original visuals and audio for this theme.';
 const maxZipBytes=64_000_000,maxSingleModelBytes=32_000_000,maxSingleBytes=8_000_000,maxPageBytes=2_000_000,maxUncompressedBytes=64_000_000,maxZipEntries=4096,maxArchiveDeclaredBytes=512_000_000;
 const archiveRootPrefix='archive-root/';
 const mediaExtensions=new Map([
@@ -123,11 +127,23 @@ function requestPublicUrl(url,{addresses,headers,signal}){
   request.once('error',reject);request.end();
  });
 }
-function deriveProvider(value){const host=new URL(value).hostname.toLowerCase();return host==='kenney.nl'||host.endsWith('.kenney.nl')?'kenney':host==='quaternius.com'||host.endsWith('.quaternius.com')?'quaternius':'opengameart';}
-export function assertRemoteUrl(value){
+function deriveProvider(value){
+ const host=new URL(value).hostname.toLowerCase();
+ if(host==='kenney.nl'||host.endsWith('.kenney.nl'))return 'kenney';
+ if(host==='quaternius.com'||host.endsWith('.quaternius.com'))return 'quaternius';
+ const provider=providerForSource(new URL(value));
+ if(provider)return provider;
+ return 'opengameart';
+}
+export function assertRemoteUrl(value,mode='source'){
  let url;try{url=new URL(value);}catch{throw Error('E_REMOTE_ASSET_ORIGIN');}
  const host=url.hostname.toLowerCase();
- const allowed=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(host==='kenney.nl'||host.endsWith('.kenney.nl')||host==='quaternius.com'||host.endsWith('.quaternius.com')||host==='opengameart.org'||host.endsWith('.opengameart.org'));
+ const allowed=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(mode==='transfer'?isProviderTransfer(url):
+  host==='kenney.nl'||host.endsWith('.kenney.nl')||
+  host==='quaternius.com'||host.endsWith('.quaternius.com')||
+  host==='opengameart.org'||host.endsWith('.opengameart.org')||
+  mode==='source'&&providerForSource(url)
+ );
  if(!allowed||isIP(host))throw Error('E_REMOTE_ASSET_ORIGIN');
  return url;
 }
@@ -160,6 +176,8 @@ function fileMatches(path,filter){
 function deriveAuthor(provider,pageHtml,legacy=false){
  if(provider==='kenney')return 'Kenney';
  if(provider==='quaternius')return 'Quaternius';
+ if(provider==='kaykit')return 'Kay Lousberg';
+ if(provider==='meta-open-sound')return 'Meta';
  const fallback=htmlText(pageHtml,/(?:submitted by|author)[\s\S]{0,200}?>([A-Za-z0-9 _.-]{2,80})</i)??'OpenGameArt contributor';
  return legacy?fallback:htmlText(pageHtml,/<span[^>]+class=["']username["'][^>]*>[\s\S]{0,300}?<a[^>]*>([^<]+)/i)??fallback;
 }
@@ -188,7 +206,7 @@ function externalDownloadError(externalDownloadUrl,provider){
 }
 function isExternalHttps(url){
  if(url.protocol!=='https:'||url.username||url.password||url.port||isIP(url.hostname.replace(/^\[|\]$/g,'')))return false;
- try{assertRemoteUrl(url.href);return false;}catch{return true;}
+ try{assertRemoteUrl(url.href,'html');return false;}catch{return true;}
 }
 function abortError(signal,cause){return Error(signal?.aborted?'E_BUILD_CANCELLED':'E_REMOTE_ASSET_TIMEOUT',{cause});}
 async function abortableLookup(lookup,signal,requestSignal){
@@ -198,6 +216,7 @@ async function abortableLookup(lookup,signal,requestSignal){
  try{return await Promise.race([lookup(),abort]);}finally{requestSignal.removeEventListener('abort',onAbort);}
 }
 function normalizeModelFetchOptions(input){
+ if(input.includeLegacyDemos!==undefined&&typeof input.includeLegacyDemos!=='boolean')throw Error('E_NATIVE_ARGUMENT');
  const kind=input.kind===undefined?null:input.kind;
  if(input.kind!==undefined&&!['sprite','audio','mesh'].includes(kind))throw Error('E_NATIVE_ARGUMENT');
  const fileFilters=input.fileFilters===undefined?[]:input.fileFilters;
@@ -234,14 +253,14 @@ export class RemoteCc0Fetcher{
   if(!resolved.length||resolved.some(address=>!isPublicAddress(address)))throw Error('E_REMOTE_ASSET_ORIGIN');
   return resolved.map(address=>({address,family:isIP(address)}));
  }
- async download(value,{maxBytes=maxSingleBytes,signal,referer,manualProvider}={}){
-  let url=assertRemoteUrl(value);const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),maxBytes>maxPageBytes?45_000:15_000);
+ async download(value,{maxBytes=maxSingleBytes,signal,referer,manualProvider,providerTransfer=false}={}){
+  let url=assertRemoteUrl(value,providerTransfer?'transfer':'html');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),maxBytes>maxPageBytes?45_000:15_000);
   const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
   if(signal?.aborted)abort();
   try{
    for(let redirects=0;redirects<=5;redirects++){
     const addresses=await abortableLookup(()=>this.assertPublicHost(url),signal,controller.signal);
-    const headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Tora-CC0-Asset-Fetcher/2.0'};
+    const headers={'User-Agent':providerTransfer?'Tora-CC0-Asset-Fetcher/2.0':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Tora-CC0-Asset-Fetcher/2.0'};
     if(referer)headers.Referer=referer;
     let response;
     try{response=this.fetchImpl?await this.fetchImpl(url.href,{redirect:'manual',signal:controller.signal,headers}):await requestPublicUrl(url,{addresses,headers,signal:controller.signal});}
@@ -249,10 +268,10 @@ export class RemoteCc0Fetcher{
     const cancel=async()=>{if(response.cancel)response.cancel();else await response.body?.cancel().catch(()=>{});};
     if([301,302,303,307,308].includes(response.status)){
      const location=response.headers.get('location');await cancel();
-     if(!location||redirects===5)throw Error('E_REMOTE_ASSET_ORIGIN');
+     if(providerTransfer||!location||redirects===5)throw Error('E_REMOTE_ASSET_ORIGIN');
      let next;try{next=new URL(location,url);}catch{throw Error('E_REMOTE_ASSET_ORIGIN');}
      if(manualProvider&&isExternalHttps(next))throw externalDownloadError(next.href,manualProvider);
-     url=assertRemoteUrl(next.href);continue;
+     url=assertRemoteUrl(next.href,'html');continue;
     }
     if(!response.ok){await cancel();throw Error('E_REMOTE_ASSET_FETCH');}
     const declared=Number(response.headers.get('content-length')??0);if(declared>maxBytes){await cancel();throw Error('E_REMOTE_ASSET_SIZE');}
@@ -283,11 +302,25 @@ export class RemoteCc0Fetcher{
    let pageHtml='',pageHtmlVerified=false;
    if(receipt.pageSha256){
     const pageBytes=await safeFile(resolve(this.cacheRoot,key,'page.html'));if(sha256Prefixed(pageBytes)!==receipt.pageSha256)return null;
-    pageHtml=pageBytes.toString('utf8');verifyPageLicense(expectedProvider,pageHtml);pageHtmlVerified=true;
+    pageHtml=pageBytes.toString('utf8');
+    if(expectedProvider==='polyhaven'){
+     const {author,title}=verifyPolyHavenEvidence(source,pageHtml);
+     if(author!==receipt.author||title!==receipt.packTitle||receipt.licenseEvidence!==polyHavenLicenseEvidence||receipt.credit!==polyHavenCredit)return null;
+    }else verifyPageLicense(expectedProvider,pageHtml);
+    pageHtmlVerified=true;
    }
-   if(deriveAuthor(expectedProvider,pageHtml,!v2)!==receipt.author)return null;
+   if(expectedProvider==='polyhaven'&&!pageHtmlVerified||['kaykit','meta-open-sound'].includes(expectedProvider)&&pageHtmlVerified)return null;
+   if(expectedProvider!=='polyhaven'&&deriveAuthor(expectedProvider,pageHtml,!v2)!==receipt.author)return null;
    const isArchive=isZip(archive),archivePaths=isArchive?new Set(readZipEntries(archive,undefined,true).map(entry=>entry.name)):null;
-   const licenseIndex=isArchive?buildLicenseIndex(readZipEntries(archive,isLicensePath)):new Map();
+   if(providerForSource(source)&&(!v2||!isArchive))return null;
+   // Recover the original hash even for older receipts. Delivery SHA alone
+   // misses demo aliases after image, audio, or model normalization.
+   const paths=new Set(receipt.files.map(file=>file.path));
+   const originals=isArchive?readZipEntries(archive,name=>expectedProvider==='meta-open-sound'||isLicensePath(name)||paths.has(name)):[];
+   if(expectedProvider==='meta-open-sound')verifyInstrumentArchive(source,originals);
+   const licenseIndex=buildLicenseIndex(originals);
+   const sourceHashes=new Map(originals.map(entry=>[entry.name,sha256Prefixed(entry.bytes)]));
+   await this.catalog.load();
    if(!v2){
     let verifiedEvidence=pageHtmlVerified;
     if(receipt.archiveLicenseEntry){
@@ -300,6 +333,10 @@ export class RemoteCc0Fetcher{
     if(!/^files\/\d{3}\.(?:png|jpg|wav|mp3|glb)$/.test(file.storedPath))return null;
     if(file.styleFamily!==expectedStyleFamily||file.sourceId!==expectedSourceId)return null;
     if(cleanPath(file.path)!==file.path||isArchive&&!archivePaths.has(file.path))return null;
+    const sourceHash=isArchive?sourceHashes.get(file.path):receipt.archiveSha256;
+    if(file.sourceHash&&file.sourceHash!==sourceHash)return null;
+    file.sourceHash=sourceHash;
+    if(this.catalog.isLegacyDemo?.(file)){file.legacyDemo=true;file.usageScope='legacy-demo';}
     const isModel=file.kind==='mesh',expectedId=remoteId(source.href+'\0'+file.path+(isModel?'\0'+key:''));
     if(file.id!==expectedId)return null;
     const binding=resolveScopedLicense(file.path,licenseIndex,{provider:expectedProvider,pageHtmlVerified,isArchive});
@@ -320,6 +357,7 @@ export class RemoteCc0Fetcher{
      if(sha256Prefixed(master)!==file.masterSha256)return null;
     }
    }
+   if(receipt.files.some(file=>file.legacyDemo))receipt.advisory=legacyAdvisory;
    return {...receipt,cacheKey:key,cached:true};
   }catch{return null;}
  }
@@ -336,11 +374,23 @@ export class RemoteCc0Fetcher{
     throw error;
    }
   }
-  let normalized=bytes,outputMime=mime,inputPath=resolve(temp,'input'+extname(path));
+  let normalized=bytes,outputMime=mime,inputPath=resolve(temp,'input'+extname(path).toLowerCase());
   await writeFile(inputPath,bytes);
   if(mime==='audio/ogg'||bytes.length>700000){
-   outputMime='audio/wav';const outputPath=resolve(temp,'output.wav'),args=['-v','error','-y','-i',inputPath,'-t','120','-ac','1','-ar','44100','-c:a','pcm_s16le',outputPath];
-   try{await run('ffmpeg',args,{timeout:15000,maxBuffer:16384,signal});normalized=await readFile(outputPath);}catch(error){if(signal?.aborted)throw abortError(signal,error);return null;}
+   outputMime='audio/wav';const outputPath=resolve(temp,'output.wav'),args=['-v','error','-y','-protocol_whitelist','file',...(mime==='audio/ogg'?['-f','ogg']:[]),'-i',inputPath,'-t','120','-ac','1','-ar','44100','-c:a','pcm_s16le',outputPath];
+   try{await run('ffmpeg',args,{timeout:15000,maxBuffer:16384,signal});normalized=await readFile(outputPath);}
+   catch(error){
+    if(signal?.aborted)throw abortError(signal,error);
+    if(error.code!=='ENOENT'||mime!=='audio/ogg'||bytes.toString('ascii',0,4)!=='OggS')return null;
+    // Some supported workstations use GStreamer without ffmpeg. Pin the
+    // demuxer and decoder, keep the path local, and cap the output stream.
+    const decoder=bytes.subarray(0,80).includes('OpusHead')?'opusdec':'vorbisdec';
+    const pipeline=['-q','filesrc','location=input.ogg','!','oggdemux','!',decoder,'!','audioconvert','!','audioresample','!','audio/x-raw,format=S16LE,channels=1,rate=44100','!','lamemp3enc','target=bitrate','bitrate=96','cbr=true','!','fdsink','fd=1'];
+    try{
+     const result=await run('gst-launch-1.0',pipeline,{cwd:temp,encoding:'buffer',timeout:15000,maxBuffer:700000,signal});
+     normalized=result.stdout;outputMime='audio/mpeg';
+    }catch(cause){if(signal?.aborted)throw abortError(signal,cause);return null;}
+   }
   }
   if(normalized.length>maxSingleBytes)return null;
   const id=remoteId(path+sha256Hex(normalized).slice(0,16));
@@ -385,7 +435,7 @@ export class RemoteCc0Fetcher{
   const anchors=anchorLinks(pageHtml,first.finalUrl),onclick=[...pageHtml.matchAll(/<(?:a|button)\b[^>]*\bonclick=["'][^<>]*?window\.open\(\s*(['"])([^'"]+)\1[^<>]*>([\s\S]*?)<\/(?:a|button)>/gi)]
    .flatMap(match=>{try{return [{href:new URL(match[2].replace(/&amp;/g,'&'),first.finalUrl).href,text:match[3].replace(/<[^>]+>/g,' '),attachment:false}];}catch{return [];}});
   const all=[...anchors,...onclick],allowlisted=[];
-  for(const link of all){try{allowlisted.push({...link,url:assertRemoteUrl(link.href)});}catch{continue;}}
+  for(const link of all){try{allowlisted.push({...link,url:assertRemoteUrl(link.href,'html')});}catch{continue;}}
   let selected=allowlisted.find(link=>/\.zip$/i.test(link.url.pathname))?.href;
   if(!selected&&provider==='kenney'){
    const downloadId=htmlText(pageHtml,/data-download-id=["']([a-z0-9]+)["']/i);
@@ -393,7 +443,7 @@ export class RemoteCc0Fetcher{
     const endpoint='https://kenney.nl/download-link/'+downloadId,response=await this.download(endpoint,{maxBytes:maxPageBytes,signal,referer:source.href,manualProvider:provider});
     let url;try{url=new URL(JSON.parse(response.bytes.toString('utf8')).url,first.finalUrl);}catch(error){throw Error('E_REMOTE_ASSET_FETCH',{cause:error});}
     if(isExternalHttps(url))throw externalDownloadError(url.href,provider);
-    selected=assertRemoteUrl(url.href).href;
+    selected=assertRemoteUrl(url.href,'html').href;
    }
   }
   if(!selected){
@@ -429,7 +479,7 @@ export class RemoteCc0Fetcher{
   const info=inspectMedia(bytes,'model/gltf-binary'),masterSha256=sha256Prefixed(masterBytes);
   if(masterSha256!==report.master.sha256||info.sha256!==output.sha256)throw Error('E_NATIVE_ASSET_DECODE');
   return {
-   id:remoteId(source.href+'\0'+entry.name+'\0'+key),source:'remote',sourceId,path:entry.name,name:entry.name.split('/').pop(),kind:'mesh',styleFamily,tags:entry.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),data:bytes,...info,
+   id:remoteId(source.href+'\0'+entry.name+'\0'+key),source:'remote',sourceId,sourceHash:sha256Prefixed(entry.bytes),path:entry.name,name:entry.name.split('/').pop(),kind:'mesh',styleFamily,tags:entry.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),data:bytes,...info,
    triangles:output.triangles,vertices:output.vertices,drawCalls:output.drawCalls,materials:output.materials,textures:output.textures,subNodes:output.subNodes??[],animations:output.animations??[],boundsMin:output.boundsMin,boundsMax:output.boundsMax,geometryBytes:output.geometryBytes,textureBytes:output.textureBytes,decodedTextureBytes:output.decodedTextureBytes,operations:output.operations??[],warnings:output.warnings??[],dependencies,licenseEntry,masterBytes,masterSha256,modelOptions:publicModelOptions(modelOptions),
   };
  }
@@ -441,8 +491,20 @@ export class RemoteCc0Fetcher{
   const key=computeCacheKeyV2(source.href,packId,fileFilter,normalized),packKey=computePackKey(source.href),cached=await this.cached(key);
   if(signal?.aborted)throw abortError(signal);
   if(cached)return cached;
-  const sourcePathExt=extname(source.pathname).toLowerCase(),first=await this.download(source.href,{maxBytes:sourcePathExt==='.zip'?maxZipBytes:modelExtensions.has(sourcePathExt)?maxSingleModelBytes:mimeFor(source.pathname)?maxSingleBytes:maxPageBytes,signal});
-  const resolved=await this.resolveDownload(source,first,kind,filters,signal),archive=resolved.archive,pageHtml=resolved.pageHtml,provider=deriveProvider(source.href),title=htmlText(pageHtml,/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)??htmlText(pageHtml,/<title>([^<]+)/i)??source.pathname.split('/').filter(Boolean).pop()??'CC0 pack',author=deriveAuthor(provider,pageHtml);
+  const provider=deriveProvider(source.href);
+  let resolved;
+  if(providerForSource(source)){
+   resolved=await fetchProviderPack(source,{
+    download:(url,options)=>this.download(url,{maxBytes:maxPageBytes,...options,providerTransfer:true,signal}),
+    kind,verifyCc0Evidence,matches:name=>fileMatches(name,filters),filtered:Boolean(filters?.length),maxFiles:mediaMaxFiles,maxZipBytes,
+   });
+   if(!isZip(resolved.archive))throw Error('E_REMOTE_ASSET_ARCHIVE');
+  }else{
+   const sourcePathExt=extname(source.pathname).toLowerCase(),first=await this.download(source.href,{maxBytes:sourcePathExt==='.zip'?maxZipBytes:modelExtensions.has(sourcePathExt)?maxSingleModelBytes:mimeFor(source.pathname)?maxSingleBytes:maxPageBytes,signal});
+   resolved=await this.resolveDownload(source,first,kind,filters,signal);
+  }
+  const {archive,pageHtml}=resolved,author=provider==='polyhaven'?verifyPolyHavenEvidence(source,pageHtml).author:deriveAuthor(provider,pageHtml);
+  const title=resolved.title??htmlText(pageHtml,/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)??htmlText(pageHtml,/<title>([^<]+)/i)??source.pathname.split('/').filter(Boolean).pop()??'CC0 pack';
   const pageHtmlVerified=Boolean(pageHtml),isArchive=isZip(archive);
   let entries,licenseIndex=new Map(),allModels=[],standalone=[],companions=[];
   if(isArchive){
@@ -504,20 +566,23 @@ export class RemoteCc0Fetcher{
     try{
      const licenseEntry=resolveScopedLicense(entry.name,licenseIndex,licenseScope),rights=`${author}, CC0-1.0. ${source.href}`,normalizedMedia=await this.normalize({path:entry.name,bytes:entry.bytes,mime:originalMime,temp,rights,signal});if(!normalizedMedia)continue;
      const info=inspectMedia(normalizedMedia.bytes,normalizedMedia.mime),id=remoteId(source.href+'\0'+entry.name);
-     files.push({id,source:'remote',sourceId,path:entry.name,name:entry.name.split('/').pop(),kind:info.mime.startsWith('image/')?'sprite':'audio',styleFamily,tags:entry.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),data:normalizedMedia.bytes,...info,licenseEntry});
+     files.push({id,source:'remote',sourceId,sourceHash:sha256Prefixed(entry.bytes),path:entry.name,name:entry.name.split('/').pop(),kind:info.mime.startsWith('image/')?'sprite':'audio',styleFamily,tags:entry.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),data:normalizedMedia.bytes,...info,licenseEntry});
     }catch(error){if(error.message!=='E_ASSET_LICENSE_UNVERIFIED')throw error;}
    }
   }finally{await rm(temp,{recursive:true,force:true});}
   if(signal?.aborted)throw abortError(signal);
   if(!files.length){const error=Error('E_REMOTE_ASSET_NO_SUPPORTED_MEDIA');error.detail={skippedModels};throw error;}
-  const totalMatchingModels=allModels.length,truncated=totalMatchingModels>modelOptions.maxFiles,remainingModelPaths=allModels.slice(modelOptions.maxFiles,modelOptions.maxFiles+64).map(entry=>entry.name),licenseEvidence=[pageHtml?'page:'+source.href:'',...new Set(files.map(file=>file.licenseEntry==='page.html'?'':'archive:'+file.licenseEntry))].filter(Boolean).join('; ');
+  const totalMatchingModels=allModels.length,truncated=totalMatchingModels>modelOptions.maxFiles,remainingModelPaths=allModels.slice(modelOptions.maxFiles,modelOptions.maxFiles+64).map(entry=>entry.name),licenseEvidence=provider==='polyhaven'?polyHavenLicenseEvidence:[pageHtml?'page:'+source.href:'',...new Set(files.map(file=>file.licenseEntry==='page.html'?'':'archive:'+file.licenseEntry))].filter(Boolean).join('; ');
   const receipt={
    format:'tora-remote-cc0-2',packKey,packId:packId??'',fileFilter:fileFilter??'',fileFilters,kind,modelOptions:publicModelOptions(modelOptions),cacheModelOptions:modelOptions,sourceId,provider,packTitle:title,author,license:'CC0-1.0',licenseEvidence,
+   ...(provider==='polyhaven'?{credit:polyHavenCredit}:{}),
    ...(pageHtml?{pageSha256:sha256Prefixed(Buffer.from(pageHtml,'utf8'))}:{}),sourceUrl:source.href,fetchedAt:new Date().toISOString(),archiveSha256:sha256Prefixed(archive),files,skippedModels,totalMatchingModels,truncated,remainingModelPaths,
   };
   return this.persist(key,receipt,archive,pageHtml,files);
  }
- async listCached({query='',kind,styleFamily,limit=40}={}){
+ async listCached({query='',kind,styleFamily,includeLegacyDemos=false,excludeLegacyDemos=includeLegacyDemos!==true,limit=40}={}){
+  if(typeof includeLegacyDemos!=='boolean'||typeof excludeLegacyDemos!=='boolean')throw Error('E_NATIVE_ARGUMENT');
+  if(kind==='font')return [];
   try{await assertStorePath(this.cacheRoot);}catch{return [];}
   let dirs;try{dirs=await readdir(this.cacheRoot);}catch(e){if(e.code==='ENOENT')return [];throw e;}
   const receipts=[];for(const key of dirs.sort()){if(/^[a-f0-9]{64}$/.test(key)){const receipt=await this.cached(key);if(receipt)receipts.push(receipt);}}
@@ -525,16 +590,18 @@ export class RemoteCc0Fetcher{
   const v2Packs=new Set(receipts.filter(receipt=>receipt.format==='tora-remote-cc0-2').map(receipt=>receipt.packKey)),byId=new Map();
   for(const receipt of receipts){
    if(receipt.format==='tora-remote-cc0-1'&&v2Packs.has(receipt.packKey??computePackKey(receipt.sourceUrl)))continue;
+   const samplePack=this.catalog.isDemoPack?.(receipt.sourceUrl);
+   if(excludeLegacyDemos&&samplePack)continue;
    for(const file of receipt.files){
-    if(byId.has(file.id))continue;
-    byId.set(file.id,{...compactFile(file),source:'remote',sourceId:receipt.sourceId,packTitle:receipt.packTitle,author:receipt.author,license:receipt.license,sourceUrl:receipt.sourceUrl,cached:true,...(receipt.skippedModels?.length?{skippedModels:receipt.skippedModels}:{})});
+    if(byId.has(file.id)||excludeLegacyDemos&&file.legacyDemo)continue;
+    byId.set(file.id,{...compactFile(file),source:'remote',sourceId:receipt.sourceId,packTitle:receipt.packTitle,author:receipt.author,license:receipt.license,sourceUrl:receipt.sourceUrl,cached:true,...(samplePack?{legacyDemoPack:true}:{}),...(receipt.credit?{credit:receipt.credit}:{}),...(receipt.skippedModels?.length?{skippedModels:receipt.skippedModels}:{})});
    }
   }
   const words=String(query).toLowerCase().split(/\s+/).filter(Boolean);
   return [...byId.values()].filter(entry=>
    (!kind||entry.kind===kind)&&(!styleFamily||entry.styleFamily===styleFamily)&&
    words.every(word=>(entry.name+' '+(entry.tags??[]).join(' ')+' '+entry.packTitle+' '+entry.sourceId+' '+(entry.subNodes??[]).join(' ')+' '+(entry.animations??[]).join(' ')).toLowerCase().includes(word))
-  ).sort((a,b)=>a.styleFamily.localeCompare(b.styleFamily)||a.name.localeCompare(b.name)).slice(0,Math.min(100,Math.max(1,limit)));
+  ).sort((a,b)=>Number(Boolean(a.legacyDemo))-Number(Boolean(b.legacyDemo))||a.styleFamily.localeCompare(b.styleFamily)||a.name.localeCompare(b.name)).slice(0,Math.min(100,Math.max(1,limit)));
  }
  async getCachedFile(remoteAssetId){
   if(typeof remoteAssetId!=='string'||!remoteAssetId.startsWith('remote-'))return null;
@@ -555,41 +622,73 @@ export class RemoteCc0Fetcher{
   }
   return null;
  }
- async search({query,includeRemote=false,kind,styleFamily,limit=40,signal}={}){
+ async search({query,includeRemote=false,kind,styleFamily,includeLegacyDemos=false,excludeLegacyDemos=includeLegacyDemos!==true,limit=40,signal}={}){
   if(signal?.aborted)throw abortError(signal);
+  if(typeof includeLegacyDemos!=='boolean'||typeof excludeLegacyDemos!=='boolean')throw Error('E_NATIVE_ARGUMENT');
   await this.catalog.load();
-  const localMatches=this.catalog.list({query,kind,styleFamily,limit}),cachedRemoteMatches=await this.listCached({query,kind,styleFamily,limit}),fallbackLocalMatches=[...localMatches,...cachedRemoteMatches].slice(0,Math.min(100,Math.max(1,limit)));
+  const options={query,kind,styleFamily,excludeLegacyDemos,limit};
+  const localMatches=this.catalog.list(options),cachedRemoteMatches=await this.listCached(options);
+  const allLocal=[...cachedRemoteMatches,...localMatches];
+  const sample=entry=>entry.legacyDemo||entry.legacyDemoPack;
+  const reusable=allLocal.filter(entry=>!sample(entry)),samples=excludeLegacyDemos?[]:allLocal.filter(sample);
+  const fallbackLocalMatches=[...reusable,...samples].slice(0,Math.min(100,Math.max(1,limit)));
+  const unscopedCache=cachedRemoteMatches.length>0&&!String(query??'').trim()&&!styleFamily;
+  const advisory=samples.length?legacyAdvisory:!reusable.length?emptyAdvisory:unscopedCache?cachedAdvisory:undefined;
+  const result={online:false,assets:fallbackLocalMatches,cachedRemoteMatches,remotePacks:[],fallbackLocalMatches,...(advisory?{advisory}:{})};
   if(signal?.aborted)throw abortError(signal);
-  if(!includeRemote)return {online:false,assets:fallbackLocalMatches,cachedRemoteMatches,remotePacks:[],fallbackLocalMatches};
-  const packs=[],seen=new Set(),failures=[];let reachedAny=false;
-  const mesh=kind==='mesh',sources=[
-   {provider:'kenney',url:mesh?`https://kenney.nl/assets/category:3D?q=${encodeURIComponent(query??'')}`:`https://kenney.nl/assets?q=${encodeURIComponent(query??'')}`,match:href=>/^https:\/\/(?:www\.)?kenney\.nl\/assets\/[a-z0-9-]+(?:\/)?$/i.test(href)},
-   {provider:'opengameart',url:`https://opengameart.org/art-search-advanced?keys=${encodeURIComponent(query??'')}${mesh?'&field_art_type_tid%5B%5D=10':''}&field_art_licenses_tid%5B%5D=4`,match:href=>/^https:\/\/(?:www\.)?opengameart\.org\/content\/[a-z0-9-]+/i.test(href)},
+  if(!includeRemote||kind==='font')return result;
+  const searchText=String(query??'').trim(),words=searchText.toLowerCase().split(/\s+/).filter(Boolean);
+  const mesh=kind==='mesh';
+  const category={mesh:'3D',audio:'Audio',sprite:'2D'}[kind];
+  const artTypes=({mesh:[10],audio:[12,13],sprite:[9,14]}[kind]??[]).map(id=>'&field_art_type_tid%5B%5D='+id).join('');
+  const sources=[
+   ...(mesh||kind===undefined?[{provider:'quaternius',url:'https://quaternius.com/',match:href=>/^https:\/\/(?:www\.)?quaternius\.com\/packs\/[a-z0-9_-]+\.html$/i.test(href)}]:[]),
+   {provider:'kenney',url:`https://kenney.nl/assets${category?'/category:'+category:''}?search=${encodeURIComponent(searchText)}`,match:href=>/^https:\/\/(?:www\.)?kenney\.nl\/assets\/[a-z0-9-]+\/?$/i.test(href)},
+   {provider:'opengameart',url:`https://opengameart.org/art-search-advanced?keys=${encodeURIComponent(searchText)}${artTypes}&field_art_licenses_tid%5B%5D=4`,match:href=>/^https:\/\/(?:www\.)?opengameart\.org\/content\/[a-z0-9-]+\/?$/i.test(href)},
+   ...(!kind||mesh?[{provider:'polyhaven',type:'models'}]:[]),
+   ...(!kind||kind==='sprite'?[{provider:'polyhaven',type:'textures'}]:[]),
   ];
-  if(kind===undefined||mesh)sources.push({provider:'quaternius',url:'https://quaternius.com/',match:href=>/^https:\/\/(?:www\.)?quaternius\.com\/packs\/[a-z0-9_-]+\.html$/i.test(href)});
-  const words=String(query??'').toLowerCase().split(/\s+/).filter(Boolean);
-  for(const source of sources){
+  const pages=await mapWithConcurrency(sources,5,async source=>{
    try{
-    const page=await this.download(source.url,{maxBytes:maxPageBytes,signal}),html=page.bytes.toString('utf8');reachedAny=true;
-    let added=0;
-    for(const anchor of anchorLinks(html,page.finalUrl)){
+    if(source.provider==='polyhaven'){
+     const download=url=>this.download(url,{maxBytes:maxPageBytes,signal,providerTransfer:true});
+     return {packs:await searchPolyHaven(download,searchText,source.type)};
+    }
+    const page=await this.download(source.url,{maxBytes:maxPageBytes,signal}),html=page.bytes.toString('utf8');
+    const packs=[],seen=new Set();
+    // OpenGameArt also links navigation (including the FAQ) under /content/.
+    const rows=source.provider==='opengameart'
+     ?[...html.matchAll(/<span\b[^>]*class=["']art-preview-title["'][^>]*>([\s\S]*?)<\/span>/gi)].map(match=>match[1]).join('\n')
+     :html;
+    for(const anchor of anchorLinks(rows,page.finalUrl)){
      const clean=anchor.href.split('#')[0],haystack=(clean+' '+anchor.text).toLowerCase();
      if(!source.match(clean)||seen.has(clean)||source.provider==='quaternius'&&!words.every(word=>haystack.includes(word)))continue;
-     seen.add(clean);packs.push({sourceUrl:clean,provider:source.provider,kindHint:mesh||source.provider==='quaternius'?'mesh':undefined,license:'CC0-1.0',licenseVerified:false,isRemotePack:true});
-     if(++added>=6)break;
+     const legacyDemoPack=this.catalog.isDemoPack?.(clean);
+     if(excludeLegacyDemos&&legacyDemoPack)continue;
+     seen.add(clean);packs.push({sourceUrl:clean,provider:source.provider,kindHint:source.provider==='quaternius'?'mesh':kind,...(legacyDemoPack?{legacyDemoPack:true}:{})});
+     if(packs.length>=6)break;
     }
-   }catch(error){if(error.message==='E_BUILD_CANCELLED')throw error;failures.push(source.provider);}
-  }
-  if(!reachedAny)return {online:false,warning:'Remote CC0 sources are unavailable; using the verified local catalog.',assets:fallbackLocalMatches,cachedRemoteMatches,remotePacks:[],fallbackLocalMatches};
-  const warning=failures.length?`Some remote CC0 sources were unavailable (${failures.join(', ')}); returning available remote packs and local CC0 matches.`:undefined;
-  return {online:true,...(warning?{warning}:{}),assets:[...fallbackLocalMatches,...packs],cachedRemoteMatches,remotePacks:packs,fallbackLocalMatches};
+    return {packs};
+   }catch(error){if(error.message==='E_BUILD_CANCELLED')throw error;return {failed:source.provider,packs:[]};}
+  });
+  if(signal?.aborted)throw abortError(signal);
+  if(pages.every(page=>page.failed))return {...result,warning:'Remote CC0 sources are unavailable. Showing verified local matches.'};
+  const failures=[...new Set(pages.map(page=>page.failed).filter(Boolean))];
+  if(failures.length)result.warning=`Some remote CC0 sources were unavailable (${failures.join(', ')}). Showing available packs and local CC0 matches.`;
+  const candidates=[...pages.flatMap(page=>page.packs),...(!kind||mesh?searchKayKit(words):[]),...(!kind||kind==='audio'?searchInstruments(words):[])];
+  const remotePacks=candidates.map(pack=>({...pack,license:'CC0-1.0',licenseVerified:false,isRemotePack:true}));
+  if(remotePacks.some(pack=>pack.credit))result.credit=polyHavenCredit;
+  if(remotePacks.some(sample))result.advisory=legacyAdvisory;
+  else if(remotePacks.length&&result.advisory===emptyAdvisory)delete result.advisory;
+  const assets=unscopedCache?[...remotePacks,...reusable,...samples]:[...reusable,...remotePacks,...samples];
+  return {...result,online:true,assets,remotePacks};
  }
  async fetchPackWithFallback(options){
   try{return await this.fetchPack(options);}catch(error){
-   if(!['E_REMOTE_ASSET_FETCH','E_REMOTE_ASSET_NOT_FOUND'].includes(error.message))throw error;
+   if(!['E_REMOTE_ASSET_FETCH','E_REMOTE_ASSET_NOT_FOUND','E_REMOTE_ASSET_TIMEOUT'].includes(error.message))throw error;
    const query=options.fileFilter??options.fileFilters?.[0],kind=options.kind;
-   await this.catalog.load();const fallbackLocalMatches=[...this.catalog.list({query,kind}),...await this.listCached({query,kind})];
-   return {online:false,warning:'Remote asset could not be downloaded; use these local CC0 matches instead.',error:error.message,fallbackLocalMatches,files:[]};
+   const {fallbackLocalMatches,advisory}=await this.search({query,kind,signal:options.signal,excludeLegacyDemos:options.includeLegacyDemos!==true});
+   return {online:false,warning:'Remote asset could not be downloaded. Showing verified local CC0 matches.',error:error.message,fallbackLocalMatches,files:[],...(advisory?{advisory}:{})};
   }
  }
 }

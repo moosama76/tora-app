@@ -39,7 +39,11 @@ Call `tora_brief` before authoring, then use `tora_capabilities({summary:true})`
 - Delivery: `tora_render`, `tora_qa`, `tora_export`, `tora_variants`.
 - External review: `tora_review_claim`, `tora_review_propose`, `tora_review_needs_scope`.
 
-Use `tora_create` for an empty native project and `tora_edit` for generic scene authoring. The six starters are `stack-and-serve` (3D burger), `tap-targets` (2D racing), `tap-targets-3d` (3D multi-target tap with `ui-anchor-3d`), `drag-sort` (2D drag and drop), `match-three` (2D match-3), and `lane-rush-3d` (3D crowd runner). `tora_starters` is also the source of browser card metadata. `deliver:true` writes the draft, editable bundle, and QA evidence.
+For both MCP and HTTP, apply the [first-draft process](reference/CORE_AUTHORING.md#first-draft-even-for-a-one-line-concept). Use `tora_create` or `POST /api/projects` for a new theme. Compare two playable outcomes, check the HUD at phone size and listen to the packaged mix before expanding production.
+
+The six editable examples are `stack-and-serve`, `tap-targets`, `tap-targets-3d`, `drag-sort`, `match-three` and `lane-rush-3d`. `tora_starters` and `GET /api/starters` list the UI and source IDs under `roles`. Explicit example creation without asset overrides keeps its samples. With `art` or `audio` overrides, provide every listed art and sound role. Partial overrides return `E_STARTER_INHERITED_ROLES` before creating anything, with omitted roles and sources. Use `includeLegacyDemos:true` only when intentionally retaining those samples. Both composition routes report inherited UI and media. The example's objective and presentation still need creative review. MCP `deliver:true` writes an example draft, editable bundle and QA evidence.
+
+`tora_list_assets` and `GET /api/assets/catalog` omit known demos by default, including cached matches. Direct source IDs still resolve. Use `includeLegacyDemos:true` (HTTP query `includeLegacyDemos=true`) for deliberate sample discovery. The same flag controls fallback suggestions after failed CC0 downloads. An empty result calls for original work, studio uploads or fresh verified sourcing. Follow the [provider guide](reference/CC0_PROVIDERS.md) for supported remote sources. `kind:"font"` discovers local WOFF2 fonts. The existing staging routes retain their OFL notices, source URLs and hashes. Bind the `font` slot, check script coverage and test fallback in the package.
 
 `tora_upload_assets` handles one or up to 32 assets; use a one-item batch for a single file. Prefer workspace `filePath` values to avoid MCP frame limits. PNG/JPEG/WebP/WAV/MP3 uploads accept up to 8 MB; workspace GLB/glTF/OBJ inputs accept up to 32 MiB. WOFF2 font uploads accept up to 2 MB and delivered fonts are bounded to 256 KB. Other delivery assets are bounded to 700,000 bytes and original masters and license evidence are retained. `preferWebp:true` opts in to WebP image candidates; static `image/webp` and `font/woff2` assets use the same validated asset-slot workflow. `tora_qa` and `tora_export` also accept `preferWebp`, and `fitTargetBudget:true` can select WebP while fitting a tight network budget. Use `tora_prep_assets` for mechanical image work and dependency-aware 3D preparation.
 
@@ -65,7 +69,7 @@ Mutations require the exact local Origin and Host, `Content-Type: application/js
 | `POST /api/projects/:id/accept` | Explicitly approve a revision |
 | `POST /api/projects/:id/assets` | Upload one asset or `{assets:[...]}` in one revision |
 | `GET /api/assets/catalog`, `POST /api/assets/fetch-cc0`, `POST /api/assets/prep` | Discover, fetch, and prepare verified assets |
-| `POST /api/projects/:id/stage-cc0` | Stage verified CC0 assets atomically |
+| `POST /api/projects/:id/stage-cc0` | Stage verified CC0 assets or bundled OFL fonts atomically |
 | `GET/POST /api/projects/:id/variants` | List, materialize, upsert, delete, or preset variants |
 | `POST /api/projects/:id/export` | Export standalone or one of seven network profiles |
 | `POST /api/projects/:id/export-matrix` | Start a pinned target/variant matrix; poll its job URL |

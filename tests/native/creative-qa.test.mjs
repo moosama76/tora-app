@@ -1,4 +1,7 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {AssetCatalog} from '../../scripts/lean/native/asset-catalog.mjs';
+import {playToWin} from '../../scripts/lean/native/outcome-playthrough.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -6,7 +9,7 @@ import {Buffer} from 'node:buffer';
 import {setTimeout} from 'node:timers';
 import {
  CREATIVE_QA_FORMAT,DEFAULT_VIEWPORTS,runStaticPreflight,formatCreativeQaReport,
- formatCreativeQaReportJson,runBrowserQa,runCli,
+ formatCreativeQaReportJson,runCreativeQa,runBrowserQa,runCli,
 } from '../../scripts/lean/native/creative-qa.mjs';
 
 const safeAnalysis={durationSec:.5,peakDbfs:-6,rmsDbfs:-18,clipping:false,clippedSamples:0,leadingSilenceSec:0,trailingSilenceSec:0,trimmedDurationSec:.5};
@@ -68,6 +71,71 @@ function mockBrowser({mode='state',audit=true,supportedStates=[],layoutDefect}={
  };
  return {adapter,sessions};
 }
+
+test('artifact QA analyzes the fitted MP3 and retains author provenance without restoring dropped assets',async t=>{
+ const {adapter}=mockBrowser(),outputDir=await temporaryDirectory(t);
+ const source=audioProject([{id:'audio.tap',provenance:JSON.stringify({sourceId:'kenney-interface-sounds'})}]);
+ delete source.assets[0].data;
+ const packaged=JSON.parse(JSON.stringify(source)),mp3=await readFile('assets/tora-vault/audio/blocked.mp3');
+ const digest='sha256:'+createHash('sha256').update(mp3).digest('hex');
+ Object.assign(packaged.assets[0],{mime:'audio/mpeg',hash:digest,bytes:mp3.length,data:mp3.toString('base64')});
+ delete packaged.assets[0].provenance;
+ source.assets.push({id:'removed',mime:'audio/wav'});
+ const options={outputDir,browserAdapter:adapter,project:source,autoEndCard:false,catalog:null,assetBytes:()=>{throw Error('Authored bytes must never replace packaged media');}};
+ const html=()=>'<script id="project" type="application/json">'+JSON.stringify(packaged)+'</script>';
+ const report=await runCreativeQa({...options,html:html()});
+ assert.deepEqual(report.blockers,[]);
+ const checks=report.checks.static;
+ assert.equal(checks.audioAnalyzed,1);
+ assert.equal(checks.audioSkipped,0);
+ assert.equal(checks.wavAssets,1);
+ assert.equal(checks.wavAnalysis,'available');
+ const reuse=report.warnings.find(w=>w.defectKind==='legacy-demo-reuse');
+ assert.equal(reuse.metrics.sourceId,'kenney-interface-sounds');
+ assert.deepEqual(reuse.metrics.roles,['tap']);
+ assert.deepEqual(reuse.metrics.behaviorIds,['audio.tap']);
+ assert.equal(reuse.metrics.assetHash,digest);
+ assert.equal(reuse.metrics.authorHash,source.assets[0].hash);
+ packaged.assets[0].hash=source.assets[0].hash;
+ assert.ok(kinds(await runCreativeQa({...options,html:html()})).includes('packaged-asset-integrity'));
+ delete packaged.assets[0].data;
+ const missing=await runCreativeQa({...options,html:html()});
+ assert.equal(missing.checks.static.audioSkipped,1);
+ assert.ok(kinds(missing,'warnings').includes('wav-analysis-unavailable'));
+});
+
+test('metadata-only, malformed and decoded cues have distinct evidence counts',async()=>{
+ const fixture=audioProject([{id:'audio.none'}]);
+ delete fixture.assets[0].data;
+ const metadata=await runStaticPreflight(fixture,{catalog:null});
+ assert.equal(metadata.checks.wavAnalysis,'unavailable');
+ assert.equal(metadata.checks.audioSkipped,1);
+ assert.equal(metadata.checks.audioAnalyzed,0);
+ assert.equal(metadata.checks.audioFailed,0);
+ assert.deepEqual(metadata.checks.assetLineage.lineageReviewAssetIds,['asset.audio.none']);
+ const broken=await runStaticPreflight(audioProject([{id:'audio.malformed'}]),{catalog:null});
+ assert.equal(broken.checks.audioFailed,1);
+ assert.equal(broken.checks.audioSkipped,0);
+ assert.equal(broken.checks.audioAnalyzed,0);
+ assert.ok(kinds(broken).includes('audio-analysis-failed'));
+});
+
+test('legacy UI and audio follow delivery hashes and master lineage through renames, with fonts and unrelated uploads excluded',async()=>{
+ const catalog=await new AssetCatalog().load();
+ const sample=kind=>catalog.list({kind,includeLegacyDemos:true,limit:100}).find(row=>row.legacyDemo);
+ const audio=sample('audio'),image=sample('sprite'),fixture=audioProject([{id:'audio.tap'}]);
+ fixture.assets.push(
+  {id:'renamed',mime:'image/png',hash:image.sha256},
+  {id:'font',mime:'font/woff2',provenance:{sourceId:image.sourceId}},
+  {id:'unrelated',mime:'image/png',provenance:{author:'Kenney'}},
+ );
+ fixture.components.push({id:'ui.button',contract:'native.button.v1',assetSlots:[{slotId:'source',assetId:'renamed'}]});
+ const report=await runStaticPreflight(fixture,{catalog:null,analyzeWav:safeWav,lineage:{'asset.audio.tap':{originalHash:audio.sha256}}});
+ assert.deepEqual(report.blockers,[]);
+ assert.deepEqual(report.checks.assetLineage.legacyDemoAssetIds,['asset.audio.tap','renamed']);
+ assert.deepEqual(report.checks.assetLineage.lineageReviewAssetIds,['unrelated']);
+ assert.ok(report.warnings.some(row=>row.componentId==='ui.button'&&row.metrics.sourceId===image.sourceId));
+});
 
 test('missing audio assets and disallowed oscillator fallback are separate blockers',async()=>{
  const fixture=audioProject([{id:'audio.tap',assetId:'asset.absent',parameters:{allowSynthFallback:false}}]);
@@ -215,6 +283,47 @@ test('mock browser zero delta and action timeout remain blockers at every viewpo
   const defects=report.blockers.filter(row=>row.defectKind===defectKind);
   assert.equal(defects.length,4);assert.equal(report.ok,false);
   assert.ok(defects.every(row=>row.componentId==='generic.primary'&&row.metrics.limitMs===150));
+ }
+});
+
+test('active play continues past 24 inputs while progress is observable',async()=>{
+ let taps=0;
+ const page={
+  async evaluate(){return {scene:taps===30?'scene.win':'scene.play',time:taps*.18,variables:{'play.wave':1+Math.floor(taps/10),taps}};},
+  async waitForTimeout(){},
+ };
+ const session={
+  async getPrimaryTarget(){return {componentId:'generic.primary'};},
+  async prepareClick(){},
+  async click(){taps++;},
+ };
+ const result=await playToWin(page,interactiveProject(),session,{win:['scene.win'],timeout:['scene.timeout']});
+ assert.equal(result.available,true);
+ assert.equal(taps,30);
+ assert.equal(result.progress.scene,'scene.win');
+});
+
+test('pointer event duration is diagnostic alongside measured state and rendered frame times',async t=>{
+ const session=await mockBrowser().adapter.createSession();
+ session.getWebglInfo=async()=>({softwareWebgl:true,renderer:'SwiftShader'});
+ session.readResponseMeasurement=async()=>({stateCommitMs:17,frameMs:37,visibleResponseMs:49});
+ session.readPointerDuration=async()=>56;
+ const report=await runBrowserQa({html:'<html></html>',outputDir:await temporaryDirectory(t),browserAdapter:session});
+ assert.ok(report.interactions.every(row=>row.within150Ms&&row.pointerEventDurationMs===56&&row.visibleResponseMs===49&&row.frameMs===37&&row.stateCommitMs===17));
+});
+
+test('a slow software frame or absent input evidence cannot borrow a later screenshot to pass the 150 ms criterion',async t=>{
+ for(const [timing,kind]of [
+  [{stateCommitMs:14,frameMs:172,visibleResponseMs:182},'interaction-timeout'],
+  [{stateCommitMs:14,frameMs:39,visibleResponseMs:151},'interaction-timeout'],
+  [{stateCommitMs:null,frameMs:null,visibleResponseMs:null},'interaction-zero-delta'],
+ ]){
+  const session=await mockBrowser().adapter.createSession();
+  session.getWebglInfo=async()=>({softwareWebgl:true,renderer:'SwiftShader'});
+  session.readResponseMeasurement=async()=>timing;
+  const report=await runBrowserQa({html:'<html></html>',outputDir:await temporaryDirectory(t),browserAdapter:session});
+  assert.equal(report.interactions.length,4);
+  assert.ok(report.interactions.every(row=>!row.within150Ms&&row.renderer==='SwiftShader'&&row.maxResponseMs===150&&row.error===kind));
  }
 });
 

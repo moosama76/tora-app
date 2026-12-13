@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {lstat,mkdir,writeFile} from 'node:fs/promises';
 import {registerSourceBytes} from './assets.mjs';
-import {inspectMedia} from './asset-catalog.mjs';
+import {catalogAssetId,inspectMedia} from './asset-catalog.mjs';
 import {assertSingleVisualStyleFamily, compactAssetProvenance, resolveCc0SourceItem} from './cc0-staging.mjs';
 import {hash} from './compiler.mjs';
 import {applyOperations, check, emptyProject} from './document.mjs';
@@ -36,6 +36,7 @@ const matchCrops = ['carrot', 'corn', 'tomato', 'eggplant', 'pumpkin'];
 
 const definitions = {
   'stack-and-serve': {
+    ui: {input:'Ingredient drop button',outcomes:'Perforated order ticket',cta:'Flat ticket button'},
     name: 'Stack & Serve',
     genre: '3D Cooking',
     tagline: 'Stack five 3D burger ingredients to complete an order with a celebratory end card.',
@@ -49,6 +50,7 @@ const definitions = {
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'arcade-pop/win.wav', loss: 'arcade-pop/loss.wav'},
   },
   'tap-targets': {
+    ui: {input:'Pit boxes',outcomes:'Finish track and waiting bay',cta:'Flat track button'},
     name: 'Pit Stop Dash',
     genre: '2D Racing',
     tagline: 'Tap cars arriving in pit boxes with crisp arcade feedback and a Store CTA.',
@@ -62,6 +64,7 @@ const definitions = {
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'audio/victory.wav', loss: 'arcade-pop/loss.wav'},
   },
   'tap-targets-3d': {
+    ui: {input:'Projected dish rings',outcomes:'Served or waiting counter',cta:'Rounded flat button'},
     name: 'Bistro Rush',
     genre: '3D Tap & Collect',
     tagline: 'Tap four 3D dishes directly on the counter using projected 3D touch rings across portrait and landscape.',
@@ -75,6 +78,7 @@ const definitions = {
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'casual-warm/win.wav', loss: 'arcade-pop/loss.wav'},
   },
   'drag-sort': {
+    ui: {input:'Pixel stalls',outcomes:'Crate shelf',cta:'Pixel button'},
     name: 'Crate Sort',
     genre: '2D Drag & Drop',
     tagline: 'Sort tiny-farm produce crates into matching stalls with snapping, pixel bursts, and a stacked harvest payoff.',
@@ -88,6 +92,7 @@ const definitions = {
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'audio/victory.wav', loss: 'arcade-pop/loss.wav'},
   },
   'match-three': {
+    ui: {input:'Pixel tile grid',outcomes:'Harvest display',cta:'Pixel button'},
     name: 'Harvest Match',
     genre: '2D Match-3',
     tagline: 'Swap crisp pixel crops, trigger cascading harvest bursts, and fill the produce crate before time runs out.',
@@ -101,6 +106,7 @@ const definitions = {
     audio: {music: 'arcade-pop/ambient.wav', step: 'arcade-pop/reward.wav', win: 'audio/victory.wav', loss: 'arcade-pop/loss.wav'},
   },
   'lane-rush-3d': {
+    ui: {input:'Lane gate labels and crowd counter',outcomes:'Finish gantry',cta:'Shiny button'},
     name: 'Squad Gate 3D',
     genre: '3D Crowd Runner',
     tagline: 'Steer a toy snack squad through arithmetic gates and reach the finish with twenty runners.',
@@ -125,6 +131,7 @@ export const starterInputProperties = {
   ...strings(['id','name','androidUrl','ctaLabel','winTitle','timeoutTitle']).properties,
   starter: {type: 'string', enum: starterNames},
   deliver: {type:'boolean',description:'Save a browser draft, editable bundle, and packaged-playback QA to a new folder in this workspace.'},
+  includeLegacyDemos: {type:'boolean',description:'Keep omitted demo art and audio roles when supplying partial source overrides.'},
   durationSeconds: {type: 'integer', minimum: 10, maximum: 60},
   winHoldSeconds: {type: 'number', minimum: 0.25, maximum: 3},
   palette: strings(['background','surface','ink','accent']),
@@ -132,12 +139,26 @@ export const starterInputProperties = {
   audio: strings(['music','step','win','loss']),
 };
 
+function starterRoles(starter,overrides={}){
+  const definition=definitions[starter];
+  const roles={ui:{source:starter,hud:'Progress pips',...definition.ui},art:{},audio:{}};
+  for(const kind of ['art','audio'])for(const [role,sourceFile] of Object.entries(definition[kind])){
+    const requested=overrides[kind]?.[role];
+    const pack=kind==='art'?definition.artPack:role==='music'?'3xblast-pop-punk-chiptune':'kenney-music-jingles';
+    roles[kind][role]=requested===undefined
+      ? {sourceId:catalogAssetId(pack,sourceFile),sourceFile,inherited:true}
+      : {sourceId:requested,inherited:false};
+  }
+  return roles;
+}
+
 export function listStarters(){
   return {
+    guidance:'These are editable examples. Start a new theme with tora_create. Adapt the objective, HUD, endings, music and cues together.',
     starters: Object.entries(definitions).map(([id, definition]) => ({
       id, name: definition.name, mechanic: definition.mechanic,
       genre: definition.genre, tagline: definition.tagline,
-      visualPack: definition.artPack, artRoles: Object.keys(definition.art),
+      visualPack: definition.artPack, artRoles: Object.keys(definition.art),roles:starterRoles(id),
     })),
     defaults: {durationSeconds: 25, winHoldSeconds: 0.9, ctaLabel: 'Play now'},
     outputs: 'Use deliver:true for a browser draft, editable bundle, and packaged-playback evidence in a new folder.',
@@ -171,7 +192,13 @@ function settings(input){
     check(contrast(palette[foreground],palette[background])>=4.5,'E_STARTER_CONTRAST',
       {foreground,background,minimumRatio:4.5});
   }
-  check(Object.keys(input.art??{}).every(role => Object.hasOwn(definition.art, role)), 'E_STARTER_ART_ROLE');
+  for(const kind of ['art','audio']){
+    const selected=input[kind];
+    check(selected===undefined||selected&&typeof selected==='object'&&!Array.isArray(selected)&&
+      Object.entries(selected).every(([role,id])=>Object.hasOwn(definition[kind],role)&&typeof id==='string'&&id.length>0),
+      kind==='art'?'E_STARTER_ART_ROLE':'E_STARTER_AUDIO_ROLE');
+  }
+  check(input.includeLegacyDemos===undefined||typeof input.includeLegacyDemos==='boolean','E_NATIVE_ARGUMENT');
   return {definition, palette, durationSeconds, winHoldSeconds, ctaLabel, winTitle, timeoutTitle};
 }
 
@@ -1015,15 +1042,12 @@ function composition(input, settings){
   return make.operations;
 }
 
-async function starterSources(input, definition, catalog, remoteFetcher){
+async function starterSources(input, definition, roles, catalog, remoteFetcher){
   await catalog.load();
-  const roles = [...Object.entries(definition.art),...Object.entries(definition.audio)];
-  const assets = await Promise.all(roles.map(async ([role,path])=>{
+  const sources = [...Object.entries(roles.art),...Object.entries(roles.audio)];
+  const assets = await Promise.all(sources.map(async ([role,{sourceId,sourceFile,inherited}])=>{
     const isArt = Object.hasOwn(definition.art,role);
-    const requested = (isArt?input.art:input.audio)?.[role];
-    const entry = [...catalog.entries.values()].find(row=>row.sourceFile===path&&(!isArt||row.sourceId===definition.artPack));
-    const sourceId = requested ?? entry?.id;
-    check(sourceId,'E_STARTER_ASSET_UNAVAILABLE',{role,path});
+    check(!inherited||catalog.entries.has(sourceId),'E_STARTER_ASSET_UNAVAILABLE',{role,path:sourceFile});
     const source = await resolveCc0SourceItem(sourceId,{catalog,remoteFetcher});
     const expectedType = isArt?definition.artMime:'audio/';
     check(source.mime.startsWith(expectedType),'E_STARTER_ASSET_TYPE',{role,expectedType});
@@ -1039,6 +1063,14 @@ async function starterSources(input, definition, catalog, remoteFetcher){
 
 export async function composeStarter(input,{service,catalog,remoteFetcher,workspaceRoot}){
   const options = settings(input);
+  const roles=starterRoles(input.starter,input);
+  const inheritedRoles=['art','audio'].flatMap(kind=>Object.entries(roles[kind])
+    .filter(([,source])=>source.inherited).map(([role])=>kind+'.'+role));
+  const adapting=input.art!==undefined||input.audio!==undefined;
+  check(!adapting||!inheritedRoles.length||input.includeLegacyDemos===true,'E_STARTER_INHERITED_ROLES',{
+    inheritedRoles,roles,
+    next:'Supply the omitted roles or use tora_create for a new theme. Set includeLegacyDemos:true only to keep the listed sample roles.',
+  });
   const createInput = {id:input.id,name:input.name??options.definition.name,androidUrl:input.androidUrl};
   const blank = emptyProject(createInput);
   const outputDir=input.deliver?resolve(workspaceRoot,input.id+'-draft'):undefined;
@@ -1046,7 +1078,7 @@ export async function composeStarter(input,{service,catalog,remoteFetcher,worksp
     const existing=await lstat(outputDir).catch(error=>{if(error.code!=='ENOENT')throw error;});
     check(!existing,'E_STARTER_OUTPUT_EXISTS',{outputDir});
   }
-  const sources = await starterSources(input,options.definition,catalog,remoteFetcher);
+  const sources = await starterSources(input,options.definition,roles,catalog,remoteFetcher);
   const operations = composition(input,options);
   const register = asset => ({kind:'registerAsset',asset});
   // Resolve and validate the whole recipe before claiming a new project ID.
@@ -1067,7 +1099,9 @@ export async function composeStarter(input,{service,catalog,remoteFetcher,worksp
   const {revisionId, contentHash, editorUrl} = await service.transact(input.id,{
     ...envelope,previewDigest:preview.previewDigest,
   },{registeredAssets:assets});
-  const result={status:'DRAFT',starter:input.starter,projectId:input.id,expected:{revisionId,contentHash},editorUrl};
+  const result={status:'DRAFT',starter:input.starter,projectId:input.id,expected:{revisionId,contentHash},editorUrl,
+    roles,inheritedRoles:[...Object.keys(roles.ui).filter(key=>key!=='source').map(role=>'ui.'+role),...inheritedRoles],
+    advisory:'This draft uses the example UI and objective. Review inherited roles before adapting it to a new brief.'};
   if(!outputDir)return {...result,next:'Run tora_qa with recordVideo:true and inspect the packaged playthrough and audio.'};
   const {project}=await service.read(input.id,revisionId);
   const [artifact,bundle]=await Promise.all([service.build(input.id,project),exportProjectFile(service,input.id,revisionId)]);

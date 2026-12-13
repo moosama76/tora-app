@@ -1,5 +1,45 @@
 import {CUBE_FACES} from './cube-maze.mjs';
 
+// Observe the actual scene and author-defined progression without transferring
+// a full simulation snapshot or embedded media across the browser boundary.
+export function playbackProgress(state,elapsedMs){
+ const variables=state?.variables??{};
+ const phase=Object.entries(variables).find(([id])=>/(?:^|[._-])phase$/i.test(id))?.[1];
+ const wave=Object.entries(variables).find(([id])=>/(?:^|[._-])wave$/i.test(id))?.[1];
+ return {scene:state?.scene,phase:phase??wave??state?.scene,wave,elapsedMs,runtimeMs:Math.round((state?.time??0)*1000)};
+}
+export async function playToWin(page,project,session,{win,timeout}){
+ const started=Date.now();
+ const read=()=>page.evaluate(()=>{
+  const state=globalThis.toraRuntime?.state?.();
+  return {scene:state?.scene,variables:state?.variables,time:state?.time};
+ });
+ const winBindings=project.eventBindings.filter(binding=>binding.actions.some(action=>action.kind==='changeScene'&&win.includes(action.sceneId)));
+ const arrival=project.events.some(event=>event.kind==='pathArrive'&&winBindings.some(binding=>binding.eventId===event.id));
+ const maxDelay=Math.max(0,...winBindings.flatMap(binding=>binding.actions.map(action=>action.delaySeconds??0)));
+ const stallMs=Math.max(arrival?6500:5000,maxDelay*1200+300);
+ const deadline=Math.max(0,...project.gameplay.filter(b=>b.kind==='timer'&&/timeout|deadline/i.test(b.id)).map(b=>b.parameters.seconds));
+ const limitMs=Math.min(120000,Math.max(45000,deadline*2000+stallMs));
+ const result=state=>({available:win.includes(state.scene),required:true,mode:'real-play',progress:playbackProgress(state,Date.now()-started)});
+ let lastKey,lastProgress=started;
+ while(true){
+  const state=await read(),now=Date.now();
+  if(win.includes(state.scene)||timeout.includes(state.scene)||now-started>=limitMs)return result(state);
+  const play=builtInPlaythrough(project,{sceneId:state.scene,winScenes:win});
+  if(play){await play(page);return result(await read());}
+  const target=await session.getPrimaryTarget(page,true);
+  const key=JSON.stringify([state.scene,state.variables,target?.componentId]);
+  if(key!==lastKey){lastProgress=now;lastKey=key;}
+  if(now-lastProgress>=stallMs)return result(state);
+  // Reloads, entrances and brief wave gaps can legitimately have no live target.
+  if(target){
+   await session.prepareClick(target,page);
+   await session.click(target,page);
+  }
+  await page.waitForTimeout(target?180:90);
+ }
+}
+
 // Trusted browser inputs for built-in demos whose mechanics require a specific gesture.
 async function reachedScene(page,scene,timeout){
  return Boolean(await page.waitForFunction(id=>globalThis.toraRuntime?.state?.()?.scene===id,scene,{timeout}).catch(()=>null));

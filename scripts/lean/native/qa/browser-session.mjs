@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import {getNetworkTarget} from '../network-targets.mjs';
 import {IS_SOURCE_CHECKOUT} from '../../runtime-paths.mjs';
 import {qaAdapterForProject} from '../qa-adapters.mjs';
-import {builtInPlaythrough} from '../outcome-playthrough.mjs';
+import {playToWin,playbackProgress} from '../outcome-playthrough.mjs';
 import {endingScenes,detectPhaseOutcomes} from './static-preflight.mjs';
 import {DEFAULT_VIEWPORTS,hash} from './report.mjs';
 import {createMediaCapture} from './media-capture.mjs';
@@ -100,6 +100,37 @@ async function storeTarget(page,current){
  },ids);
 }
 
+function lossPlan(current,descriptor,outcome){
+ const {win,timeout:loss}=endingScenes(current),phase=detectPhaseOutcomes(current);
+ const deadlineName=value=>/deadline|timeout/i.test(value);
+ const timerEvents=new Map(current.events.filter(event=>event.kind==='timer').map(event=>[event.id,event.behaviorId]));
+ const routes=current.eventBindings.flatMap(binding=>binding.actions
+  .filter(action=>action.kind==='changeScene'&&loss.includes(action.sceneId))
+  .map(action=>({scene:action.sceneId,timer:timerEvents.get(binding.eventId)})));
+ const timers=current.gameplay.filter(behavior=>behavior.kind==='timer');
+ const deadline=timers.find(b=>b.id===descriptor?.qa?.deadlineBehaviorId)??
+  timers.find(b=>deadlineName(b.id))??
+  timers.find(b=>routes.some(route=>deadlineName(route.scene)&&route.timer===b.id))??
+  timers.find(b=>b.id===phase.phaseDeadlineBehaviorId)??
+  timers.find(b=>routes.some(route=>route.timer===b.id));
+ const named=loss.filter(deadlineName);
+ const timed=named.length?named:routes.filter(route=>route.timer&&route.timer===deadline?.id).map(route=>route.scene);
+ const timeout=timed.length?timed:loss;
+ const defeat=loss.filter(id=>!timeout.includes(id));
+ const phases=phase.lossPhases.length?phase.lossPhases:['cta'];
+ const timedPhases=phases.filter(deadlineName);
+ const defeatPhases=timedPhases.length?phases.filter(id=>!deadlineName(id)&&id!=='cta'):[];
+ if(outcome==='defeat'&&!defeat.length&&(loss.length||!defeatPhases.length))return null;
+ if(!loss.length&&!phase.phaseTimeoutBinding&&!descriptor?.qa?.deadlineBehaviorId)return {reason:'end-card-loss-missing'};
+ if(!deadline)return {reason:outcome+'-unreachable'};
+ return {
+  seconds:deadline.parameters.seconds,scenes:[...win,...loss],
+  expectedScenes:outcome==='defeat'?defeat:timeout,
+  phase:loss.length?null:descriptor?.qa?.phaseVariable??phase.phaseVariable,phases,
+  expectedPhases:outcome==='defeat'?defeatPhases:timedPhases.length?timedPhases:phases,
+ };
+}
+
 export async function openPlaywrightSession({html,htmlPath,project,primaryComponentId,network,browser:sharedBrowser}){
  const {chromium}=await import('playwright');
  const browser=sharedBrowser??await chromium.launch({headless:true});
@@ -131,27 +162,7 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
    if(phaseInfo.hasPhaseWin)return {available:false,required:false};
    return {available:false,required:true,reason:'end-card-win-missing'};
   }
-  const readScene=()=>targetPage.evaluate(()=>globalThis.toraRuntime?.state?.()?.scene);
-  for(let attempt=0;attempt<24;attempt++){
-   const scene=await readScene();
-   if(win.includes(scene))return {available:true,required:true,mode:'real-play'};
-   if(timeout.includes(scene))break;
-   const play=builtInPlaythrough(current,{sceneId:scene,winScenes:win});
-   if(play)return {available:await play(targetPage),required:true,mode:'real-play'};
-   const target=await session.getPrimaryTarget(targetPage,true);
-   if(!target)break;
-   await session.prepareClick(target,targetPage);
-   await session.click(target,targetPage);
-   await targetPage.waitForTimeout(180);
-  }
-  const winBindings=current.eventBindings.filter(binding=>binding.actions.some(
-   action=>action.kind==='changeScene'&&win.includes(action.sceneId),
-  ));
-  const actionDelay=Math.max(0,...winBindings.flatMap(binding=>binding.actions.map(action=>action.delaySeconds??0)));
-  const arrival=current.events.some(event=>event.kind==='pathArrive'&&winBindings.some(binding=>binding.eventId===event.id));
-  await targetPage.waitForFunction(ids=>ids.includes(globalThis.toraRuntime?.state?.()?.scene),win,
-   {timeout:Math.max(arrival?6500:1500,actionDelay*1200+300)}).catch(()=>{});
-  return win.includes(await readScene())?{available:true,required:true,mode:'real-play'}:{available:false,required:true};
+  return playToWin(targetPage,current,session,{win,timeout});
  };
  const verifyStore=async targetPage=>{
   const current=await readProject(targetPage);
@@ -171,7 +182,7 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
   const ok=after.length===1&&(actualUrl===undefined||actualUrl===current.base.storeUrl);
   return {ok,componentId:target.componentId,...(!ok?{reason:'store-cta-did-not-open'}:{})};
  };
- let closed=false;
+ let closed=false,webglInfo;
  return {
   async setViewport(viewport){await page.setViewportSize(viewport);},
   async load(){
@@ -188,29 +199,94 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
    },args);
   },
   async getState(){return page.evaluate(()=>globalThis.toraRuntime?.state?.()??null);},
+  async getWebglInfo(){
+   if(!project?.components?.some(c=>c.contract==='native.stage3d.v1'))return {renderer:'Canvas2D',softwareWebgl:false};
+   webglInfo??=await page.evaluate(()=>{
+    let renderer='',softwareWebgl=false;
+    try{
+     const probe=globalThis.document.createElement('canvas');
+     const gl=probe.getContext('webgl2')||probe.getContext('webgl');
+     if(gl){
+      const ext=gl.getExtension('WEBGL_debug_renderer_info');
+      renderer=String(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)||'');
+      softwareWebgl=/swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(renderer);
+      gl.getExtension('WEBGL_lose_context')?.loseContext?.();
+     }
+    }catch{/* WebGL unavailable */}
+    return {renderer,softwareWebgl};
+   });
+   return webglInfo;
+  },
   async armResponseMeasurement(){
    await page.evaluate(()=>{
-    globalThis.__toraQaInputResponse=undefined;
-    globalThis.document.addEventListener('pointerdown',event=>{
-     const snapshot=()=>{
-      const state=globalThis.toraRuntime?.state?.();
-      if(!state)return null;
-      const observable={...state};
-      delete observable.time;
-      delete observable.input;
-      return JSON.stringify(observable);
-     };
-     const before=snapshot(),started=event.timeStamp;
-     const poll=()=>{
-      const elapsed=globalThis.performance.now()-started;
-      if(before!==snapshot())globalThis.__toraQaInputResponse=elapsed;
-      else if(elapsed<260)globalThis.requestAnimationFrame(poll);
-     };
-     globalThis.requestAnimationFrame(poll);
-    },{capture:true,once:true});
+    const canvas=globalThis.document.querySelector('canvas');
+    const sample=globalThis.document.createElement('canvas');
+    sample.width=sample.height=128;
+    const ctx=sample.getContext('2d',{willReadFrequently:true});
+    const pixels=()=>{
+     ctx.drawImage(canvas,0,0,sample.width,sample.height);
+     return ctx.getImageData(0,0,sample.width,sample.height).data;
+    };
+    const snapshot=()=>{
+     const state=globalThis.toraRuntime?.state?.();
+     if(!state)return null;
+     const observable={...state,feedback:{...state.feedback}};
+     // Audio unlock, network startup, tutorial dismissal and a transient pointer
+     // ID occur even on a miss. They cannot establish gameplay feedback.
+     for(const key of ['time','audio','network','input','model3d','diagnostics'])delete observable[key];
+     delete observable.feedback.tutorialHands;
+     return JSON.stringify(observable);
+    };
+    const timing={stateCommitMs:null,frameMs:null,visibleResponseMs:null};
+    // Keep GPU readback out of the timed event handler.
+    const baseline=pixels();
+    let started,before,done;
+    // Event Timing is quantized and can include unrelated browser work. Read it
+    // after capture as a diagnostic, never as a substitute for a changed frame.
+    if(globalThis.PerformanceObserver?.supportedEntryTypes?.includes('event')){
+     const observer=new globalThis.PerformanceObserver(list=>{
+      const down=list.getEntries().find(entry=>entry.name==='pointerdown'&&Math.abs(entry.startTime-started)<1);
+      if(down){globalThis.__toraQaPointerDuration=down.duration;observer.disconnect();}
+     });
+     observer.observe({type:'event',durationThreshold:16});
+    }
+    globalThis.__toraQaInputResponse=new Promise(resolve=>{done=resolve;});
+    const elapsed=()=>globalThis.performance.now()-started;
+    const frame=()=>{
+     // Timestamp the rendered sample before the QA-only pixel readback.
+     const sampledAt=elapsed();
+     if(timing.frameMs===null)timing.frameMs=sampledAt;
+     if(pixels().some((value,index)=>value!==baseline[index])){
+      timing.visibleResponseMs=sampledAt;
+      done(timing);
+     }else if(elapsed()<500)globalThis.requestAnimationFrame(frame);
+     else done(timing);
+    };
+    // Compare the two sides of the same trusted event. Autonomous movement
+    // between dispatches cannot pass this test. Then inspect a rendered frame.
+    const capture=event=>{
+     if(!event.isTrusted||timing.stateCommitMs!==null)return;
+     if(event.type==='pointerdown')started=event.timeStamp;
+     if(started===undefined)return;
+     before=snapshot();
+    };
+    const bubble=event=>{
+     if(!event.isTrusted||started===undefined||timing.stateCommitMs!==null)return;
+     if(before!==snapshot()){
+      timing.stateCommitMs=elapsed();
+      globalThis.requestAnimationFrame(frame);
+     }else if(event.type==='pointerup')done(timing);
+    };
+    for(const type of ['pointerdown','pointermove','pointerup']){
+     globalThis.document.addEventListener(type,capture,true);
+     globalThis.document.addEventListener(type,bubble);
+    }
    });
   },
-  async readResponseMeasurement(){return page.evaluate(()=>globalThis.__toraQaInputResponse);},
+  async readPointerDuration(){return page.evaluate(()=>globalThis.__toraQaPointerDuration);},
+  async readResponseMeasurement(){
+   return page.evaluate(()=>Promise.race([globalThis.__toraQaInputResponse,new Promise(resolve=>globalThis.setTimeout(()=>resolve(null),750))]));
+  },
   async getPrimaryTarget(targetPage=page,activeScene=false){
    return targetPage.evaluate(({authored,preferred,activeScene})=>{
     const embedded=globalThis.document.getElementById('project');
@@ -279,10 +355,18 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
      const first=byId.get(a.componentId),second=byId.get(b.componentId);
      const aBinding=bindings.get(a.id),bBinding=bindings.get(b.id),aStore=aBinding?(aBinding.actions??[]).every(action=>['store','restart'].includes(action.kind)):false;
      const bStore=bBinding?(bBinding.actions??[]).every(action=>['store','restart'].includes(action.kind)):false;
-     return Number(aStore)-Number(bStore)||Number(second.contract==='native.button.v1')-Number(first.contract==='native.button.v1')||current.components.indexOf(first)-current.components.indexOf(second)||a.id.localeCompare(b.id);
+     const buttonRank=activeScene?0:Number(second.contract==='native.button.v1')-Number(first.contract==='native.button.v1');
+     return Number(aStore)-Number(bStore)||buttonRank||current.components.indexOf(first)-current.components.indexOf(second)||a.id.localeCompare(b.id);
     });
     const matchBehavior=current.gameplay.find(behavior=>behavior.kind==='match-tile'&&behavior.componentId===candidates[0]?.componentId),matchMove=matchBehavior?Object.values(liveState?.match?.boards??{})[0]?.legalMoves?.[0]:null;
     if(matchMove){candidates[0].componentId=matchMove.from;candidates[0].kind='match-tile';}
+    // A drag surface may also have a click binding just to start the music.
+    // Exercise the actual gesture instead of testing audio unlock as a tap.
+    const first=candidates[0];
+    if(first?.kind==='click'&&current.eventBindings.filter(binding=>binding.eventId===first.id).every(binding=>binding.actions.every(action=>action.kind==='playAudio'))){
+     const drag=current.gameplay.find(behavior=>behavior.componentId===first.componentId&&behavior.kind==='drag');
+     if(drag)candidates[0]=drag;
+    }
     const component=byId.get(candidates[0]?.componentId);
     if(!component)return null;
     const responsive=new Map(current.gameplay.filter(behavior=>behavior.kind==='responsive-layout').map(behavior=>[behavior.componentId,behavior.parameters]));
@@ -328,7 +412,25 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
      :liveBounds
       ?{x:(liveBounds.left+liveBounds.right)/2,y:(liveBounds.top+liveBounds.bottom)/2}
       :{x:matrix[0]*width/2+matrix[2]*height/2+matrix[4],y:matrix[1]*width/2+matrix[3]*height/2+matrix[5]};
-    const start=screen(center),kind=candidates[0]?.kind;
+    const kind=candidates[0]?.kind;
+    let start=screen(center);
+    // Groups have no hit surface. Their midpoint can fall into the empty
+    // space between painted children, especially on narrow viewports.
+    if(kind==='drag'&&component.contract==='native.group.v1'&&!liveMatches.length){
+     let largest=0;
+     for(const child of current.components){
+      if(child.contract==='native.group.v1'||child.prototype||child.sceneId!==scene)continue;
+      let ancestor=byId.get(child.parentId);
+      while(ancestor&&ancestor!==component)ancestor=byId.get(ancestor.parentId);
+      if(!ancestor||!nodeChainVisible(child))continue;
+      const m=world(child),{width:w,height:h}=parameters(child);
+      const area=Math.abs(m[0]*m[3]-m[1]*m[2])*w*h;
+      if(!(area>largest))continue;
+      const pt=screen({x:m[0]*w/2+m[2]*h/2+m[4],y:m[1]*w/2+m[3]*h/2+m[5]});
+      if(pt.x<rect.left||pt.x>=rect.right||pt.y<rect.top||pt.y>=rect.bottom)continue;
+      start=pt;largest=area;
+     }
+    }
     if(kind==='match-tile'&&matchMove){
      const destination=byId.get(matchMove.to),matrix=world(destination),{width,height}=parameters(destination),end=screen({x:matrix[0]*width/2+matrix[2]*height/2+matrix[4],y:matrix[1]*width/2+matrix[3]*height/2+matrix[5]});
      return {componentId:component.id,interaction:'drag-drop',...start,endX:end.x,endY:end.y};
@@ -357,7 +459,7 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
      return {componentId:component.id,interaction:kind,x:from.x,y:from.y,endX:to.x,endY:to.y};
     }
     return {componentId:component.id,interaction:kind==='aim-launch'?'aim-launch':'click',...start};
-   },{authored:project??null,preferred:activeScene?null:primaryComponentId??null,activeScene});
+   },{authored:project?{base:project.base,components:project.components,gameplay:project.gameplay,events:project.events,eventBindings:project.eventBindings}:null,preferred:activeScene?null:primaryComponentId??null,activeScene});
   },
   async prepareClick(target,targetPage=page){if(target.interaction==='aim-launch')await targetPage.mouse.move(target.x,target.y);},
   async click(target,targetPage=page){
@@ -370,62 +472,55 @@ export async function openPlaywrightSession({html,htmlPath,project,primaryCompon
   },
   async enterEndCard(){return playEnding(page,this);},
   async verifyStore(){return verifyStore(page);},
-  async enterTimeout(){
+  async enterTimeout(outcome='timeout'){
    const current=await readProject(page);
    if(!current)return {available:false,required:false};
-   const descriptor=qaAdapterForProject(current),{timeout}=endingScenes(current),phaseInfo=detectPhaseOutcomes(current);
-   const phaseVariable=descriptor?.qa?.phaseVariable??phaseInfo.phaseVariable??null;
-   const lossBindings=current.eventBindings.filter(binding=>binding.actions.some(
-    action=>action.kind==='changeScene'&&timeout.includes(action.sceneId),
-   ));
-   const lossTimers=new Set(current.events.filter(event=>event.kind==='timer'&&lossBindings.some(binding=>binding.eventId===event.id))
-    .map(event=>event.behaviorId));
-   const timers=current.gameplay.filter(behavior=>behavior.kind==='timer');
-   const deadlineBehavior=timers.find(behavior=>behavior.id===descriptor?.qa?.deadlineBehaviorId)??
-    timers.find(behavior=>lossTimers.has(behavior.id))??
-    timers.find(behavior=>behavior.id===phaseInfo.phaseDeadlineBehaviorId)??
-    timers.find(behavior=>/deadline|timeout/i.test(behavior.id));
-   if(!timeout.length&&!phaseInfo.phaseTimeoutBinding&&!descriptor?.qa?.deadlineBehaviorId){
-    return {available:false,required:true,reason:'end-card-loss-missing'};
-   }
-   const required=true;
-   if(!deadlineBehavior)return {available:false,required,reason:'timeout-unreachable'};
-   const deadlineSec=deadlineBehavior.parameters.seconds;
+   const required=true,descriptor=qaAdapterForProject(current),plan=lossPlan(current,descriptor,outcome);
+   if(!plan)return;
+   if(plan.reason)return {available:false,required,reason:plan.reason};
+   const started=Date.now();
    const timeoutPage=await context.newPage();
    try{
     await timeoutPage.setViewportSize(DEFAULT_VIEWPORTS[1]);
     if(hostInit)await timeoutPage.addInitScript(hostInit);
     else await timeoutPage.addInitScript(captureBrowserStore);
-    await timeoutPage.addInitScript(({phase,scenes})=>{
+    await timeoutPage.addInitScript(({phase,scenes,phases})=>{
      const original=globalThis.requestAnimationFrame.bind(globalThis);
      let frame,now=0,manual=true;
      globalThis.requestAnimationFrame=callback=>{if(!manual)return original(callback);frame=callback;return 1;};
      globalThis.__pumpTimeout=steps=>{
-      const reached=()=>{const state=globalThis.toraRuntime?.state?.();return scenes.includes(state?.scene)||Boolean(phase&&['cta','timeout','loss','lose','fail'].includes(String(state?.variables?.[phase]??'').toLowerCase()));};
+      const reached=()=>{const state=globalThis.toraRuntime?.state?.();return scenes.includes(state?.scene)||Boolean(phase&&phases.includes(String(state?.variables?.[phase]??'').toLowerCase()));};
       for(let i=0;i<steps&&frame&&!reached();i++){
        const callback=frame;frame=undefined;now+=80;callback(now);
       }
       manual=false;if(frame)original(frame);
       return reached();
      };
-    },{phase:phaseVariable,scenes:timeout});
+    },plan);
     if(url)await timeoutPage.goto(url,{waitUntil:'load'});
     else{await timeoutPage.goto('about:blank');await timeoutPage.setContent(html,{waitUntil:'load'});}
     await timeoutPage.waitForFunction(()=>globalThis.toraRuntime&&typeof globalThis.__pumpTimeout==='function',undefined,{polling:25,timeout:5000});
-    if(descriptor?.qa?.prepareTimeout)await descriptor.qa.prepareTimeout(timeoutPage,current);
+    if(outcome==='defeat'){
+     const target=await this.getPrimaryTarget(timeoutPage,true);
+     if(!target){await timeoutPage.close();return {available:false,required};}
+     await this.prepareClick(target,timeoutPage);
+     await this.click(target,timeoutPage);
+    }else if(descriptor?.qa?.prepareTimeout)await descriptor.qa.prepareTimeout(timeoutPage,current);
     else{
      const state=await timeoutPage.evaluate(()=>globalThis.toraRuntime.state());
      if(!state.network?.started)await timeoutPage.mouse.click(1,1);
     }
     // Advance the real runtime on a small canvas, then restore the capture size.
     await timeoutPage.setViewportSize({width:32,height:32});
-    const reached=await timeoutPage.evaluate(steps=>globalThis.__pumpTimeout(steps),Math.ceil((deadlineSec+11)/.08));
+    const reached=await timeoutPage.evaluate(steps=>globalThis.__pumpTimeout(steps),Math.ceil((plan.seconds+11)/.08));
     const state=await timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.());
-    if(descriptor?.qa?.validateTimeout&&!descriptor.qa.validateTimeout(state))throw Error('E_CREATIVE_TIMEOUT_OUTCOME');
-    if(!reached){await timeoutPage.close();return {available:false,required};}
+    const progress={...playbackProgress(state,Date.now()-started),accelerated:true};
+    const expected=plan.expectedScenes.includes(state?.scene)||Boolean(plan.phase&&plan.expectedPhases.includes(String(state?.variables?.[plan.phase]).toLowerCase()));
+    if(!reached||!expected){await timeoutPage.close();return {available:false,required,progress};}
+    if(outcome==='timeout'&&descriptor?.qa?.validateTimeout&&!descriptor.qa.validateTimeout(state))throw Error('E_CREATIVE_TIMEOUT_OUTCOME');
     await timeoutPage.setViewportSize(DEFAULT_VIEWPORTS[1]);
     await settleFrame(timeoutPage);
-    return {available:true,required,mode:'real-timeout',
+    return {available:true,required,mode:'real-'+outcome,progress,
      async setViewport(vp){await timeoutPage.setViewportSize(vp);await settleFrame(timeoutPage);},
      async screenshot(){return timeoutPage.screenshot({type:'png'});},
      async getState(){return timeoutPage.evaluate(()=>globalThis.toraRuntime?.state?.()??null);},

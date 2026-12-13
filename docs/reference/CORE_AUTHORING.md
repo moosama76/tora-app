@@ -6,11 +6,21 @@ Native projects are editable Creative Project `2.1.0` documents running on `tora
 
 Every playable ad authored with Tora MUST be created, edited, QA'd, and exported exclusively through Tora's native pipeline (`tora_create` / `tora_compose_starter`, `tora_edit`, `tora_qa`, and `tora_export`) so the result is a real, editable `.tora.json` project running on `tora-native`. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or custom game loops outside Tora. If a requested mechanic cannot be expressed using the contracts, behaviors, events, and actions reported by `tora_capabilities`, STOP and report the exact missing Tora engine capability to the user rather than silently falling back to off-engine HTML.
 
+## First draft, even for a one-line concept
+
+Take the creative decisions in the existing asset plan. The user should never need to request original UI or sound separately.
+
+1. **Play the decision through.** Name the first choice, what happens if the player ignores it, how priorities change and the specific sight and sound earned at the finish. In a defense game, demonstrate that changing the order of play can save something at risk. In a sorting game, let the finished arrangement be the reward. Derive the arc from the game.
+2. **Design before search.** Compare two plausible directions at phone size. Sketch the opening, busiest moment and ending together. Pick a recognizable hero silhouette, a motif from the world that communicates state in the interface, and a musical phrase with distinct cues for action, consequence and outcome. Record why the chosen approach works for this brief and how to make or source each part.
+3. **Start original themes with `tora_create`.** Preserve intentional choices in revisions. Samples demonstrate mechanics and layout math. Never silently carry their art, control arrangement, outcome, music or cues into new work. Check `roles` and `inheritedRoles` when adapting an explicit starter. If discovery is empty, create original material, use studio uploads or obtain verified theme-specific assets. A cached result or different filename says nothing about creative fit.
+4. **Prove one playable exchange.** Export a representative scene with finished art, live input and synchronized sound. Compare two choices in both orientations. Check the state change with labels covered and sound muted. Listen to the packaged mix after interaction, including rapid taps, loop seams and the final payoff. Check a recording has an audio stream before using it for listening. If listening is unavailable, say so. Automated audio checks and silent footage cannot judge the mix.
+5. **Revise before expanding.** If a demo could use the same HUD, ending or signature cue sequence unchanged, redesign it. Check the source, framing and timing before adding effects. Use this same comparison on affected states during scoped review.
+
 ## Required workflow
 
 1. Read the production, playable, win/CTA, and UI briefs returned with this guide. They remain authoritative.
 2. Discover exact contracts before editing. Use `tora_capabilities({packs:[...]})` for only the mechanics you need. Use `tora_brief({packs:[...]})` for the matching guides. `full:true` returns the complete authoring reference.
-3. Create or inspect a project and retain its exact `{revisionId,contentHash}`. Build edits as `tora-transaction-1` operations. Preview them, review effects and dependency removals, list every intended changed record in `scope`, then commit the exact preview digest. Reinspect stale revisions rather than replaying edits.
+3. Apply the first-draft process above. Create or inspect a project and retain its exact `{revisionId,contentHash}`. Build edits as `tora-transaction-1` operations. Preview them, review effects and dependency removals, list every intended changed record in `scope`, then commit the exact preview digest. Reinspect stale revisions rather than replaying edits.
 4. Use assets with clear commercial-use rights — studio uploads, custom/generated assets, or verified third-party/CC0 libraries. Keep one visual style family per playable; audio may use a separate compatible family. Preserve provenance, rights, and hashes, and upload through the asset operation.
 5. Render, run Creative QA, export, and inspect actual packaged screenshots and motion. Automated QA is not human visual approval, device testing, campaign-effectiveness evidence, or official network acceptance.
 
@@ -38,11 +48,9 @@ Every playable ad authored with Tora MUST be created, edited, QA'd, and exported
 
 Pack guides are intentionally concise. Exact property descriptors, bounds, defaults, operations, limits, conditions, variable types, and targets come from the capability registry rather than prose examples.
 
-## Preserved Crop Sort projects
+## Finding assets
 
-Existing Crop Sort projects remain editable native documents. Each crop has a `drag` tag, its matching crate has a one-capacity `drop-zone` with `acceptTags` and `onOccupied:"reject"`, correct drops snap and score through `dragDrop`, and rejected drops use `returnToOrigin`. Idle drag guidance, responsive layouts, licensed audio, win and timeout scenes, and Store CTAs are preserved in `source/fixtures/crop-sort.tora.json`.
-
-The sorting compatibility adapter supplies overlay-compatible `shorter-hook`, `easier-win`, and `high-contrast-cta` variant pieces. The easier preset changes the timer, initial time, and meter range together. QA plays all three real pointer drags and prepares timeout with a real rejected drag. Production editing and review use generic native operations rather than concept builders or game-specific review fields.
+Search with `tora_list_assets`. Use `kind:"font"` for bundled OFL typefaces or `includeRemote:true` for [CC0 candidates](CC0_PROVIDERS.md). Verify remote candidates with `tora_fetch_cc0_pack`. Stage verified sources with `tora_stage_cc0_assets` to retain the license and provenance. Known demos stay out of discovery and fallback suggestions unless you set `includeLegacyDemos:true`. Existing source IDs still resolve. Check [example roles](PLAYABLE_STARTERS.md) before retaining any sample material.
 
 ## Animation sequences and asset slots
 

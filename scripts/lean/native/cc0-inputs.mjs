@@ -7,7 +7,7 @@ export const fetchCc0Properties={
  sourceUrl:string,packId:string,fileFilter:string,fileFilters:{type:'array',items:string},
  kind:choices('sprite','audio','mesh'),mode,maxTextureSide:integer,targetTriangles:integer,
  targetBytes:integer,targetHeightMeters:{type:'number'},pivotMode,upAxis:choices('auto','y','z'),
- preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,maxFiles:integer,
+ preserveGeometry:boolean,preserveResolution:boolean,preserveNamedNodes:boolean,maxFiles:integer,includeLegacyDemos:boolean,
 };
 
 export const stageCc0Properties={

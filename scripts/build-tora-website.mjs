@@ -1,6 +1,6 @@
 /** Build the complete Tora static website into dist/website:
  *  - Preserves the live site design (website/template.html + style.css + script.js)
- *  - 4 live Tora-authored playable demos on the landing page (Tiny Harvest, Sky Blaster 3D, Mini Golf 3D, Vector Vault 3D) + phone companions
+ *  - Live Tora-authored playable demos on the landing page with phone companions
  *  - Live 16:10 retina thumbnails, brand assets, and exact size manifest (assets/playable-sizes.json)
  *  - Bundled hosted live editor (editor/) with all Editor demo seeds so every "Open in Editor" and "Live Editor" link works */
 import {build} from 'esbuild';
@@ -16,7 +16,7 @@ import {portfolioPreviewShell} from './portfolio-preview-shell.mjs';
 import {buildPagesEditor} from './build-pages-editor.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const WEBSITE_DEMO_IDS = new Set(['tiny-harvest', 'sky-blaster', 'mini-golf', 'vector-vault']);
+const WEBSITE_DEMO_IDS = new Set(['tiny-harvest', 'sky-blaster', 'mini-golf', 'vector-vault', 'cannon-keep-signal']);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const formatKb = bytes => bytes >= 1_000_000
   ? `${(bytes / 1_000_000).toFixed(2)} MB`
@@ -28,6 +28,7 @@ async function renderLandingPage(artifacts) {
   const golf = artifacts['mini-golf'];
   const harvest = artifacts['tiny-harvest'];
   const fps = artifacts['sky-blaster'];
+  const cannonKeep = artifacts['cannon-keep-signal'];
   return template
     .replace('{{VAULT_SIZE}}', vault.sizeLabel)
     .replace('{{VAULT_BYTES}}', vault.htmlBytes.toLocaleString('en-US'))
@@ -36,7 +37,9 @@ async function renderLandingPage(artifacts) {
     .replace('{{HARVEST_SIZE}}', harvest.sizeLabel)
     .replace('{{HARVEST_BYTES}}', harvest.htmlBytes.toLocaleString('en-US'))
     .replace('{{FPS_SIZE}}', fps.sizeLabel)
-    .replace('{{FPS_BYTES}}', fps.htmlBytes.toLocaleString('en-US'));
+    .replace('{{FPS_BYTES}}', fps.htmlBytes.toLocaleString('en-US'))
+    .replace('{{CANNON_KEEP_SIZE}}', cannonKeep.sizeLabel)
+    .replace('{{CANNON_KEEP_BYTES}}', cannonKeep.htmlBytes.toLocaleString('en-US'));
 }
 
 export async function buildToraWebsite(out = resolve(root, 'dist/website')) {

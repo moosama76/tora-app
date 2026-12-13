@@ -15,7 +15,7 @@ import {fetchCc0Properties,pivotMode,stageCc0ItemSchema} from './cc0-inputs.mjs'
 import {availablePacks,capabilities,capabilitiesForPacks,capabilitySummary,compactCapabilities} from './contracts.mjs';
 import {NativeReview} from './review.mjs';
 import {targets} from './network-targets.mjs';
-import {AssetCatalog} from './asset-catalog.mjs';
+import {AssetCatalog,discoverAssets} from './asset-catalog.mjs';
 import {RemoteCc0Fetcher} from './remote-cc0-fetcher.mjs';
 import {stageVerifiedCc0Assets} from './cc0-staging.mjs';
 import {composeStarter,listStarters,starterInputProperties} from './starters.mjs';
@@ -33,14 +33,14 @@ export const tools=[];
 function define(name,description,properties={},required=[],readOnly=false){tools.push({name:'tora_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,openWorldHint:false}});}
 define('brief','Read current production instructions and core authoring documentation. Load domain guides with packs or legacy full references with full:true. Pass alreadyRead:[{name,sha256}] on re-reads to omit unchanged docs.',{packs:strings,full:boolean,alreadyRead:{type:'array',items:{type:'object',properties:{name:string,sha256:string},required:['name','sha256'],additionalProperties:false}}},[],true);
 define('capabilities','Discover supported contracts. Use packs for domains, names for exact descriptors, summary for the pack index, format:"compact" for concise schema with units, or omit all for the full registry.',{names:strings,packs:strings,summary:boolean,format:{type:'string',enum:['full','compact']}},[],true);
-define('starters','List tested editable playable starters and their visual asset roles. Use for simple requests that match a starter.',{},[],true);
-define('compose_starter','Create a new editable playable draft with a complete win, timeout and Store CTA. Pick a starter using tora_starters, use its bundled CC0 assets or verified source IDs, and set deliver:true to write the draft, editable bundle, and QA evidence together.',starterInputProperties,['id','starter']);
-define('create','Create an empty editable native project. Read tora_brief first.',{id:string,name:string,androidUrl:string},['id','name']);
+define('starters','Inspect editable examples and inherited UI, art and audio sources. Start an original theme with tora_create.',{},[],true);
+define('compose_starter','Instantiate an explicit demonstration with its sample UI, art, music and effects. Supply complete art/audio overrides or explicitly retain omitted sample roles with includeLegacyDemos:true. Use tora_create for new themes.',starterInputProperties,['id','starter']);
+define('create','Start an original editable native project. Read tora_brief first and plan the player decision, interface, music and cues.',{id:string,name:string,androidUrl:string},['id','name']);
 define('inspect','Inspect current state and revision identity. Use tree:true for a compact scene outline, narrow with ids/search, or full:true for the complete project. includeBudget adds the selected target/variant budget; includeReview adds compact pending review requests.',{id:string,revisionId:string,ids:strings,fields:strings,search:string,full:boolean,tree:boolean,sceneId:string,includeBudget:boolean,includeReview:boolean,target:string,variantId:string},['id'],true);
 define('edit','Preview and commit native operations against expected revision. Supply operations or commitPreviewDigest (not both). Scope lists intended changed IDs; scopeCreates:true auto-allows brand-new records whose pre-existing targets are in scope.',{id:string,expected,operations:{type:'array',items:{type:'object'}},scope:strings,previewOnly:boolean,previewDigest:string,commitPreviewDigest:string,scopeCreates:boolean},['id','expected','scope']);
-define('list_assets','Search verified local and cached CC0 assets with dimensions, 3D facts, and style families. Set includeRemote:true to also search allowlisted Kenney, Quaternius, and OpenGameArt CC0 packs.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh']},styleFamily:string,includeRemote:boolean,limit:integer},[],true);
-define('fetch_cc0_pack','Fetch, license-verify, optimize, and cache one allowlisted Kenney, Quaternius, or OpenGameArt CC0 pack into the active workspace cache. Supports 2D, audio, and bounded 3D model preparation.',fetchCc0Properties,['sourceUrl']);
-define('stage_cc0_assets','Stage up to 32 verified local or cached remote CC0 assets into a project in one atomic revision with server-enforced provenance and single visual style family.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
+define('list_assets','Find local OFL fonts, verified CC0 assets and cached matches. Demo assets are excluded by default. Set includeRemote:true for supported online sources. Remote packs require verification before use.',{query:string,kind:{type:'string',enum:['sprite','audio','mesh','font']},styleFamily:string,includeRemote:boolean,includeLegacyDemos:boolean,limit:integer},[],true);
+define('fetch_cc0_pack','Fetch and verify supported CC0 material from Kenney, Quaternius, OpenGameArt, KayKit, Poly Haven or Meta Open Sound (CC0 piano and guitar collections only). Keep any returned credit. Use includeLegacyDemos:true only for explicit demo fallback.',fetchCc0Properties,['sourceUrl']);
+define('stage_cc0_assets','Stage up to 32 verified CC0 assets or bundled OFL fonts in one revision with provenance and license evidence. Keep UI and world art visually coherent.',{id:string,expected,items:{type:'array',items:stageCc0ItemSchema}},['id','expected','items']);
 define('prep_assets','Prepare directory-based OBJ/glTF/GLB models with local dependencies, or prepare PNG/JPEG assets mechanically (crop, trim transparent padding, aspect-safe resize, or grid slice) into .tora/prepared-assets with hash-bound provenance receipts for tora_upload_assets.',{items:{type:'array',items:prepItemSchema}},['items']);
 define('upload_assets','Batch upload and optimize up to 32 PNG/JPEG/WebP/WOFF2/WAV/MP3/mesh assets in one atomic revision. Prefer workspace filePath (avoids the 12 MiB MCP frame limit) or supply base64 data / retained sourceHash. Set preferWebp:true to opt in to WebP image candidates.',{id:string,expected,preferWebp:boolean,items:{type:'array',items:{type:'object',properties:{filePath:string,asset:assetSchema},required:['asset'],additionalProperties:false}}},['id','expected','items']);
 define('render','Write an HTML scene preview to output. Open it in a browser for visual inspection; this tool does not capture screenshots.',{id:string,revisionId:string,sceneId:string,output:string},['id','output']);
@@ -73,9 +73,10 @@ const resourceTemplates=[
  {uriTemplate:'tora://projects/{id}/review',name:'Project review journal',description:'Scoped review requests, candidates, and current revision identity.',mimeType:'application/json'},
  {uriTemplate:'tora://projects/{id}/qa/latest',name:'Latest Creative QA report',description:'Most recent stored Creative QA report for a Tora project.',mimeType:'application/json'},
 ];
+const firstDraft='Follow the first-draft process in CORE_AUTHORING. Start original themes with tora_create. Plan the player choice, changing stakes, distinctive HUD, music and cues before searching for assets. Compare two outcomes in one exported scene. Listen to the packaged mix and inspect muted play. Never inherit demo roles silently.';
 const promptText=(name,args)=>{
- if(name==='create-playable')return `Create an editable Tora playable from this brief:\n\n${args.brief}\n\nRead tora_brief first, discover tora_capabilities, establish one coherent visual direction and asset plan, then use tora_create or tora_compose_starter and tora_edit. Include gameplay, win/timeout end cards, and a Store CTA. Run tora_qa (use includeImages:true if you want inline triage sheets), inspect full-size visual evidence, repair defects, and use tora_export. Preserve rights and provenance for studio, generated/custom, and third-party assets.`;
- if(name==='review-and-repair')return `Review and repair Tora project ${args.id}${args.requestId?` using review request ${args.requestId}`:' using the current scoped review request'}. Read tora_brief, call tora_review_claim, inspect only the authorized baseline and records, and make native edits that address every note. Run tora_qa (pass includeImages:true if you want inline triage images) and inspect the visual evidence. Submit exactly one QA-checked candidate with tora_review_propose; never promote it automatically. Use tora_review_needs_scope if authorization is insufficient.`;
+ if(name==='create-playable')return `Create an editable Tora playable from this brief:\n\n${args.brief}\n\nRead tora_brief first, discover tora_capabilities, then use native edits. ${firstDraft} Include gameplay, win/timeout end cards, and a Store CTA. Run tora_qa (use includeImages:true if you want inline triage sheets), inspect full-size visual evidence, repair defects, and use tora_export. Preserve rights and provenance for studio, generated/custom, and third-party assets.`;
+ if(name==='review-and-repair')return `Review and repair Tora project ${args.id}${args.requestId?` using review request ${args.requestId}`:' using the current scoped review request'}. Read tora_brief, call tora_review_claim, inspect only the authorized baseline and records, and make native edits that address every note. Run tora_qa (pass includeImages:true if you want inline triage images) and inspect the visual evidence. Follow CORE_AUTHORING for the affected states. Listen to the packaged mix and check muted play. Keep intentional assets and flag inherited demo roles within scope. Submit exactly one QA-checked candidate with tora_review_propose; never promote it automatically. Use tora_review_needs_scope if authorization is insufficient.`;
  return `Localize Tora project ${args.id} for ${args.locales}. Read tora_brief and inspect the project. Use tora_variants to create complete visible-text and runtime-action translations for each locale, preserving the base revision. Run tora_qa for each relevant variant, inspect visual evidence, then use tora_export with a pinned targets/variants matrix${args.targets?` for ${args.targets}`:' after discovering network targets with tora_capabilities'}. Report verification separately from official network acceptance.`;
 };
 
@@ -181,7 +182,7 @@ export function createMcpServer({
     if(known.get(doc.name)===sha256)return {name:doc.name,path:doc.path,sha256,omitted:true};
     return doc;
    });
-   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Mandatory Tora-only authoring rule: author EVERY scene, component, behavior, event, win/lose end card, and exported playable inside Tora as an editable tora-native project via tora_create/tora_compose_starter, tora_edit, tora_qa, and tora_export. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or off-engine runtimes; if a requested mechanic is not supported by tora_capabilities, stop and report the exact Tora engine gap to the user instead of authoring off-engine HTML. Establish one coherent visual style and an asset plan before implementation. Use retained project assets, studio uploads, generated/custom assets, or third-party/CC0 libraries with verified commercial-use rights and recorded provenance, author, source URL, and source hashes where applicable. Keep visual assets within one style family; audio may use a separate compatible pack. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
+   briefRead=true;return {documents,digests,availablePacks:availablePacks.map(({id,description})=>({id,description})),store:store.root,workspace:ws,instructions:'Apply these briefs. Mandatory Tora-only authoring rule: author EVERY scene, component, behavior, event, win/lose end card, and exported playable inside Tora as an editable tora-native project via tora_create/tora_compose_starter, tora_edit, tora_qa, and tora_export. NEVER bypass Tora by hand-writing standalone HTML, custom JavaScript, Canvas, WebGL, or off-engine runtimes; if a requested mechanic is not supported by tora_capabilities, stop and report the exact Tora engine gap to the user instead of authoring off-engine HTML. '+firstDraft+' Establish one coherent visual style and an asset plan before implementation. Use retained project assets, studio uploads, generated/custom assets, or third-party/CC0 libraries with verified commercial-use rights and recorded provenance, author, source URL, and source hashes where applicable. Keep visual assets within one style family; audio may use a separate compatible pack. Inspect packaged screenshots and footage; tests do not establish visual quality. Use connected browser tools to inspect actual exported output.'};
   }
   if(name==='tora_capabilities'){
    if(args.summary)return capabilitySummary();
@@ -192,23 +193,7 @@ export function createMcpServer({
    if(args.packs){const scoped=capabilitiesForPacks(args.packs);if(!args.names)return scoped;}
    return args.names||args.packs?agent.run({command:'contracts',names:args.names,packs:args.packs}):capabilities();
   }
-  if(name==='tora_list_assets'){
-   const result=await cc0Fetcher.search({
-    query:args.query??'',
-    kind:args.kind,
-    styleFamily:args.styleFamily,
-    includeRemote:args.includeRemote===true,
-    limit:args.limit??40,
-   });
-   return {
-    summary:assetCatalog.summary(),
-    online:result.online,
-    ...(result.warning?{warning:result.warning}:{}),
-    assets:result.assets,
-    cachedRemoteCount:result.cachedRemoteMatches?.length??0,
-    remotePacks:result.remotePacks,
-   };
-  }
+  if(name==='tora_list_assets')return discoverAssets(assetCatalog,cc0Fetcher,{query:'',limit:40,...args});
   if(name==='tora_starters')return listStarters();
   if(!['tora_inspect'].includes(name)&&!briefRead)throw Error('E_MCP_READ_BRIEF_FIRST');
   if(name==='tora_compose_starter')return composeStarter(args,{service,catalog:assetCatalog,remoteFetcher:cc0Fetcher,workspaceRoot:ws});
@@ -221,6 +206,8 @@ export function createMcpServer({
    return {
     online:receipt.online!==false,
     ...(receipt.warning?{warning:receipt.warning}:{}),
+    ...(receipt.advisory?{advisory:receipt.advisory}:{}),
+    ...(receipt.credit?{credit:receipt.credit}:{}),
     ...(receipt.error?{error:receipt.error}:{}),
     ...(receipt.sourceId?{sourceId:receipt.sourceId,provider:receipt.provider,packTitle:receipt.packTitle,author:receipt.author,license:receipt.license,sourceUrl:receipt.sourceUrl,cached:Boolean(receipt.cached)}:{}) ,
     files:(receipt.files??[]).map(({storedPath,masterStoredPath,...file})=>{void storedPath;void masterStoredPath;return file;}),
@@ -266,7 +253,7 @@ export function createMcpServer({
   const notification=!Object.hasOwn(request,'id');
   if(notification){if(request.method==='notifications/initialized'&&initialized)ready=true;return;}
   const {id,method}=request;
-  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:packageVersion(PACKAGE_ROOT)},capabilities:{tools:{},resources:{},prompts:{}},instructions:'Use tora_brief before authoring. Follow current production rules and inspect actual visual output. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
+  if(method==='initialize'){if(initialized)return error(id,-32600,'Already initialized');if(!request.params?.protocolVersion)return error(id,-32602,'Missing protocolVersion');initialized=true;return {jsonrpc:'2.0',id,result:{protocolVersion:'2025-11-25',serverInfo:{name:'tora',version:packageVersion(PACKAGE_ROOT)},capabilities:{tools:{},resources:{},prompts:{}},instructions:'Use tora_brief before authoring. Use tora_create for new themes. Inspect the packaged visuals and listen to the mix. Use tora_capabilities for supported contracts. This local service shares Tora native project storage; no HTTP endpoint is needed.'}};}
   if(method==='ping')return {jsonrpc:'2.0',id,result:{}};
   if(!ready)return error(id,-32000,'Initialize first');
   if(method==='tools/list')return {jsonrpc:'2.0',id,result:{tools}};

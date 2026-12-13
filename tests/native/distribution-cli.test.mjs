@@ -221,7 +221,11 @@ test('tora init connects Perch from a workspace and preserves other servers and 
  const merged=JSON.parse(await readFile(cfg,'utf8'));
  assert.deepEqual(merged,{...existing,servers:{...existing.servers,tora:{type:'stdio',...buildMcpClientEntry({workspaceRoot:ws,localBin:true})}}});
  assert.deepEqual(JSON.parse(await readFile(cfg+'.bak','utf8')),existing);
- assert.match(await readFile(rule,'utf8'),/tora_brief/);
+ const guidance=await readFile(rule,'utf8');
+ assert.match(guidance,/tora_brief/);
+ assert.match(guidance,/Start original briefs with `tora_create`/);
+ assert.match(guidance,/Listen to packaged playback/);
+ assert.doesNotMatch(guidance,/stack-and-serve/);
 
  await writeFile(rule,'Custom authoring rules.\n');
  const repeated=run();
@@ -464,7 +468,12 @@ test('packed CLI and native optional dependency run zero-Rust MCP and editor fro
  assert.ok(prepped.value.outputs[0].dependencies.length>=3);
 
  // Offline starter CC0 catalog must return real verified sprites without network!
- const listed=await mcp.call('tora_list_assets',{kind:'sprite'});
+ const fonts=await mcp.call('tora_list_assets',{kind:'font'});
+ assert.equal(fonts.value.assets.length,4);
+ assert.ok(fonts.value.assets.every(item=>item.license==='OFL-1.1'));
+ const clean=await mcp.call('tora_list_assets',{kind:'audio'});
+ assert.deepEqual(clean.value.assets,[]);
+ const listed=await mcp.call('tora_list_assets',{kind:'sprite',includeLegacyDemos:true});
  assert.equal(listed.isError,false,JSON.stringify(listed.value));
  assert.ok(listed.value.assets.length>=5,`expected >=5 offline starter sprites, got ${listed.value.assets.length}`);
  const carAsset=listed.value.assets.find(a=>a.name.includes('car_blue')||a.name.includes('car.blue'));

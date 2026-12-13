@@ -1,4 +1,5 @@
 import {Buffer} from 'node:buffer';
+import {AssetCatalog} from '../asset-catalog.mjs';
 import {loadCatalog} from '../catalog-cache.mjs';
 import {contracts,behaviors} from '../contracts.mjs';
 import {isAudioMime,validateGlbHeader,validateWebp} from '../media-validate.mjs';
@@ -8,7 +9,7 @@ import {formatCreativeQaReport,hash,issue} from './report.mjs';
 const pixelGlyphs=new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.:,+-/\' ']);
 const roleWords={
  win:['win','won','winner','success','successful','victory','victorious','complete','completed','completion','goal','payoff'],
- loss:['loss','lose','lost','failure','failed','fail','gameover','timeout','deadline'],
+ loss:['defeat','defeated','loss','lose','lost','failure','failed','fail','gameover','timeout','deadline'],
  reward:['reward','award','prize'],
  reject:['reject','rejected','invalid','mistake','error','wrong'],
  match:['match','matched','clear','cleared'],
@@ -71,6 +72,43 @@ function audioAsset(project,behavior){
  const asset=(project.assets??[]).find(row=>row.id===assetId);
  return {component,asset,valid:isAudioMime(asset?.mime)};
 }
+let demoCatalog;
+function provenanceOf(asset){
+ if(typeof asset?.provenance!=='string')return asset?.provenance;
+ try{return JSON.parse(asset.provenance);}catch{return undefined;}
+}
+async function auditAssetLineage(project,options,routes,blockers,warnings){
+ const authored=new Map((options.authoredAssets??[]).map(asset=>[asset.id,asset]));
+ const assets=project.assets??[],review=[],legacy=[];
+ const catalog=assets.length?await (demoCatalog??=new AssetCatalog().load()):null;
+ const swaps=(project.eventBindings??[]).flatMap(binding=>(binding.actions??[]).filter(action=>action.kind==='setAsset'));
+ for(const asset of assets){
+  const source=authored.get(asset.id),lineage=options.lineage?.[asset.id];
+  const bytes=await defaultBytes(asset),digest=bytes&&hash(bytes);
+  if(options.packaged&&(!bytes||asset.hash&&asset.hash!==digest||asset.bytes!==undefined&&asset.bytes!==bytes.length)){
+   blockers.push(issue('blocker','packaged-asset-integrity',null,'Rebuild the artifact with the matching embedded bytes, size and SHA-256 digest.',{
+    detail:asset.id,metrics:{assetId:asset.id,mime:asset.mime,declaredBytes:asset.bytes,actualBytes:bytes?.length??0,declaredHash:asset.hash,actualHash:digest},
+   }));
+  }
+  if(asset.mime?.startsWith('font/'))continue;
+  const sourceId=catalog.legacyDemoSource(asset)??catalog.legacyDemoSource(source)??catalog.legacyDemoSource(lineage)??catalog.legacyDemoSource({hash:digest});
+  if(!sourceId){
+   if(![asset,source,lineage].some(row=>row?.sourceId||provenanceOf(row)?.sourceId))review.push(asset.id);
+   continue;
+  }
+  const components=(project.components??[]).filter(c=>c.assetSlots?.some(slot=>slot.assetId===asset.id)||swaps.some(a=>a.componentId===c.id&&a.assetId===asset.id));
+  const audio=routes.filter(route=>route.asset?.id===asset.id||components.some(c=>route.behavior.componentId===c.id));
+  const roles=audio.length?audio.map(route=>route.behavior.parameters?.role||route.role||route.behavior.parameters?.bus||'sfx'):components.map(c=>c.contract);
+  const componentIds=components.map(c=>c.id);
+  legacy.push(asset.id);
+  warnings.push(issue('warning','legacy-demo-reuse',componentIds[0],'Confirm this sample asset suits the new creative and was deliberately retained. Review the packaged visuals and mix.',{
+   detail:asset.id+' matches '+sourceId,relatedComponentIds:componentIds,
+   metrics:{assetId:asset.id,sourceId,assetHash:digest??asset.hash,authorHash:source?.hash,originalHash:lineage?.originalHash,roles:[...new Set(roles)],behaviorIds:audio.map(route=>route.behavior.id)},
+  }));
+ }
+ if(review.length)warnings.push(issue('warning','asset-lineage-review',null,'Confirm the origin and intended use of these uploads. Their available metadata does not establish demo reuse.',{metrics:{assetIds:review.sort()}}));
+ return {legacyDemoAssetIds:legacy.sort(),lineageReviewAssetIds:review};
+}
 async function defaultBytes(asset){return asset?.data?Buffer.from(asset.data,'base64'):undefined;}
 async function loadAnalyzer(){
  const module=await import('../audio-analysis.mjs');
@@ -114,7 +152,7 @@ function acousticDefects(asset,analysis,behaviorIds,roles=[]){
 }
 
 function isLossEndCard(scene){
- return normalizeRole(scene.id)==='loss'||normalizeRole(scene.label)==='loss'||/fail|loss|lose|timeout|deadline/i.test(String(scene.id??''));
+ return normalizeRole(scene.id)==='loss'||normalizeRole(scene.label)==='loss'||/fail|defeat|loss|lose|timeout|deadline/i.test(String(scene.id??''));
 }
 export function endingScenes(project){
  const cards=(project?.scenes??[]).filter(scene=>scene.role==='end-card');
@@ -122,6 +160,7 @@ export function endingScenes(project){
 }
 export function detectPhaseOutcomes(project){
  const eventsById=new Map((project?.events??[]).map(event=>[event.id,event]));
+ const lossPhases=[];
  let hasPhaseWin=false,phaseTimeoutBinding=null,phaseVariable=null,phaseDeadlineBehaviorId=null;
  for(const binding of project?.eventBindings??[]){
   const event=eventsById.get(binding.eventId);
@@ -131,15 +170,16 @@ export function detectPhaseOutcomes(project){
    const val=String(action.value??'').toLowerCase();
    const lossSemantic=normalizeRole(binding.id)==='loss'||normalizeRole(event?.id)==='loss';
    if(val==='payoff'||(val==='cta'&&event?.kind!=='timer'&&!lossSemantic))hasPhaseWin=true;
-   const isTimeoutLike=(event?.kind==='timer'&&(val==='cta'||['timeout','loss','lose','fail'].includes(val)))||['timeout','loss','lose','fail'].includes(val)||(val==='cta'&&lossSemantic);
-   if(isTimeoutLike&&!phaseTimeoutBinding){
+   if(normalizeRole(val)!=='loss'&&!(val==='cta'&&(lossSemantic||event?.kind==='timer')))continue;
+   lossPhases.push(val);
+   if(!phaseTimeoutBinding||/deadline|timeout/i.test(event?.behaviorId)){
     phaseTimeoutBinding=binding;
     phaseVariable=action.variableId;
     if(event?.kind==='timer'&&event.behaviorId)phaseDeadlineBehaviorId=event.behaviorId;
    }
   }
  }
- return {hasPhaseWin,phaseTimeoutBinding,phaseVariable,phaseDeadlineBehaviorId};
+ return {hasPhaseWin,phaseTimeoutBinding,phaseVariable,phaseDeadlineBehaviorId,lossPhases};
 }
 
 export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
@@ -151,6 +191,7 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
  const catalog=options.catalog===undefined?await loadCatalog():options.catalog;
  const catalogLookup=catalogIndex(catalog),bytesFor=options.assetBytes??defaultBytes;
  const routes=audio.map(behavior=>({behavior,...audioAsset(project,behavior),...audioContext(project,behavior)}));
+ const assetLineage=await auditAssetLineage(project,options,routes,blockers,warnings);
  for(const route of routes){
   const {behavior,asset,valid,role}=route;
   if(!valid){
@@ -160,7 +201,7 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
    }
    continue;
   }
-  const provenance=typeof asset.provenance==='object'?asset.provenance:undefined;
+  const provenance=provenanceOf(asset)??provenanceOf(options.authoredAssets?.find(row=>row.id===asset.id));
   const metadata=(provenance?.sourceId&&provenance.sourceFile?catalogLookup.bySource.get(`${provenance.sourceId}:${provenance.sourceFile}`):undefined)??catalogLookup.byHash.get(asset.hash);
   if(metadata&&role){
    const roles=(metadata.roles??(metadata.role?[metadata.role]:[])).map(normalizeRole).filter(Boolean);
@@ -425,13 +466,11 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
   if(!assetRoutes.has(route.asset.id))assetRoutes.set(route.asset.id,[]);
   assetRoutes.get(route.asset.id).push({componentId:route.behavior.componentId,behaviorId:route.behavior.id,role:route.role});
  }
- let analyzeWav=options.analyzeWav??options.audioAnalysis?.analyzeAudio??options.audioAnalysis?.analyzeWav,analyzerStatus=wavAssets.length?'pending':'not-applicable';
+ let analyzeWav=options.analyzeWav??options.audioAnalysis?.analyzeAudio??options.audioAnalysis?.analyzeWav;
+ let audioAnalyzed=0,audioFailed=0;
  if(wavAssets.length&&!analyzeWav){
-  try{analyzeWav=await loadAnalyzer();analyzerStatus='available';}catch(error){
-   if(!missingModule(error))throw error;
-   analyzerStatus='unavailable';
-  }
- }else if(analyzeWav)analyzerStatus='available';
+  try{analyzeWav=await loadAnalyzer();}catch(error){if(!missingModule(error))throw error;}
+ }
  for(const asset of [...wavAssets].sort((a,b)=>a.id.localeCompare(b.id))){
   const routeRows=assetRoutes.get(asset.id)??[{componentId:null,behaviorId:null}],bytes=await bytesFor(asset,project);
   if(!bytes){
@@ -445,12 +484,15 @@ export async function runStaticPreflight(projectOrOptions,suppliedOptions={}){
   try{
    const analysis=await analyzeWav(bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),asset.mime);
    const defects=acousticDefects(asset,analysis,routeRows,routeRows.map(row=>row.role).filter(Boolean));
-   blockers.push(...defects.blockers);warnings.push(...defects.warnings);
+   audioAnalyzed++;blockers.push(...defects.blockers);warnings.push(...defects.warnings);
   }catch(error){
+   audioFailed++;
    blockers.push(issue('blocker','audio-analysis-failed',routeRows[0].componentId,'Replace malformed or unsupported audio bytes with a bounded WAV or MP3 accepted by the asset pipeline.',{detail:`${asset.id}: ${error.message}`,metrics:{assetId:asset.id,code:error.code??null}}));
   }
  }
- return formatCreativeQaReport({scope:'static',blockers,warnings,checks:{audioBindings:audio.length,wavAssets:wavAssets.length,wavAnalysis:analyzerStatus,glbAssets:glbAssets.length,pixelTextComponents:pixelComponents.length,catalogMetadata:Boolean(catalog)}});
+ const audioSkipped=wavAssets.length-audioAnalyzed-audioFailed;
+ const analyzerStatus=!wavAssets.length?'not-applicable':!audioAnalyzed?'unavailable':audioSkipped||audioFailed?'partial':'available';
+ return formatCreativeQaReport({scope:'static',blockers,warnings,checks:{assetLineage,audioAnalyzed,audioSkipped,audioFailed,audioBindings:audio.length,wavAssets:wavAssets.length,wavAnalysis:analyzerStatus,glbAssets:glbAssets.length,pixelTextComponents:pixelComponents.length,catalogMetadata:Boolean(catalog)}});
 }
 
 export const staticPreflight=runStaticPreflight;

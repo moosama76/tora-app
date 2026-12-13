@@ -57,7 +57,9 @@ test('packaged QA requires real play to the winning CTA and separately exercises
   assert.equal(winStates.length,4);
   if(broken){
    assert.ok(winStates.every(row=>row.reason==='end-card-unreachable'));
-   assert.ok(report.blockers.some(row=>row.defectKind==='end-card-unreachable'));
+   const stall=report.blockers.find(row=>row.defectKind==='end-card-unreachable');
+   assert.equal(stall.metrics.phase,'scene.play');
+   assert.ok(stall.metrics.elapsedMs>0);
    assert.equal(report.screenshots.filter(row=>row.state==='end-card').length,0);
   }else{
    assert.deepEqual(report.blockers,[]);
@@ -83,4 +85,84 @@ test('packaged Creative QA blocks playables missing a lose or timeout end scene'
  assert.equal(report.ok,false);
  assert.ok(report.blockers.some(blocker=>blocker.defectKind==='end-card-loss-missing'),JSON.stringify(report.blockers));
  assert.ok(report.states.filter(row=>row.state==='timeout').every(row=>row.reason==='end-card-loss-missing'));
+});
+
+
+function stagedFlow({passive=false}={}){
+ const operations=[];
+ const button=(id,sceneId,x,enabled=true)=>operations.push({kind:'createComponent',component:{
+  id,sceneId,contract:'native.button.v1',transform:[1,0,0,1,x,310],parameters:{width:90,height:84,enabled},
+ }});
+ const binding=(id,event,actions,condition)=>operations.push({kind:'putBinding',binding:{id,event,actions,...(condition?{condition}:{})}});
+ const timer=(id,seconds,autoplay)=>operations.push({kind:'putBehavior',behavior:{id,kind:'timer',componentId:'one',parameters:{seconds,repeat:false,autoplay}}});
+ const change=sceneId=>({kind:'changeScene',sceneId});
+ const enable=(componentId,value)=>({kind:'setComponent',componentId,key:'enabled',value});
+ const start=behaviorId=>({kind:'startTimer',behaviorId});
+ const phase=value=>({kind:'set',variableId:'play.phase',value});
+ for(const ending of ['win','timeout','defeat']){
+  const sceneId='scene.'+ending,componentId=ending+'.cta';
+  operations.push({kind:'createScene',scene:{id:sceneId,role:'end-card',label:ending}});
+  button(componentId,sceneId,150);
+  binding(ending+'.store',{kind:'click',componentId},[{kind:'store'}]);
+ }
+ operations.push({kind:'putVariable',variable:{id:'play.phase',type:'string',label:'Phase',initial:'one'}});
+ button('one','scene.play',40);
+ button('two','scene.play',150,false);
+ button('three','scene.play',260,false);
+ timer('reload.one',1.6,false);
+ timer('reload.two',1.6,false);
+ timer('danger',8,false);
+ timer('play.deadline',25,true);
+ binding('one.tap',{kind:'click',componentId:'one'},[enable('one',false),phase('reload'),start('reload.one'),start('danger')]);
+ binding('two.open',{kind:'timer',behaviorId:'reload.one'},[enable('two',true),phase('two')]);
+ binding('two.tap',{kind:'click',componentId:'two'},[enable('two',false),phase('reload'),start('reload.two')]);
+ binding('three.open',{kind:'timer',behaviorId:'reload.two'},[enable('three',true),phase('three')]);
+ binding('three.tap',{kind:'click',componentId:'three'},[change('scene.win')]);
+ binding('danger.expire',{kind:'timer',behaviorId:'danger'},[change('scene.defeat')],passive?{variableId:'play.phase',op:'eq',value:'never'}:undefined);
+ binding('deadline.expire',{kind:'timer',behaviorId:'play.deadline'},[change('scene.timeout')]);
+ return applyOperations(emptyProject({id:'staged-flow',name:'Staged flow',androidUrl:'https://play.google.com/store/apps/details?id=com.tora.staged'}),operations).project;
+}
+
+test('playthrough waits through two disabled gaps, tests defeat at 8 s and independently verifies the 25 s deadline',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'tora-wave-qa-')),browser=await chromium.launch();
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ t.after(()=>browser.close());
+ for(const passive of [false,true]){
+  const {html}=await compileNative(stagedFlow({passive}),{target:'standalone-browser-draft'});
+  const report=await runBrowserQa({html,outputDir:join(root,passive?'passive':'active'),browser,motionFilmstrip:false});
+  const outcome=name=>report.states.filter(row=>row.state===name&&row.status==='checked');
+  assert.equal(outcome('end-card').length,4,JSON.stringify(report.blockers));
+  assert.ok(outcome('end-card').every(row=>row.phase==='three'&&row.elapsedMs>=3000));
+  assert.equal(outcome('timeout').length,4);
+  assert.ok(outcome('timeout').every(row=>row.scene==='scene.timeout'&&row.runtimeMs>=24900));
+  assert.ok(report.checks.storeCta.timeout.ok);
+  if(passive){
+   const miss=report.blockers.find(row=>row.defectKind==='defeat-unreachable');
+   assert.equal(miss.metrics.scene,'scene.timeout');
+   assert.equal(outcome('defeat').length,0);
+  }else{
+   assert.deepEqual(report.blockers,[]);
+   assert.ok(report.interactions.every(row=>row.within150Ms&&row.stateCommitMs<=150&&row.visibleResponseMs<=150));
+   assert.equal(outcome('defeat').length,4);
+   assert.ok(outcome('defeat').every(row=>row.scene==='scene.defeat'&&row.runtimeMs>=7900&&row.runtimeMs<9000));
+   assert.ok(report.checks.storeCta.defeat.ok);
+  }
+ }
+});
+
+test('pressing an inert target does not earn feedback credit from unrelated motion or startup',async t=>{
+ const outputDir=await mkdtemp(join(tmpdir(),'tora-idle-qa-')),browser=await chromium.launch();
+ t.after(()=>rm(outputDir,{recursive:true,force:true}));
+ t.after(()=>browser.close());
+ const fixture=burgerFlow(false);
+ const binding=fixture.eventBindings.find(row=>row.id==='layer.tap');
+ binding.actions=[{kind:'set',variableId:'stacked',value:0}];
+ const {project}=applyOperations(fixture,[
+  {kind:'createComponent',component:{id:'decoration',sceneId:'scene.play',contract:'native.ellipse.v1',transform:[1,0,0,1,180,170],parameters:{width:30,height:30}}},
+  {kind:'putBehavior',behavior:{id:'ambient',kind:'oscillate',componentId:'decoration',parameters:{axis:'x',amplitude:80,periodSeconds:1,phase:0}}},
+ ]);
+ const {html}=await compileNative(project,{target:'standalone-browser-draft'});
+ const report=await runBrowserQa({html,outputDir,browser,autoEndCard:false,motionFilmstrip:false});
+ assert.equal(report.blockers.filter(row=>row.defectKind==='interaction-zero-delta').length,4,JSON.stringify(report.interactions));
+ assert.ok(report.interactions.every(row=>!row.within150Ms));
 });

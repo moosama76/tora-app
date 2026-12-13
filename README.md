@@ -5,7 +5,7 @@
 
 - **Fast Local Setup:** Install with `npx` using Node.js `>= 22`. Native binaries and headless Chromium set up automatically.
 - **Works With Your Existing AI Agent:** Connects locally over MCP — no cloud credit burn, no vendor lock-in, and your assets never leave your machine.
-- **Flexible Assets & Auto-Optimization:** Use studio uploads, custom or generated assets, and verified third-party/CC0 libraries. Drop PNG/JPEG/WAV/MP3 files up to 8 MB or GLB/glTF/OBJ models up to 32 MiB, with delivery assets optimized to `<= 700 KB`, opt-in WebP support, embedded WOFF2 brand fonts, and masters retained. Fetch CC0 2D, 3D, and audio assets with license receipts when the provider serves a verified download on an allowed origin. Search spans Kenney, Quaternius, and OpenGameArt. Quaternius packs hosted on external drives require manual workspace import.
+- **Flexible Assets & Auto-Optimization** · Use studio uploads, custom or generated assets, and verified third-party/CC0 libraries. Drop PNG/JPEG/WAV/MP3 files up to 8 MB or GLB/glTF/OBJ models up to 32 MiB, with delivery assets optimized to `<= 700 KB`, opt-in WebP support, embedded WOFF2 brand fonts, and masters retained. The [provider guide](docs/reference/CC0_PROVIDERS.md) covers verified downloads from Kenney, Quaternius, OpenGameArt, KayKit, Poly Haven and Meta Open Sound (CC0 piano and guitar collections only). Quaternius packs hosted on external drives require manual workspace import.
 - **Editable 2D & 3D Scene Graph:** Revision-checked, undoable scene documents instead of fragile throwaway HTML rewrites.
 - **Built-In Creative QA:** Automated 4-viewport mobile layout, audio unlock/level checks, 8-frame interaction motion filmstrips, and optional WebM capture.
 - **7 Free Ad-Network Exporters:** Unity Ads, AppLovin, Meta, Google Ads, ironSource / LevelPlay, Mintegral, and TikTok — all open source.
@@ -65,7 +65,7 @@ Verify your local binary, Playwright Chromium, workspace paths, and MCP configs,
 npx @tora-editor/tora doctor
 ```
 
-Once `doctor` passes, reopen your AI client in `my-playable` and say **“Create a cooking playable ad with Tora.”** The cooking starter can save a browser draft, an editable project, and a playthrough recording together. Open the HTML to play it and hear the result.
+Once `doctor` passes, reopen your AI client in `my-playable` and say **“Create a cooking playable ad with Tora.”** The [authoring guide](docs/reference/CORE_AUTHORING.md) asks the agent to design the gameplay, interface and sound together from the first draft. Open the exported HTML to play and listen. To try a bundled example, request the [Stack & Serve starter](docs/reference/PLAYABLE_STARTERS.md) explicitly.
 
 ### 3. Build by prompting your AI agent
 

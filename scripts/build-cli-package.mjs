@@ -25,7 +25,7 @@ const STATIC_COPY_PATHS=[
  'scripts/lean/matrix.mjs',
  ...[
   'agent-cli','agent-tools','api','asset-catalog','asset-lineage','asset-policy','asset-prep','assets','audio-analysis','audio-assets','audio-optimize',
-  'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-staging','compiler','concurrency','contracts','creative-qa','cube-maze','demos','document',
+  'browser-pool','build-cache','catalog-cache','cc0-inputs','cc0-providers','cc0-staging','compiler','concurrency','contracts','creative-qa','cube-maze','demos','document',
   'export-budget','html','local-bundle','mcp-server','media-validate','native-bin','network-targets','outcome-playthrough','pixel-text',
   'project-bundle','project-index','qa-adapters','quick-edit','remote-cc0-fetcher','review','schema','schema-vocabulary','service','scope',
   'starters','store-path','three-prune-plugin','variant-adapters','variants-core','variants','win-cues','zip',
@@ -50,7 +50,12 @@ const STATIC_COPY_PATHS=[
  'skills',
  'assets/free-assets/catalog.json',
 ];
-const STARTER_CC0_FILES=[
+const STARTER_FILES=[
+ 'assets/free-fonts/OFL-1.1.txt',
+ 'assets/free-fonts/fredoka-bold-latin.woff2',
+ 'assets/free-fonts/lilita-one-latin.woff2',
+ 'assets/free-fonts/orbitron-bold-latin.woff2',
+ 'assets/free-fonts/pirata-one-latin.woff2',
  'assets/kenney-food-starter',
  'assets/kenney-racing/plan.json',
  'assets/kenney-racing/imported',
@@ -102,7 +107,7 @@ async function rewriteRuntimeTsSpecifiers(dir){
  }
 }
 
-async function copyStarterCc0(cliDir){
+async function copyStarterAssets(cliDir){
  let totalBytes=0;
  const copyOne=async rel=>{
   const src=resolve(ROOT,rel);
@@ -112,7 +117,7 @@ async function copyStarterCc0(cliDir){
   await cp(src,dst,{recursive:true});
   totalBytes+=await dirSize(dst);
  };
- for(const rel of STARTER_CC0_FILES)await copyOne(rel);
+ for(const rel of STARTER_FILES)await copyOne(rel);
 
  // Include compact CC0 UI SFX clips from kenney-interface-sounds while staying <= 1.5 MB total.
  const catalog=JSON.parse(await readFile(resolve(ROOT,'assets/free-assets/catalog.json'),'utf8'));
@@ -125,7 +130,7 @@ async function copyStarterCc0(cliDir){
   await copyOne(file.file);
  }
  if(totalBytes>MAX_STARTER_ASSET_BYTES){
-  throw Error(`Starter CC0 bundle exceeds ${MAX_STARTER_ASSET_BYTES} bytes (${totalBytes})`);
+  throw Error(`Starter asset bundle exceeds ${MAX_STARTER_ASSET_BYTES} bytes (${totalBytes})`);
  }
  return totalBytes;
 }
@@ -163,6 +168,7 @@ async function verifyRuntimeManifest(cliDir){
   'PRODUCTION_MASTER.md',
   'docs/PLAYABLE_BRIEF.md',
   'docs/reference/CORE_AUTHORING.md',
+  'docs/reference/CC0_PROVIDERS.md',
   'docs/reference/packs/3d.md',
   'docs/reference/packs/canvas-physics.md',
   'docs/reference/packs/drag-gestures.md',
@@ -191,6 +197,7 @@ async function verifyRuntimeManifest(cliDir){
   'network-rules/mintegral-appgrowth-zip.json',
   'network-rules/tiktok-ads-playable.json',
   'assets/free-assets/catalog.json',
+  'assets/free-fonts/OFL-1.1.txt',
   'assets/kenney-food-starter/burger.glb',
   'assets/kenney-food-starter/plate.glb',
   'assets/kenney-food-starter/frying-pan.glb',
@@ -211,7 +218,7 @@ export async function buildCliPackage({
  version,
 }={}){
  const rootPkg=JSON.parse(await readFile(resolve(ROOT,'package.json'),'utf8'));
- const pkgVersion=version??rootPkg.version??'0.4.0';
+ const pkgVersion=version??rootPkg.version??'0.4.1';
  const cliDir=resolve(outRoot,'tora');
  await rm(outRoot,{recursive:true,force:true});
  await mkdir(cliDir,{recursive:true});
@@ -224,7 +231,7 @@ export async function buildCliPackage({
   await cp(src,dst,{recursive:true});
  }
 
- const starterBytes=await copyStarterCc0(cliDir);
+ const starterBytes=await copyStarterAssets(cliDir);
 
  // Compile the 3 runtime TS helper files to plain .mjs so Node 22+ works inside node_modules/.
  for(const tsRel of RUNTIME_TS_SOURCES){

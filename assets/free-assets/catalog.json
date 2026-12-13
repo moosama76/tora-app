@@ -1474,6 +1474,7 @@
       "author": "Kenney",
       "license": "CC0-1.0",
       "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "packMirrors": ["https://opengameart.org/content/interface-sounds"],
       "styleFamily": "kenney-interface-sounds",
       "licenseFile": "assets/kenney-harvest/source/interface-sounds/License.txt",
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -2009,6 +2010,7 @@
       "author": "Kenney",
       "license": "CC0-1.0",
       "sourceUrl": "https://kenney.nl/assets/music-jingles",
+      "packMirrors": ["https://opengameart.org/content/85-short-music-jingles"],
       "styleFamily": "kenney-music-jingles",
       "licenseFile": "assets/kenney-harvest/source/music-jingles/license.txt",
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -3057,6 +3059,105 @@
         "url": "https://opengameart.org/sites/default/files/preview_cozy_puzzle_jingle_result.ogg",
         "sha256": "sha256:01ee37d732783032ff2e8199621f5b8c91f961c3d1598f9396f659b651bf22bc"
       }
+    },
+    {
+      "id": "tora-display-fonts",
+      "title": "Tora Bundled Display Fonts (OFL-1.1)",
+      "author": "Rodrigo Fuenzalida, Nicolas Massi, Juan Montoreano, The Fredoka Project Authors and The Orbitron Project Authors",
+      "license": "OFL-1.1",
+      "sourceUrl": "https://fonts.google.com/",
+      "licenseUrl": "https://openfontlicense.org/",
+      "styleFamily": "tora-display-fonts",
+      "usageScope": "reusable-font",
+      "legacyDemo": false,
+      "licenseFile": "assets/free-fonts/OFL-1.1.txt",
+      "licenseSha256": "sha256:6c95fc4a683a44aa282c2477867e525f836a286c77f83c95f938c1b91cc08b54",
+      "archive": {
+        "url": "https://fonts.googleapis.com/css2?family=Fredoka:wght@700&family=Lilita+One&family=Orbitron:wght@700&family=Pirata+One&display=swap",
+        "sha256": "sha256:748f19c60c104648237ffe8e9f3629339fef4cb26fa1b14b2bcefa91ebe436a3"
+      },
+      "files": [
+        {
+          "id": "font-pirata-one",
+          "author": "Rodrigo Fuenzalida and Nicolas Massi",
+          "path": "fonts/pirata-one-latin.woff2",
+          "file": "assets/free-fonts/pirata-one-latin.woff2",
+          "mime": "font/woff2",
+          "role": "display-adventure",
+          "roles": [
+            "pirate",
+            "adventure",
+            "fantasy",
+            "medieval",
+            "serif",
+            "display",
+            "headline"
+          ],
+          "sha256": "sha256:44b3b2295b8458efd2772a35dad4060f7bd6c434b6c39b31181ca9dff2175576",
+          "sourceUrl": "https://fonts.gstatic.com/s/pirataone/v23/I_urMpiDvgLdLh0fAtofhi-Org.woff2",
+          "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/pirataone/OFL.txt"
+        },
+        {
+          "id": "font-lilita-one",
+          "author": "Juan Montoreano",
+          "path": "fonts/lilita-one-latin.woff2",
+          "file": "assets/free-fonts/lilita-one-latin.woff2",
+          "mime": "font/woff2",
+          "role": "display-arcade",
+          "roles": [
+            "arcade",
+            "action",
+            "bold",
+            "chunky",
+            "comic",
+            "display",
+            "headline"
+          ],
+          "sha256": "sha256:d2575d4fa3632580aafcbcdf6978b3b57e144b90cf5bd9c2c98194f28b869704",
+          "sourceUrl": "https://fonts.gstatic.com/s/lilitaone/v17/i7dPIFZ9Zz-WBtRtedDbYEF8RQ.woff2",
+          "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/lilitaone/OFL.txt"
+        },
+        {
+          "id": "font-fredoka-bold",
+          "author": "The Fredoka Project Authors",
+          "path": "fonts/fredoka-bold-latin.woff2",
+          "file": "assets/free-fonts/fredoka-bold-latin.woff2",
+          "mime": "font/woff2",
+          "role": "display-casual",
+          "roles": [
+            "casual",
+            "rounded",
+            "cozy",
+            "puzzle",
+            "friendly",
+            "ui",
+            "display"
+          ],
+          "sha256": "sha256:ee61b48acab42fcfee4e1c398b03bbae7e09d1be8471779c440a97dc85118c16",
+          "sourceUrl": "https://fonts.gstatic.com/s/fredoka/v17/X7nP4b87HvSqjb_WIi2yDCRwoQ_k7367_B-i2yQag0-mac3OFiX8EemK.woff2",
+          "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/fredoka/OFL.txt"
+        },
+        {
+          "id": "font-orbitron-bold",
+          "author": "The Orbitron Project Authors",
+          "path": "fonts/orbitron-bold-latin.woff2",
+          "file": "assets/free-fonts/orbitron-bold-latin.woff2",
+          "mime": "font/woff2",
+          "role": "display-scifi",
+          "roles": [
+            "scifi",
+            "racing",
+            "tactical",
+            "geometric",
+            "cyber",
+            "hud",
+            "display"
+          ],
+          "sha256": "sha256:ee6acc5ad5349018f9ca71fab8118144160e110838931874150a1ac3f97db38d",
+          "sourceUrl": "https://fonts.gstatic.com/s/orbitron/v35/yMJMMIlzdpvBhQQL_SC3X9yhF25-T1ny_CmBoWgz.woff2",
+          "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/orbitron/OFL.txt"
+        }
+      ]
     }
   ],
   "audioCollections": [

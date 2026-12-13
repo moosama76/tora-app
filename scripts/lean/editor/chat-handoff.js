@@ -9,7 +9,8 @@ export function buildMcpHandoffPrompt({projectId, request, requestId, baseline, 
       ? 'This is a creation handoff. Build the complete editable playable described by the request notes, including gameplay, win/timeout end cards, and a Store CTA.'
       : 'This is a scoped review handoff. Address every stored note without exceeding its authorized records.',
     'Read tora_brief and discover tora_capabilities. Call tora_review_claim with the project and request IDs, inspect the returned baseline and notes, then make native edits.',
-    'Run tora_qa (pass includeImages:true for inline triage sheets) and inspect the visual evidence. Call tora_review_propose with native operations, every note ID in addressedNoteIds, and a concise summary. Do not promote the candidate automatically; Studio owns acceptance.',
+    'Follow CORE_AUTHORING for the requested states. Check the player decision, HUD, music and cues. Preserve intentional assets and identify any inherited demo roles.',
+    'Run tora_qa (pass includeImages:true for inline triage sheets), inspect the visual evidence, listen to packaged playback and compare muted play. Call tora_review_propose with native operations, every note ID in addressedNoteIds, and a concise summary. Leave acceptance to Studio.',
   ];
   return lines.join('\n');
 }

@@ -16,6 +16,7 @@ const DEMO_ASSET_PLANS=Object.freeze({
  'mini-golf':['assets/tora-golf/plan.json','assets/tora-golf/audio-plan.json'],
  'sky-blaster':['assets/tora-fps/plan.json','assets/tora-fps/audio-plan.json'],
  'vector-vault':['assets/tora-vault/plan.json','assets/tora-vault/audio-plan.json'],
+ 'cannon-keep-signal':[], // The editable project bundle embeds every asset.
 });
 
 export const DEMO_ALIASES=Object.freeze({
@@ -65,6 +66,14 @@ export const DEMO_PROJECTS=Object.freeze([
   tagline:'Orbit the 3D cube in 360°, release all 36 winding neon arrows before the 60s timer expires, and open the vault.',
   defaultOrientation:'portrait',
   previewBackground:'#0a0e20',
+ }),
+ Object.freeze({
+  id:'cannon-keep-signal',
+  name:'Cannon Keep · Signal Fort',
+  genre:'3D pirate defense',
+  tagline:'Fire on the warning pennant, defend the keep through two waves, and stop the flagship’s broadside.',
+  defaultOrientation:'portrait',
+  previewBackground:'#39b9eb',
  }),
 ]);
 
@@ -179,7 +188,21 @@ export async function buildDemoSeed(rawId,rootDir=resolve(import.meta.dirname,'.
   const applovin=await service.export(meta.id,{revisionId:doc.revisionId,target:'applovin-growth-playable'});
   await closeSharedBrowser();
   const standalone=await service.export(meta.id,{revisionId:doc.revisionId,target:'standalone-browser-draft'});
-  const networkArtifacts={};for(const target of networkTargetIds){const artifact=await service.build(meta.id,doc.project,target);networkArtifacts[target]={html:artifact.html,...(artifact.archiveBase64?{archiveBase64:artifact.archiveBase64,archiveFilename:artifact.archiveFilename}:{}),manifest:artifact.manifest};}
+  const networkArtifacts={};
+  for(const target of networkTargetIds){
+   let artifact;
+   try{
+    artifact=await service.build(meta.id,doc.project,target);
+   }catch(error){
+    if(error.message!=='E_UPLOAD_SIZE')throw error;
+    artifact=await service.build(meta.id,doc.project,target,{fitTargetBudget:true});
+   }
+   networkArtifacts[target]={
+    html:artifact.html,
+    ...(artifact.archiveBase64?{archiveBase64:artifact.archiveBase64,archiveFilename:artifact.archiveFilename}:{}),
+    manifest:artifact.manifest,
+   };
+  }
   const cleanMetadata={
    ...metadata,
    requests:[],

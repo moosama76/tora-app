@@ -43,6 +43,7 @@
       "physical"
     ],
     "webXRStubbed": true,
+    "coreJsonSerializersPruned": true,
     "clippingAndMorphsStubbed": true,
     "reachableChunks": [
       "alphatest_fragment",
@@ -73,6 +74,10 @@
       "envmap_pars_vertex",
       "envmap_physical_pars_fragment",
       "envmap_vertex",
+      "fog_fragment",
+      "fog_pars_fragment",
+      "fog_pars_vertex",
+      "fog_vertex",
       "lightprobes_pars_fragment",
       "lights_fragment_begin",
       "lights_fragment_end",
@@ -149,10 +154,6 @@
       "dithering_pars_fragment",
       "equirect_frag",
       "equirect_vert",
-      "fog_fragment",
-      "fog_pars_fragment",
-      "fog_pars_vertex",
-      "fog_vertex",
       "gradientmap_pars_fragment",
       "iridescence_fragment",
       "iridescence_pars_fragment",
@@ -191,7 +192,7 @@
       "transmission_pars_fragment"
     ],
     "inputBytes": 662772,
-    "outputBytes": 594950
+    "outputBytes": 594936
   },
   "flags": {
     "bundle": true,
@@ -241,7 +242,7 @@
     "scripts/lean/native/runtime/grid-and-sequences.mjs",
     "scripts/lean/native/runtime.mjs"
   ],
-  "javascriptBytes": 770243,
-  "sha256": "sha256:d9e823063ebda699f8169c7037a9dc13c6656a12cf6e43929c7d8bb13021d0f4",
+  "javascriptBytes": 751374,
+  "sha256": "sha256:57a2859b2c2317badbe891f18aabb1fbef6a37140b844b9e1c18c806b59e3219",
   "externalImports": []
 }
